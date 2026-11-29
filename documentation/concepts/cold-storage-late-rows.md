@@ -18,7 +18,7 @@ Late rows are available in **QuestDB Enterprise** ENTERPRISE_VERSION_TBD and lat
 
 ## Which tables keep late rows
 
-With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) without deduplication whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows. There is no per-table setting. Tables with [deduplication](/docs/concepts/deduplication/) never keep late rows, see [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows).
+With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) without deduplication whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows. There is no per-table setting. Tables with [deduplication](/docs/concepts/deduplication/) never keep late rows, see [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows). Disabling deduplication makes a table eligible: its sealed partitions switch to Delta partitions, and `DEDUP ENABLE` is refused until they are dropped.
 
 ## How late rows work
 
@@ -108,7 +108,11 @@ A Delta partition whose base is still local looks like any writable local partit
 
 ## Roll back
 
-Turning the setting off does not convert Delta partitions back. Releases before ENTERPRISE_VERSION_TBD refuse to open a table that holds them, and with `cairo.commit.mode=adaptive` they refuse to start. To roll back, restore a backup taken on this release before you enabled late rows. The whole database returns to that backup, so every write since then, on every table, is lost. Restore onto a new, empty root, because the manager has uploaded to the current one after the backup, as described under [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
+Turning the setting off does not convert Delta partitions back, and earlier releases refuse tables that hold them, or, with `cairo.commit.mode=adaptive`, refuse to start. The only way back is [the backup](/docs/operations/backup/#restoring-an-older-backup) you took before enabling late rows, and every write since then is lost:
+
+1. Set `cold.storage.delta.enabled=false` on every instance.
+2. Restore onto an empty database directory, a [new cold storage root](/docs/operations/cold-storage/#backup-and-restore), and a new replication store or none. An existing store would replay the switches to Delta partitions.
+3. [Rebuild the replicas](/docs/operations/backup/#create-a-replica-from-a-backup) from the restored instance.
 
 ## See also
 

@@ -22,9 +22,9 @@ Iceberg registers files that already live in an object store (S3, GCS, Azure
 Blob, MinIO, and so on). How the Parquet gets there, and whether it arrives laid
 out one folder per partition, depends on your edition:
 
-- **QuestDB Enterprise** tiers partitions to object storage through [cold storage](/docs/concepts/cold-storage/), configured with the `TO REMOTE` stage of a [storage policy](/docs/concepts/storage-policy/). Cold storage lays out its objects for QuestDB, not for Iceberg: each version of a partition is a separate `data.parquet` under a key of its own, such as `fx_trades~3/1770706800000000-5120-4/data.parquet`, and is not organized by partition folders. A partition can get a new object over time, for example when [late rows](/docs/concepts/cold-storage-late-rows/) are compacted, and the replaced object is deleted after a grace period. Late rows not yet compacted are in no object, see [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/). Objects uploaded before QuestDB Enterprise ENTERPRISE_VERSION_TBD keep their earlier folder paths.
+- **QuestDB Enterprise** tiers partitions to object storage through [cold storage](/docs/concepts/cold-storage/), configured with the `TO REMOTE` stage of a [storage policy](/docs/concepts/storage-policy/). Cold storage lays out its objects for QuestDB, not for Iceberg: each version of a partition is a separate `data.parquet` under a key of its own, such as `fx_trades~3/1770706800000000000-5120-4/data.parquet`, and is not organized by partition folders. A partition can get a new object over time, for example when [late rows](/docs/concepts/cold-storage-late-rows/) are compacted, and the replaced object is deleted after a grace period. Late rows not yet compacted are in no object, see [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/). Objects uploaded before QuestDB Enterprise ENTERPRISE_VERSION_TBD keep their earlier folder paths.
 
-  To register cold storage objects, take each partition's current object key from the `partition_path` column of [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions), and register again when a partition's `partition_path` changes, dropping the replaced file from the Iceberg table. Keep only the `active` rows: a `pending` object is not durable yet, and a `deleting` one is about to be reclaimed.
+  To register cold storage objects, take each partition's current object key from the `partition_path` column of [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions), and [keep the registration current](#keep-cold-storage-objects-registered). Keep only the `active` rows: a `pending` object is not durable yet, and a `deleting` one is about to be reclaimed.
 
   ```questdb-sql title="Current object of each cold partition"
   SELECT timestamp, partition_path
@@ -32,7 +32,7 @@ out one folder per partition, depends on your edition:
   WHERE state = 'active';
   ```
 
-  `partition_path` is relative to the cold storage root: with `cold.storage.object.store=s3::bucket=my-bucket;root=cold;`, the object above is `s3://my-bucket/cold/fx_trades~3/1770706800000000-5120-4/data.parquet`.
+  `partition_path` is relative to the cold storage root: with `cold.storage.object.store=s3::bucket=my-bucket;root=cold;`, the object above is `s3://my-bucket/cold/fx_trades~3/1770706800000000000-5120-4/data.parquet`.
 
   :::warning
 
@@ -75,7 +75,9 @@ Two points shape the workflow:
 
 Each time QuestDB writes a new partition, run the registration step again to add
 it. A small scheduled job (cron, Airflow, a Lambda) keeps the Iceberg table
-current. Registering only the new files is incremental and metadata-only.
+current. Registering only the new files is incremental and metadata-only. On
+QuestDB Enterprise, it must also
+[drop replaced files](#keep-cold-storage-objects-registered).
 
 :::
 
@@ -148,6 +150,52 @@ CALL my_catalog.system.add_files(
   source_table => '`parquet`.`s3a://warehouse/fx_trades/year=2026/...`'
 );
 ```
+
+## Keep cold storage objects registered
+
+_QuestDB Enterprise only._
+
+A re-upload or a
+[compaction of late rows](/docs/concepts/cold-storage-late-rows/#compaction)
+moves a partition to a new object, and garbage collection deletes the old one
+after
+[`cold.storage.gc.partition.grace.period`](/docs/configuration/cold-storage/#coldstoragegcpartitiongraceperiod),
+30 minutes by default. Sync more often than that, dropping the old file in the
+same commit:
+
+```python title="Sync the Iceberg table with cold storage"
+from datetime import timedelta
+
+import psycopg
+from pyiceberg.catalog import load_catalog
+from pyiceberg.expressions import And, GreaterThanOrEqual, LessThan
+
+ROOT = "s3://my-bucket/cold/"  # bucket and root of cold.storage.object.store
+HOUR = timedelta(hours=1)  # fx_trades is partitioned by hour
+
+table = load_catalog("my_catalog").load_table("analytics.fx_trades")
+with psycopg.connect("host=questdb port=8812 dbname=qdb user=<user> password=<password>") as conn:
+    rows = conn.execute(
+        "SELECT timestamp, state, partition_path FROM table_cold_partitions('fx_trades')"
+    ).fetchall()
+
+registered = set(table.inspect.files()["file_path"].to_pylist())
+new_files = []
+with table.transaction() as tx:
+    for start, state, path in rows:
+        changed = state == "active" and ROOT + path not in registered
+        if changed or state == "deleting":
+            # drops the partition's old file without rewriting it
+            tx.delete(And(GreaterThanOrEqual("timestamp", start),
+                          LessThan("timestamp", start + HOUR)))
+        if changed:
+            new_files.append(ROOT + path)
+    if new_files:
+        tx.add_files(new_files)
+```
+
+With the Java library, do the same in one `Transaction`:
+`newDelete().deleteFile(oldPath)`, then `newAppend().appendFile(dataFile)`.
 
 ## Type handling
 
