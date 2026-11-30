@@ -430,7 +430,7 @@ If a cold object is lost after `DROP LOCAL` evicted the local copy, QuestDB has 
 
 :::
 
-Instead of copying the objects, a backup **pins** the bases it needs in the cold storage root, so garbage collection keeps them while the backup exists, even after their partition or table is dropped. A backup that cannot pin a base fails, and backups taken before the upgrade to QuestDB Enterprise ENTERPRISE_VERSION_TBD pin nothing. The backup format is 1.5.
+Instead of copying the objects, a backup **pins** the bases it needs in the cold storage root, so garbage collection keeps them while the backup exists, even after their partition or table is dropped. A backup that cannot pin a base fails, and backups taken before the upgrade to QuestDB Enterprise 4.3 pin nothing. The backup format is 1.5.
 
 A restore onto another host or backend can change an object's version even when its bytes are unchanged. The first read of an affected partition fails, QuestDB re-checks the object in the background, and the retry succeeds.
 
@@ -565,7 +565,7 @@ A restored backup does not bring cold data back on its own. The backup
 carries the local metadata for
 [cold storage partitions](#cold-storage-partitions), but not their
 `data.parquet` bytes, which exist only in the object store. A backup taken
-on QuestDB Enterprise ENTERPRISE_VERSION_TBD or later keeps them in the object
+on QuestDB Enterprise 4.3 or later keeps them in the object
 store while the backup exists. For older backups, dropping a table or
 partition hands its remote objects to garbage collection after a grace period
 measured in minutes, so **for those backups the grace period, not your backup

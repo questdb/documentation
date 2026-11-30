@@ -1123,7 +1123,7 @@ the caller [cannot see](/docs/security/rbac/#object-visibility), it fails with
 
 :::warning
 
-Breaking change in QuestDB Enterprise ENTERPRISE_VERSION_TBD: the `live` and
+Breaking change in QuestDB Enterprise 4.3: the `live` and
 `sealed` states are replaced by `active`. Update monitoring queries that filter
 on them.
 

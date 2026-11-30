@@ -190,10 +190,10 @@ only after moving the manager to a remaining serial.
 
 ### Upgrade QuestDB with cold storage
 
-QuestDB Enterprise ENTERPRISE_VERSION_TBD changes the cold-storage root
+QuestDB Enterprise 4.3 changes the cold-storage root
 one-way, so the instance that holds the cold-storage manager must be upgraded
 last, see
-[Upgrading to ENTERPRISE_VERSION_TBD](/docs/operations/upgrade/#upgrading-to-enterprise_version_tbd).
+[Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-4.3).
 An image rollout recreates replicas before the primary, so before changing
 `spec.image` to such a release,
 [move `spec.coldStorage.manager`](/docs/enterprise-kubernetes-operator/operations/database/#move-the-cold-storage-manager)

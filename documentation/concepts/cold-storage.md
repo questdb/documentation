@@ -109,7 +109,7 @@ Each uploaded version of a partition is a **base**: a standard Parquet file, `da
       _pm
 ```
 
-The key is `<table directory>/<partition timestamp>-<seqTxn>-<metadata version>/`, with the partition timestamp in the table's timestamp unit. A new upload or a [compaction](/docs/concepts/cold-storage-late-rows/#compaction) writes a new base, and garbage collection deletes the replaced one after a grace period. Bases uploaded before QuestDB Enterprise ENTERPRISE_VERSION_TBD keep their earlier paths, such as `trades~5/year=2026/month=02/day=10/data.parquet`.
+The key is `<table directory>/<partition timestamp>-<seqTxn>-<metadata version>/`, with the partition timestamp in the table's timestamp unit. A new upload or a [compaction](/docs/concepts/cold-storage-late-rows/#compaction) writes a new base, and garbage collection deletes the replaced one after a grace period. Bases uploaded before QuestDB Enterprise 4.3 keep their earlier paths, such as `trades~5/year=2026/month=02/day=10/data.parquet`.
 
 External tools may read `data.parquet`, but must take each partition's current object from [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions), since a partition can have several bases, and late rows are in none until they are [compacted](/docs/query/sql/alter-table-compact/). See [Register QuestDB Parquet as Apache Iceberg tables](/docs/tutorials/questdb-to-iceberg/). Underscore-prefixed objects are QuestDB control data that must not be edited: the catalog of tables, the manifests of bases, and the [pins](/docs/operations/cold-storage/#pins) under `_retention/`.
 
@@ -179,7 +179,7 @@ These operations would rewrite data that only the object store holds, or break t
 - **WAL tables only.** Remote stages are rejected on non-WAL tables, and the active partition is always excluded.
 - **No materialized views.** A materialized view accepts no storage policy at all, so it cannot be tiered to object storage. It uses [TTL](/docs/query/sql/alter-mat-view-set-ttl/) for retention instead.
 - **One root per database.** See [One root per database](#one-root-per-database).
-- **No downgrade.** Once a cold storage manager of QuestDB Enterprise ENTERPRISE_VERSION_TBD or later starts on a root, earlier releases cannot manage it, so upgrade the manager last. See [Upgrading to ENTERPRISE_VERSION_TBD](/docs/operations/upgrade/#upgrading-to-enterprise_version_tbd).
+- **No downgrade.** Once a cold storage manager of QuestDB Enterprise 4.3 or later starts on a root, earlier releases cannot manage it, so upgrade the manager last. See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-4.3).
 - **Operator-driven manager failover.** The manager role moves at runtime, but nothing detects manager death or elects a replacement, and a hot-switched role does not survive a restart. On Kubernetes, the [Enterprise Kubernetes Operator](/docs/enterprise-kubernetes-operator/configuration/#cold-storage) declares the manager in `spec.coldStorage.manager` and re-applies it across restarts; electing a replacement is still a human decision.
 - **Backups do not contain cold data.** A [`BACKUP DATABASE`](/docs/operations/cold-storage/#backup-and-restore) backup pins the bases it needs in the object store instead. A `CHECKPOINT CREATE` snapshot pins nothing.
 - **Lagging instances.** An instance that lags longer than the garbage collection grace periods fails some cold reads until it catches up, see [Remote garbage collection](/docs/operations/cold-storage/#remote-garbage-collection).

@@ -207,7 +207,7 @@ Raised when a replica is promoted to primary while one of its tables is behind w
 
 To resolve, wait until the table's `sequencerTxn` in [`wal_tables()`](/docs/query/functions/meta/#wal_tables) reaches the `coldStorageSeqTxn` in the message, then promote again. If the transactions are lost, restore the database from a backup onto a new root, see [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
 
-A table whose transaction numbers restarted on a release before QuestDB Enterprise ENTERPRISE_VERSION_TBD, through `REBASE WAL` or a `SET TYPE` round trip, can also block promotion: its `sequencerTxn` reaches `coldStorageSeqTxn` only as new transactions arrive.
+A table whose transaction numbers restarted on a release before QuestDB Enterprise 4.3, through `REBASE WAL` or a `SET TYPE` round trip, can also block promotion: its `sequencerTxn` reaches `coldStorageSeqTxn` only as new transactions arrive.
 
 ## Operating system error codes
 

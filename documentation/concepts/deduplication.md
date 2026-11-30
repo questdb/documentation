@@ -254,8 +254,8 @@ WAL table with deduplication, a transaction with rows for a read-only partition
 fails with `cannot insert into read-only partition` and the table is
 suspended. Tables without deduplication drop such rows, log
 `o3 ignoring write on read-only partition`, and apply the rest of the
-transaction, as releases before QuestDB QUESTDB_VERSION_TBD and QuestDB
-Enterprise ENTERPRISE_VERSION_TBD did for every table. QuestDB Enterprise never
+transaction, as releases before QuestDB 10.3 and QuestDB
+Enterprise 4.3 did for every table. QuestDB Enterprise never
 keeps [late rows in cold storage](/docs/concepts/cold-storage-late-rows/) for a
 table with deduplication.
 
