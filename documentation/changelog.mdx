@@ -12,7 +12,7 @@ This page tracks significant updates to the QuestDB documentation.
 
 ### New
 
-- [Network worker groups](/docs/configuration/shared-workers/#network-worker-groups) - Split a network thread pool into worker groups, each with its own IO dispatcher, to raise HTTP, PostgreSQL wire, and ILP/TCP throughput on large Linux servers. On a machine with several CPU sockets, QuestDB confines each group to one socket. Covers sizing limits, [CPU socket placement](/docs/configuration/shared-workers/#placement), `server.conf` examples with the startup log lines that confirm the outcome, connection limits and queue timeouts on a split pool, Fiber mode, per-group metrics, resource groups, and the work that isn't split
+- [Network worker groups](/docs/configuration/shared-workers/#network-worker-groups) - Split a network thread pool into worker groups, each with its own IO dispatcher, to raise HTTP, PostgreSQL wire, and ILP/TCP throughput on large Linux servers. On a machine with several CPU sockets, QuestDB confines each group to one socket when the group count divides evenly over the sockets. Covers when to split, sizing limits, [CPU socket placement](/docs/configuration/shared-workers/#placement), `server.conf` examples with the startup log lines that confirm the outcome, connection limits and queue timeouts on a split pool, Fiber mode, per-group metrics, resource groups, and the work that isn't split
 
 ### Reference
 
@@ -23,7 +23,7 @@ This page tracks significant updates to the QuestDB documentation.
 ### Updated
 
 - [Metric history in `sys.metrics`](/docs/operations/logging-metrics/#persisted-metrics) - On a network pool split into worker groups, fiber metrics get one column per group, such as `worker_pool_fiber_live__shared_network_g0`, and the columns without the group suffix get no new values
-- [Resource groups](/docs/operations/resource-groups/) - On a network pool split into worker groups, CPU weights balance network pool CPU within each worker group, not across the pool
+- [Resource group CPU weights](/docs/concepts/resource-groups/#cpu-weight-is-a-share-not-a-reservation) - On a network pool split into worker groups, CPU weights balance network pool CPU within each worker group rather than across the pool, and CPU a resource group uses in one worker group counts against it in the others
 
 ## November 2026
 

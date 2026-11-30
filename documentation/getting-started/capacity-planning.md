@@ -201,8 +201,10 @@ bottlenecked on IOPS, the throughput of read-only queries scales proportionally
 with the number of available cores. As a result, a machine with more cores will
 provide better query performance.
 
-On a busy Linux server, you can split the network pools into worker groups,
-each with its own IO dispatcher, which raises network throughput. See
+On a large Linux server, splitting the network pools into worker groups, each
+with its own IO dispatcher, can raise network throughput. See
+[When to split](/docs/configuration/shared-workers/#when-to-split) to judge
+whether it helps your workload, and
 [Network worker groups](/docs/configuration/shared-workers/#network-worker-groups)
 for the keys and how to size the groups.
 

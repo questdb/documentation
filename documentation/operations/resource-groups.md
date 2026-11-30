@@ -192,8 +192,9 @@ available query CPU. Weights are integers from 1 to 10000 and every group starts
 at 100, so a group left alone keeps an equal share against any group you do not
 change. On a network pool split into
 [worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
-the 4:1 split of network pool CPU holds within each worker group, not across the
-pool.
+weights balance network pool CPU within each worker group rather than across the
+pool, and CPU a resource group uses in one worker group counts against it in the
+others.
 
 ### A background job must yield to everything else
 
@@ -343,9 +344,11 @@ each running query belongs to, which is the quickest way to tell whether the
 load you are watching is attributed where you expect. On a network pool split
 into
 [worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
-queries compete for network pool CPU only within their worker group, so a group
-whose queries run in a quiet worker group uses that worker group's full capacity
-whatever its weight.
+queries compete for network pool CPU only within their worker group, so a
+resource group whose queries run in a quiet worker group uses that worker group's
+full capacity whatever its weight. CPU a resource group uses in one worker group
+also counts against it in the others, so a resource group that is busy in another
+worker group gets less than its weight in this one.
 
 **Queries on a fresh replica are not limited.** Until the catalog has
 replicated, a replica runs queries unmanaged and counts them in

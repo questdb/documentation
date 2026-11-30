@@ -171,12 +171,14 @@ in arrival order, and a parallel query can hold several places in that order, so
 there is no promise of equal CPU between individual queries.
 
 On a network pool split into
-[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool), the
-part of a query that runs on the network pool runs only on the workers of the
-worker group that accepted its connection, and competes only with the queries in
-that worker group. Weights then balance network pool CPU within each worker
-group, not across the pool. Parallel tasks on the shared query pool still
-compete across the whole query pool.
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool)
+(subsets of a network pool's threads, configured in `server.conf`, unrelated to
+resource groups), the part of a query that runs on the network pool runs only on
+the workers of the worker group that accepted its connection, and competes only
+with the queries in that worker group. Weights then balance network pool CPU
+within each worker group, not across the pool, and CPU a resource group uses in
+one worker group counts against it in the others. Parallel tasks on the shared
+query pool still compete across the whole query pool.
 
 ### Memory limits use batched accounting
 
