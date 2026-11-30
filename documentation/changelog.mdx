@@ -8,6 +8,23 @@ description: Recent updates and improvements to the QuestDB documentation.
 
 This page tracks significant updates to the QuestDB documentation.
 
+## December 2026
+
+### New
+
+- [Network worker groups](/docs/configuration/shared-workers/#network-worker-groups) - Split a network thread pool into worker groups, each with its own IO dispatcher, to raise HTTP, PostgreSQL wire, and ILP/TCP throughput on large Linux servers. On a machine with several CPU sockets, QuestDB confines each group to one socket. Covers sizing limits, [CPU socket placement](/docs/configuration/shared-workers/#placement), `server.conf` examples with the startup log lines that confirm the outcome, connection limits and queue timeouts on a split pool, Fiber mode, per-group metrics, resource groups, and the work that isn't split
+
+### Reference
+
+- Added [`shared.network.worker.groups`](/docs/configuration/shared-workers/#sharednetworkworkergroups), [`http.worker.groups`](/docs/configuration/http-server/#httpworkergroups), [`pg.worker.groups`](/docs/configuration/postgres-wire-protocol/#pgworkergroups), and [`line.tcp.io.worker.groups`](/docs/configuration/ingestion/#linetcpioworkergroups), which set how many worker groups each network pool splits into
+- [HTTP connection limits](/docs/configuration/http-server/#httpjsonqueryconnectionlimit) - Corrected the query soft limit's name to `http.json.query.connection.limit`. The page listed `http.query.connection.limit`, which isn't a setting. Added [`http.export.connection.limit`](/docs/configuration/http-server/#httpexportconnectionlimit), and corrected [`http.net.connection.limit`](/docs/configuration/http-server/#httpnetconnectionlimit) to default to `256`. It and the three soft limits are reloadable
+- [`http.net.connection.queue.timeout`](/docs/configuration/http-server/#httpnetconnectionqueuetimeout), [`pg.net.connection.queue.timeout`](/docs/configuration/postgres-wire-protocol/#pgnetconnectionqueuetimeout), and [`line.tcp.net.connection.queue.timeout`](/docs/configuration/ingestion/#linetcpnetconnectionqueuetimeout) - Corrected how the timeout works: it counts from when the server reaches its connection limit, and the server closes its listener only if no connection closes first
+
+### Updated
+
+- [Metric history in `sys.metrics`](/docs/operations/logging-metrics/#persisted-metrics) - On a network pool split into worker groups, fiber metrics get one column per group, such as `worker_pool_fiber_live__shared_network_g0`, and the columns without the group suffix get no new values
+- [Resource groups](/docs/operations/resource-groups/) - On a network pool split into worker groups, CPU weights balance network pool CPU within each worker group, not across the pool
+
 ## November 2026
 
 ### Releases
