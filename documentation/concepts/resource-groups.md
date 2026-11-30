@@ -171,7 +171,7 @@ in arrival order, and a parallel query can hold several places in that order, so
 there is no promise of equal CPU between individual queries.
 
 On a network pool split into
-[worker groups](/docs/configuration/shared-workers/#network-worker-groups), the
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool), the
 part of a query that runs on the network pool runs only on the workers of the
 worker group that accepted its connection, and competes only with the queries in
 that worker group. Weights then balance network pool CPU within each worker

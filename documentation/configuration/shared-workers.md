@@ -1,11 +1,16 @@
 ---
 title: Shared workers
-description: Configuration settings for QuestDB worker thread pools.
+description:
+  Configure QuestDB's network, query and write thread pools, and split network
+  pools into worker groups to raise HTTP, PostgreSQL wire and ILP throughput on
+  large and multi-socket servers.
 ---
 
 QuestDB distributes work across three specialized thread pools. Each pool can
 be sized independently, letting you balance CPU resources between network I/O,
-query execution, and write operations based on your workload profile.
+query execution, and write operations based on your workload profile. On large
+Linux servers, you can also split a network pool into
+[worker groups](#network-worker-groups) to raise network throughput.
 
 - **Network pool**: handles HTTP, PostgreSQL, and ILP server I/O
 - **Query pool**: executes parallel query operations, such as filters, GROUP BY
@@ -41,28 +46,22 @@ the write pool, while `0` for either refresh pool disables that refresh.
 
 ## Network worker groups
 
-Every network event passes through its server's IO dispatcher twice: once when a
-data packet arrives, and again when its connection goes back to waiting for the
-next event. The IO dispatcher is a task deployed to all the threads of a pool,
-but only one thread can run it at a time. Threads coordinate over a shared RAM
-location that holds the state of a mutex lock. On a large thread pool, this
-can result in the IO dispatcher bottlenecking the server throughput.
+On large Linux servers, you can split a network thread pool into worker groups
+to raise HTTP, PostgreSQL wire and ILP/TCP throughput. Each group runs its own
+IO dispatcher for every server on the pool, so events are dispatched in parallel
+instead of through one dispatcher that only one worker can run at a time. Each
+group needs at least 8 workers, so only pools of 16 or more workers can split.
+On a machine with several CPU sockets, QuestDB also confines each group to one
+socket (see [CPU socket placement](#placement)). Splitting is off by default,
+and on non-Linux operating systems QuestDB ignores the setting.
 
-QuestDB offers an option to split a network thread pool into groups, each with
-its own IO dispatcher that runs in parallel with the others. This only works on
-Linux.
-
-Additionally, on a large machine with multiple CPU sockets, QuestDB prefers to
-confine each worker group to a single CPU socket (see [Placement](#placement)).
-We mentioned the mutex lock; in order to acquire it, the thread must take
-exclusive ownership of the underlying cache line, and this implies data traffic
-inside the CPU cache layer. If the previous owner was on another CPU socket,
-data must travel across the socket bridge, which takes a lot of time. Confining
-the entire worker group to a single socket avoids this.
+Every network event passes through its server's IO dispatcher twice: once when
+data arrives on a connection, and again when the connection goes back to waiting
+for its next event. On a large pool, that single dispatcher limits throughput.
 
 Depending on your configuration, there may be one or more thread pools that
 handle network traffic. By default, only one shared network pool handles
-everything, but you can also enable dedicated HTTP, PostgreSQL Wire, and ILP/TCP
+everything, but you can also enable dedicated HTTP, PostgreSQL wire, and ILP/TCP
 pools. Each of them has its own worker group count:
 
 | Pool | Key |
@@ -84,15 +83,37 @@ There are two rules that limit the number of worker groups in a pool:
 1. A group must have at least 8 workers.
 2. A pool can't be split into more than 16 groups.
 
-If the configured group count exceeds a limit, QuestDB automatically lowers
-it so that it fits within the limits.
+QuestDB lowers a configured count that breaks a rule, so a pool gets
+`min(configured count, 16, workers / 8)` groups, with `workers / 8` rounded
+down. If that comes out below 2, the pool stays unsplit. The workers are divided
+into contiguous blocks whose sizes differ by at most one.
 
-### Placement
+At the default network pool size, this allows:
 
-On a machine with several CPU sockets, QuestDB prefers to confine each worker
-group to one CPU socket, but some conditions must be met. In the following cases
-the placement of a group's threads will not be confined, and the reason will
-show up in the log on startup:
+| Host CPUs | Default network workers | Most groups | Most groups confined to two CPU sockets |
+|-----------|-------------------------|-------------|-----------------------------------------|
+| 16        | 16                      | 2           | 2                                       |
+| 32        | 31                      | 3           | 2                                       |
+| 64        | 62                      | 7           | 6                                       |
+| 96        | 94                      | 11          | 10                                      |
+
+On two CPU sockets, only an even group count can be confined to the sockets
+(see [CPU socket placement](#placement)).
+
+### CPU socket (NUMA) placement {#placement}
+
+On a machine with several CPU sockets, QuestDB confines each worker group to the
+CPUs of one CPU socket and spreads the groups evenly over the sockets. A worker
+that runs the dispatcher first takes exclusive ownership of the cache line that
+holds the dispatcher's lock. If the previous owner ran on another CPU socket,
+the cache line has to travel over the cross-socket interconnect, which is much
+slower than a transfer within one socket. With each group on one socket, that
+traffic stays within the socket.
+
+The startup log calls this confinement pinning: it says `split by CPU socket`
+for confined groups and `without CPU pinning` for unconfined ones.
+
+In the following cases the groups stay unconfined, and the log says why:
 
 - All cores are already on a single CPU socket. QuestDB counts only the cores it
   is allowed to use. Various tools can restrict this: `taskset`, a cgroup
@@ -109,18 +130,78 @@ show up in the log on startup:
 - The configuration enables a pool's thread affinity, which keeps each worker on
   the core it names.
 
-### Examples
+### Worker group examples
 
-Example 1: a 12-worker pool can't be split. If you configure two or more
-groups, QuestDB ignores this.
+Each example shows the `server.conf` settings and the startup log lines that
+report the outcome, without the timestamp and logger prefix. To check how
+QuestDB split your pools, search the log for `workers split`,
+`workers not split` and `reduced to`. The CPU lists depend on how the host
+numbers its CPUs.
 
-Example 2: a 32-worker pool with `shared.network.worker.groups=4` splits into
-four groups of eight workers. If you configure more than four, you still get
-exactly four groups.
+**A pool too small to split.** On a 12-CPU host, the network pool has 12 workers
+by default, too few for two groups of 8, so QuestDB doesn't split it:
 
-Example 3: a 96-worker pool with `shared.network.worker.groups=4` splits into
-four groups of 24 workers each. If this is on a dual-CPU socket machine, each
-CPU socket runs two groups.
+```ini title="server.conf"
+shared.network.worker.groups=2
+```
+
+```text
+network workers not split: 12 network workers cannot fill 2 groups of 8
+```
+
+**The shared pool on a two-socket host.** On a 64-CPU host with two CPU
+sockets, the network pool has 62 workers by default. Four groups put two groups
+on each socket:
+
+```ini title="server.conf"
+shared.network.worker.groups=4
+```
+
+```text
+network workers split by CPU socket: group 0 workers 0-15 on CPUs 0-31 (socket 0), group 1 workers 16-30 on CPUs 0-31 (socket 0), group 2 workers 31-46 on CPUs 32-63 (socket 1), group 3 workers 47-61 on CPUs 32-63 (socket 1)
+```
+
+**A count that loses socket placement.** On the same host, 62 workers fill at
+most 7 groups of 8, so QuestDB lowers a count of 8 to 7. Seven groups don't
+divide evenly over two sockets, so they stay unconfined. A count of 6 keeps the
+placement.
+
+```ini title="server.conf"
+shared.network.worker.groups=8
+```
+
+```text
+shared.network.worker.groups=8 reduced to 7: 62 network workers fill 7 groups of 8
+network workers split into 7 groups without CPU pinning: 7 groups don't divide evenly over 2 sockets [layout=socket 0: CPUs 0-31 on node 0, socket 1: CPUs 32-63 on node 1]
+```
+
+**A dedicated pool.** A server on its own pool is split by that pool's key, not
+by `shared.network.worker.groups`. On the same host:
+
+```ini title="server.conf"
+http.worker.count=32
+http.worker.groups=4
+```
+
+```text
+http workers split by CPU socket: group 0 workers 0-7 on CPUs 0-31 (socket 0), group 1 workers 8-15 on CPUs 0-31 (socket 0), group 2 workers 16-23 on CPUs 32-63 (socket 1), group 3 workers 24-31 on CPUs 32-63 (socket 1)
+```
+
+With `shared.network.worker.groups=4` in place of `http.worker.groups=4`, the
+shared pool splits for the PostgreSQL wire and ILP/TCP servers, but the HTTP
+server's pool doesn't:
+
+```text
+http workers not split: shared.network.worker.groups doesn't reach the HTTP server's own pool, which http.worker.groups splits
+```
+
+Other lines report a pool that isn't split or isn't confined, and why:
+
+```text
+network workers not split: shared.network.worker.groups applies on Linux only, where SO_REUSEPORT spreads connections over the groups' listeners
+network workers not split: the shared network pool hosts no HTTP, PostgreSQL wire or ILP/TCP server
+network workers split into 4 groups without CPU pinning: shared.network.worker.affinity sets the workers' CPUs
+```
 
 ### Connections on a split pool
 
@@ -152,11 +233,15 @@ The groups of a split pool share each server's port through `SO_REUSEPORT`:
   also sets `SO_REUSEPORT` can join the port and receive a share of its
   connections.
 
+### Fiber mode on a split pool
+
 In Fiber mode, each group has its own fiber runtime, so a connection's fibers
 stay in its group, and on its CPU socket when the groups are confined to CPU
 sockets. The pool's fiber limits divide across the groups in proportion to
 their workers. A busy group doesn't borrow workers or fiber capacity from an
 idle one, so one group can saturate while another idles.
+
+### Monitoring worker groups
 
 The fiber metrics report each group of a split pool on its own. Their Prometheus
 samples carry a `group` label next to `worker_pool`, so summing by
@@ -165,15 +250,20 @@ samples carry a `group` label next to `worker_pool`, so summing by
 names add the group to the pool name, for example
 `worker_pool_fiber_live__shared_network_g0`.
 
-With QuestDB Enterprise [resource groups](/docs/concepts/resource-groups/), each
-worker group schedules its queries in an execution domain of its own. On a
-split pool, a query competes for CPU only with the queries in its worker group,
-so CPU weights apply within a worker group, not across the pool. A resource
-group whose queries run in a quiet worker group gets that worker group's full
-capacity, whatever its weight. CPU that a resource group uses in one worker
-group still counts against it where it competes in another.
+### Resource groups on a split pool
 
-### Limitations
+With QuestDB Enterprise [resource groups](/docs/concepts/resource-groups/), the
+part of a query that runs on the network pool runs only on the workers of the
+worker group that accepted its connection, and competes for CPU only with the
+queries in that worker group. CPU weights then balance network pool CPU within
+each worker group, not across the pool, so a resource group whose queries run in
+a quiet worker group gets that worker group's full capacity, whatever its
+weight. CPU that a resource group uses in one worker group still counts against
+it in the others. Parallel tasks on the shared query pool compete across the
+whole query pool, which isn't split. See
+[CPU weight is a share, not a reservation](/docs/concepts/resource-groups/#cpu-weight-is-a-share-not-a-reservation).
+
+### Work that isn't split
 
 On a split pool, some work runs on the workers of every group:
 
