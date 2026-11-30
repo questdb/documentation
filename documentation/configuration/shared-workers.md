@@ -129,14 +129,24 @@ The groups of a split pool share each server's port through `SO_REUSEPORT`:
 - The kernel spreads new connections over the groups by a hash, not by load.
 - Max connection count (`*.net.connection.limit`) applies per group, so with
   four groups you're actually allowing four times the limit.
-- A group at its connection limit stops accepting, but the kernel keeps sending
-  it new connections. They wait in its backlog until one of its connections
-  closes or the server's queue timeout passes
-  (`*.net.connection.queue.timeout`). Then the group closes its listener, which
-  refuses the waiting connections, and only then the new connections go to the
-  other groups until it reopens.
-- HTTP's soft limits per endpoint, such as `http.query.connection.limit` and
-  `http.ilp.connection.limit`, still count connections across the whole server.
+- A group at its connection limit stops accepting, but the kernel keeps routing
+  new connections to it, and they wait in its backlog. If one of the group's
+  connections closes first, the group accepts them. If
+  `*.net.connection.queue.timeout` passes first (counted from when the group
+  reached its limit), the group closes its listener. That refuses the waiting
+  connections, and new connections go to the other groups until the group drops
+  below its limit and reopens.
+- `pg.net.connection.queue.timeout` defaults to 5 minutes, so a PostgreSQL
+  client routed to a full group can wait that long while other groups have room.
+  Consider lowering it when you split the pool: a full group then closes its
+  listener sooner, and new connections go to the other groups.
+- HTTP's soft limits per endpoint (`http.json.query.connection.limit`,
+  `http.ilp.connection.limit` and `http.export.connection.limit`) still count
+  connections across the whole server. Startup requires the soft limits you set
+  to add up to at most `http.net.connection.limit`, which on a split pool is one
+  group's limit. If you lower `http.net.connection.limit` to keep the server's
+  total unchanged after a split, lower the soft limits too, or QuestDB fails to
+  start.
 - QuestDB fails to start if another process already holds the port, as it does
   with an unsplit pool. After startup, another process of the same user that
   also sets `SO_REUSEPORT` can join the port and receive a share of its

@@ -148,9 +148,13 @@ so the server can hold up to the limit times the group count. See
 - **Default**: `300000`
 - **Reloadable**: no
 
-Time in milliseconds a connection can wait in the listen backlog queue before
-it is refused. Connections are aggressively removed from the backlog until the
-active connection limit is breached.
+Time in milliseconds the server waits, after reaching
+`pg.net.connection.limit`, before it closes its listener. Meanwhile, new
+connections wait in the listen backlog. If a connection closes first, the
+server accepts them. Otherwise, closing the listener refuses them, and the
+server reopens the listener once its connection count drops below the limit.
+On a pool split into worker groups, each group does this on its own. See
+[Connections on a split pool](/docs/configuration/shared-workers/#connections-on-a-split-pool).
 
 ### pg.net.connection.rcvbuf
 
