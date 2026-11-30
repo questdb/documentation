@@ -130,6 +130,12 @@ In the following cases the groups stay unconfined, and the log says why:
 - The configuration enables a pool's thread affinity, which keeps each worker on
   the core it names.
 
+Confinement also applies to the extra threads a query starts. A query over HTTP
+or PostgreSQL wire that sorts 1,024,000 rows or more
+(`cairo.sql.sort.encoded.parallel.threshold`), such as a large `ORDER BY`,
+spreads the sort over threads that inherit the worker's CPUs, so the sort runs
+on one socket's CPUs only.
+
 ### Worker group examples
 
 Each example shows the `server.conf` settings and the startup log lines that
@@ -229,9 +235,16 @@ The groups of a split pool share each server's port through `SO_REUSEPORT`:
   total unchanged after a split, lower the soft limits too, or QuestDB fails to
   start.
 - QuestDB fails to start if another process already holds the port, as it does
-  with an unsplit pool. After startup, another process of the same user that
-  also sets `SO_REUSEPORT` can join the port and receive a share of its
-  connections.
+  with an unsplit pool.
+
+:::warning
+
+After QuestDB starts, another process running as the same OS user can bind the
+port of a split pool's server with `SO_REUSEPORT`, and the kernel then sends it
+a share of the new connections. Run QuestDB under a dedicated OS user so that no
+other process can join its ports.
+
+:::
 
 ### Fiber mode on a split pool
 
@@ -281,7 +294,8 @@ On a split pool, some work runs on the workers of every group:
 Comma-delimited list of CPU ids, one per thread specified in
 `shared.network.worker.count`. By default, threads have no CPU affinity.
 Pinning threads to specific cores can reduce context-switch overhead on
-NUMA systems.
+NUMA systems. Setting it also stops QuestDB from confining the pool's worker
+groups to CPU sockets; see [CPU socket placement](#placement).
 
 ## shared.network.worker.count
 

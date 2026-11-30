@@ -53,7 +53,9 @@ Protocol version. Other supported value is `HTTP/1.0`.
 - **Reloadable**: no
 
 Comma-separated list of CPU core indexes. The number of items must equal the
-worker count.
+worker count. Setting it stops QuestDB from confining the pool's worker groups
+to CPU sockets. See
+[CPU socket placement](/docs/configuration/shared-workers/#placement).
 
 ### http.worker.count
 

@@ -190,7 +190,10 @@ target a 4:1 split of managed query CPU. Actual use also depends on runnable
 work and available parallelism. When analysts are idle, dashboards can use the
 available query CPU. Weights are integers from 1 to 10000 and every group starts
 at 100, so a group left alone keeps an equal share against any group you do not
-change.
+change. On a network pool split into
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
+the 4:1 split of network pool CPU holds within each worker group, not across the
+pool.
 
 ### A background job must yield to everything else
 
@@ -337,7 +340,12 @@ or finishes; every other query starts sharing at its next checkpoint. Also
 confirm the work you are watching is managed at all, since ingestion, WAL apply
 and view refresh are outside the feature. `query_activity()` shows the group
 each running query belongs to, which is the quickest way to tell whether the
-load you are watching is attributed where you expect.
+load you are watching is attributed where you expect. On a network pool split
+into
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
+queries compete for network pool CPU only within their worker group, so a group
+whose queries run in a quiet worker group uses that worker group's full capacity
+whatever its weight.
 
 **Queries on a fresh replica are not limited.** Until the catalog has
 replicated, a replica runs queries unmanaged and counts them in

@@ -116,7 +116,9 @@ Enable or disable ILP over TCP.
 - **Reloadable**: no
 
 Comma-separated list of CPU core indexes to pin I/O worker threads to.
-Core indexes are 0-based.
+Core indexes are 0-based. Setting it stops QuestDB from confining the pool's
+worker groups to CPU sockets. See
+[CPU socket placement](/docs/configuration/shared-workers/#placement).
 
 ### line.tcp.io.worker.count
 

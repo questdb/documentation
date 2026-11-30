@@ -21,7 +21,9 @@ Enable or disable the Postgres wire protocol interface.
 - **Reloadable**: no
 
 Comma-separated list of CPU core indexes to pin worker threads to. Example:
-`pg.worker.affinity=1,2,3`.
+`pg.worker.affinity=1,2,3`. Setting it stops QuestDB from confining the pool's
+worker groups to CPU sockets. See
+[CPU socket placement](/docs/configuration/shared-workers/#placement).
 
 ### pg.worker.count
 
