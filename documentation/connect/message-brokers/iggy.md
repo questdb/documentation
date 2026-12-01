@@ -138,8 +138,8 @@ for these settings.
 
 The runtime adds the library extension of your operating system to `path`.
 `[delivery]` makes the runtime store Iggy offsets only after QuestDB confirms
-the rows. Without it, a failed write loses its batch, see
-[Delivery guarantees](#delivery-guarantees).
+the rows. Without it, a failed write loses the unconfirmed rest of its batch,
+see [Delivery guarantees](#delivery-guarantees).
 
 ### Step 4: Start the runtime
 
@@ -483,7 +483,9 @@ rows that QuestDB had already stored.
 
 Without the `[delivery]` table, the runtime delivers at most once. It stores
 the offset of each poll before the sink writes it, so a failed write loses the
-messages of its batch. The sink logs their offsets so that you can
+messages of its batch from the first one that QuestDB did not confirm to the
+end of the batch. The rows that QuestDB confirmed before the failure stay
+written. The sink logs the offsets of the lost messages so that you can
 [rewind](#rewind-the-consumer-group) to them. Use at most once only where a
 loss is acceptable.
 
@@ -527,9 +529,11 @@ QuestDB has two modes:
 The keys must include the designated timestamp, so a retried row is a
 duplicate only if it gets the same timestamp again. Use the `message` or
 `payload` [timestamp source](#designated-timestamps). With `server`, QuestDB
-stamps each copy on arrival, and the sink logs a warning at start. A message
-whose Iggy timestamp is zero, which means "not set", also gets the time of the
-sink, so its copies differ.
+stamps each copy on arrival, and the sink logs a warning at start. The same
+holds with `origin` for a message whose origin timestamp is zero, which Iggy
+uses for "not set": the sink then uses its own clock, so the copies differ. The
+Iggy server sets the message timestamp of every message it appends, so
+`message` never falls back to the clock.
 
 If the payload has no field that identifies a message, use the Iggy message
 identity:
