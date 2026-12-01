@@ -224,6 +224,16 @@ used the spare CPU meanwhile owes nothing for it. This holds however long the in
 group's CPU is counted once for the whole process, so its queries over HTTP and
 over PostgreSQL draw on the same share.
 
+On a network pool split into
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool)
+(subsets of a network pool's threads, configured in `server.conf`, unrelated to
+resource groups), the part of a query that runs on the network pool runs only on
+the workers of the worker group that accepted its connection, and competes only
+with the queries in that worker group. Weights then balance network pool CPU
+within each worker group, not across the pool, and CPU a resource group uses in
+one worker group counts against it in the others. Parallel tasks on the shared
+query pool still compete across the whole query pool.
+
 Shares are between groups, not between queries. How a group divides its share
 between its own users and queries depends on its
 [scheduling policy](#the-scheduling-policy-divides-a-group-between-its-users).

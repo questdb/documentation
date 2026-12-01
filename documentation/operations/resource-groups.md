@@ -218,7 +218,11 @@ target a 4:1 split of managed query CPU. Actual use also depends on runnable
 work and available parallelism. When analysts are idle, dashboards can use the
 available query CPU. Weights are integers from 1 to 10000 and every group starts
 at 100, so a group left alone keeps an equal share against any group you do not
-change.
+change. On a network pool split into
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
+weights balance network pool CPU within each worker group rather than across the
+pool, and CPU a resource group uses in one worker group counts against it in the
+others.
 
 ### A background job must yield to everything else
 
@@ -499,6 +503,13 @@ A degraded scheduler, reported by
 `questdb_resource_groups_cpu_scheduler_degraded`, stops allocating workers by
 weight. Ingestion, WAL apply, and view refresh run outside resource groups.
 Use `query_activity()` to check which group each running query belongs to.
+
+On a network pool split into
+[worker groups](/docs/configuration/shared-workers/#resource-groups-on-a-split-pool),
+queries compete for network pool CPU only within their worker group. A resource
+group can use spare capacity there up to its CPU limit, regardless of its
+weight. CPU it uses in other worker groups also counts toward its share, so it
+can receive less CPU here when other resource groups compete.
 
 **A group with a CPU limit waits while the node is idle.** That is the
 difference between a limit and a weight: a limit holds even when nothing else
