@@ -12,6 +12,7 @@ This page tracks significant updates to the QuestDB documentation.
 
 ### New
 
+- [Apache Iggy](/docs/connect/message-brokers/iggy/) - New page for the QuestDB sink connector of Apache Iggy, which streams messages from Iggy into QuestDB over QWP on QuestDB Open Source and QuestDB Enterprise. Covers a tested quick start, which message formats it reads (JSON, Avro, text, raw, Protobuf, FlatBuffers), how fields, metadata and headers map to columns, timestamp sources, at-least-once and exactly-once delivery with `DEDUP SKIP`, rejected records, outages, store-and-forward, durable acknowledgements, performance tuning, monitoring, recovery procedures, and on QuestDB Enterprise TLS, service account tokens and failover across a replicated cluster
 - [Network worker groups](/docs/configuration/shared-workers/#network-worker-groups) - Split a network thread pool into worker groups, each with its own IO dispatcher, to raise HTTP, PostgreSQL wire, and ILP/TCP throughput on large Linux servers. On a machine with several CPU sockets, QuestDB confines each group to one socket when the group count divides evenly over the sockets. Covers when to split, sizing limits, [CPU socket placement](/docs/configuration/shared-workers/#placement), `server.conf` examples with the startup log lines that confirm the outcome, connection limits and queue timeouts on a split pool, Fiber mode, per-group metrics, resource groups, and the work that isn't split
 
 ### Reference
