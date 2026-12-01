@@ -35,7 +35,7 @@ If this is your first time setting up QuestDB, see the
    [Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
    With cold storage, an upgrade to QuestDB Enterprise 4.3
    cannot be undone this way, see
-   [Upgrading to 4.3](#upgrading-to-4.3).
+   [Upgrading to 4.3](#upgrading-to-43).
 
 ## Upgrade steps
 
@@ -104,7 +104,7 @@ new metadata the primary produces after its upgrade.
 With [cold storage](/docs/concepts/cold-storage/), also upgrade the instance
 that runs the cold storage manager last: run the manager on the primary during
 the upgrade, so that both orders agree. See
-[Upgrading to 4.3](#upgrading-to-4.3).
+[Upgrading to 4.3](#upgrading-to-43).
 
 When upgrading to 4.0.0 or later, grant the `SWITCH ROLE` permission only after
 every node runs the new version. The permission is stored in a form older

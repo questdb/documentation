@@ -193,7 +193,7 @@ only after moving the manager to a remaining serial.
 QuestDB Enterprise 4.3 changes the cold-storage root
 one-way, so the instance that holds the cold-storage manager must be upgraded
 last, see
-[Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-4.3).
+[Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43).
 An image rollout recreates replicas before the primary, so before changing
 `spec.image` to such a release,
 [move `spec.coldStorage.manager`](/docs/enterprise-kubernetes-operator/operations/database/#move-the-cold-storage-manager)

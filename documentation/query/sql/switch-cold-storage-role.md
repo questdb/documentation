@@ -40,7 +40,7 @@ Issue them against the specific node whose role you want to change or inspect.
 
 The role is independent of the [replication](/docs/high-availability/overview/) primary and replica roles. Promoting a replica to primary does not move the manager role, and moving the manager role does not affect replication.
 
-Promotion to manager fails with [`ER010`](/docs/troubleshooting/error-codes/#er010) when the root belongs to another database. An earlier release cannot manage a root that a manager of QuestDB Enterprise 4.3 or later wrote, see [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-4.3). The [pin](/docs/operations/cold-storage/#pins) functions run only on the manager.
+Promotion to manager fails with [`ER010`](/docs/troubleshooting/error-codes/#er010) when the root belongs to another database. An earlier release cannot manage a root that a manager of QuestDB Enterprise 4.3 or later wrote, see [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43). The [pin](/docs/operations/cold-storage/#pins) functions run only on the manager.
 
 A role set this way does **not** survive a restart. Update `cold.storage.role` in `server.conf` after a durable handoff, otherwise the instance boots back into its configured role.
 
