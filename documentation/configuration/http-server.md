@@ -53,7 +53,9 @@ Protocol version. Other supported value is `HTTP/1.0`.
 - **Reloadable**: no
 
 Comma-separated list of CPU core indexes. The number of items must equal the
-worker count.
+worker count. Setting it stops QuestDB from confining the pool's worker groups
+to CPU sockets. See
+[CPU socket placement](/docs/configuration/shared-workers/#placement).
 
 ### http.worker.count
 
@@ -78,6 +80,17 @@ This applies only when `http.worker.count` is above `0`. With the default of
 is the setting that governs it instead. QuestDB Enterprise
 [resource groups](/docs/concepts/resource-groups/) require Fiber mode on
 whichever pool actually serves HTTP.
+
+### http.worker.groups
+
+- **Default**: `1`
+- **Reloadable**: no
+
+Linux only. The number of worker groups the private HTTP worker pool splits
+into when `http.worker.count` is above `0`, each group with its own IO
+dispatcher. QWP over WebSocket, the REST API and the web console run on this
+pool too. See
+[Network worker groups](/docs/configuration/shared-workers/#network-worker-groups).
 
 ### http.worker.haltOnError
 
@@ -150,13 +163,33 @@ Should be configured to the maximum realistic load to avoid runtime resizes.
 Initial size of the string pool shared by the HTTP header and multipart
 content parsers.
 
+### http.export.connection.limit
+
+- **Default**: a quarter of `http.net.connection.limit` (at least `1`) or the
+  number of available CPUs, whichever is smaller
+- **Reloadable**: yes
+
+Soft limit for simultaneous HTTP export connections (`/exp`, CSV and Parquet).
+When breached, new connections are rejected but existing connections remain
+open as long as `http.net.connection.limit` is not exceeded. The default keeps
+exports from taking all connections away from queries.
+
 ### http.ilp.connection.limit
 
 - **Default**: none
-- **Reloadable**: no
+- **Reloadable**: yes
 
 Soft limit for simultaneous ILP connections. When breached, new connections
 are rejected but existing connections remain open as long as
+`http.net.connection.limit` is not exceeded.
+
+### http.json.query.connection.limit
+
+- **Default**: none
+- **Reloadable**: yes
+
+Soft limit for simultaneous HTTP query connections (`/exec`). When breached,
+new connections are rejected but existing connections remain open as long as
 `http.net.connection.limit` is not exceeded.
 
 ### http.keep-alive.max
@@ -192,20 +225,27 @@ Windows-specific flag to overcome OS limitations on TCP backlog size.
 
 ### http.net.connection.limit
 
-- **Default**: `64`
-- **Reloadable**: no
+- **Default**: `256`
+- **Reloadable**: yes
 
 Maximum number of simultaneous TCP connections to the HTTP server. Controls
-server memory consumption.
+server memory consumption. On a pool split into worker groups, each group
+applies this limit, so the server can hold up to the limit times the group
+count. See
+[Connections on a split pool](/docs/configuration/shared-workers/#connections-on-a-split-pool).
 
 ### http.net.connection.queue.timeout
 
 - **Default**: `5000`
 - **Reloadable**: no
 
-Time in milliseconds a connection can wait in the listen backlog queue before
-it is refused. Connections are aggressively removed from the backlog until the
-active connection limit is breached.
+Time in milliseconds the server waits, after reaching
+`http.net.connection.limit`, before it closes its listener. Meanwhile, new
+connections wait in the listen backlog. If a connection closes first, the
+server accepts them. Otherwise, closing the listener refuses them, and the
+server reopens the listener once its connection count drops below the limit.
+On a pool split into worker groups, each group does this on its own. See
+[Connections on a split pool](/docs/configuration/shared-workers/#connections-on-a-split-pool).
 
 ### http.net.connection.rcvbuf
 
@@ -230,15 +270,6 @@ buffer size remains unchanged from OS defaults.
 
 TCP connection idle timeout in milliseconds. The connection is closed by the
 HTTP server when this timeout lapses.
-
-### http.query.connection.limit
-
-- **Default**: none
-- **Reloadable**: no
-
-Soft limit for simultaneous HTTP query connections. When breached, new
-connections are rejected but existing connections remain open as long as
-`http.net.connection.limit` is not exceeded.
 
 ## Buffers
 
