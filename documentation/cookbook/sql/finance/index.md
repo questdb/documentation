@@ -18,6 +18,7 @@ Foundation recipes for price analysis and trend identification.
 | [TWAP](twap.md) | Time-Weighted Average Price |
 | [Bollinger Bands](bollinger-bands.md) | Price channels based on standard deviation |
 | [Bollinger BandWidth](bollinger-bandwidth.md) | Measure band expansion and contraction |
+| [Significant Price Moves](significant-price-moves.md) | Keep the turning points of the price path within a pip tolerance |
 
 ## Momentum Indicators
 

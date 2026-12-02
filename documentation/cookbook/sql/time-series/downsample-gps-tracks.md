@@ -307,8 +307,12 @@ QuestDB Open Source, or use
 move older partitions to object storage, where they stay queryable as part
 of the same table.
 
+The same technique works on market data: [Find significant price moves with SDT](/docs/cookbook/sql/finance/significant-price-moves/)
+keeps the turning points of each FX pair to within a tolerance in pips.
+
 :::info Related documentation
 - [SUBSAMPLE and SDT](/docs/query/sql/subsample/#sdt---swinging-door-trending)
+- [Find significant price moves with SDT](/docs/cookbook/sql/finance/significant-price-moves/)
 - [sdt() window function](/docs/query/functions/window-functions/reference/#sdt)
 - [geo_distance_meters()](/docs/query/functions/spatial/#geo_distance_meters)
 - [Views](/docs/concepts/views/)

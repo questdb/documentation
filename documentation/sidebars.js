@@ -1120,6 +1120,7 @@ module.exports = {
                         "cookbook/sql/finance/twap",
                         "cookbook/sql/finance/bollinger-bands",
                         "cookbook/sql/finance/bollinger-bandwidth",
+                        "cookbook/sql/finance/significant-price-moves",
                       ],
                     },
                     {
