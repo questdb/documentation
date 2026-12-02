@@ -1212,6 +1212,7 @@ module.exports = {
                     "cookbook/sql/time-series/fill-prev-with-history",
                     "cookbook/sql/time-series/fill-keyed-arbitrary-interval",
                     "cookbook/sql/time-series/sparse-sensor-data",
+                    "cookbook/sql/time-series/downsample-gps-tracks",
                   ],
                 },
                 {
