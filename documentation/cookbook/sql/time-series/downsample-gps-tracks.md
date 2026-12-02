@@ -216,10 +216,10 @@ distance, and a row is kept each time the total crosses the next multiple of
 `@every_m`. The distance function handles latitude itself, so no conversion
 to meters is needed:
 
-```questdb-sql title="Keep one point every 500 meters travelled"
+```questdb-sql title="Keep one point every 250 meters travelled"
 DECLARE
   @day := '$today-7d',
-  @every_m := 500
+  @every_m := 250
 WITH steps AS (
   SELECT ts, truck_id, lat, lon, speed,
     lag(lat) OVER (PARTITION BY truck_id ORDER BY ts) AS prev_lat,
@@ -246,11 +246,40 @@ WHERE prev_bucket IS NULL OR bucket <> prev_bucket;
 ```
 
 A point every X meters, whatever the route does, can suit mileage reports or
-drawing routes on a map. For a retention archive, prefer SDT. This approach
-loses:
+drawing routes on a map. For a retention archive, prefer SDT.
 
-- **Time.** A truck parked for an hour produces at most a few points, so
-  interpolating the track places it slowly moving through the stop.
+### How the two compare
+
+The figures below run both recipe queries on one synthetic truck route: city
+blocks, a roundabout, a motorway, a 20 minute stop, and a short city finish.
+The worst error is the largest distance between a ping's real position and
+the position rebuilt from the kept rows.
+
+![Three maps of the same route: raw pings, the rows SDT keeps, and the rows kept every 250 m](/images/docs/gps-downsampling/gps-maps.svg)
+
+Comparing row counts alone is misleading, because the two methods trade rows
+for very different accuracy. On the same route:
+
+| Method | Rows kept (of 192) | Worst error |
+|--------|-------------------|-------------|
+| SDT, 10 m bound | 37 | 7 m |
+| One point every 25 m | 87 | 49 m |
+| One point every 100 m | 71 | 88 m |
+| One point every 250 m | 45 | 96 m |
+| One point every 500 m | 23 | 311 m |
+
+SDT keeps fewer rows than any spacing that comes close to its accuracy. A
+coarse spacing can keep fewer rows than SDT, but only by allowing an error
+of hundreds of meters. Even at 25 m the distance approach stays far from the
+10 m bound, mostly because of the stop:
+
+![Distance from the parking spot over time: SDT stays at the spot, the every-250-m track creeps through the stop](/images/docs/gps-downsampling/gps-stop.svg)
+
+The distance approach loses:
+
+- **Time.** A parked truck produces no new distance, so the stop's start and
+  end are not kept, and the rebuilt track creeps through the stop. GPS jitter
+  also adds up while parked and produces false distance and extra rows.
 - **Shape.** Straight motorway keeps a point every `@every_m`, and a sharp
   turn between two samples is cut.
 - **An error bound.** Nothing limits how far the kept track strays from the
@@ -258,13 +287,11 @@ loses:
 - **The last point.** It is not always kept, so the `gps_all` view cutoff
   above is no longer exact.
 
-GPS jitter also adds up while a truck is parked and produces false distance,
-and `@every_m` must be well above the distance covered between two pings, or
-nearly every row is kept.
-
-On a synthetic day of 2.59 million rows from 300 trucks with regular stops,
-SDT kept 30,240 rows in about 500 ms. The distance approach kept 625,834 rows
-in about 670 ms, so it was slower while keeping 20 times as many rows.
+SDT's row count follows the shape of the route, while the distance approach's
+follows its length. Long, smooth drives favor SDT the most. On a synthetic
+day of 2.59 million rows from 300 trucks on long, gently curving routes with
+regular stops, SDT kept about 30,000 rows in about 0.5 seconds. One point
+every 250 m kept about 1.25 million rows in about 0.7 seconds.
 
 ## Other retention options
 
