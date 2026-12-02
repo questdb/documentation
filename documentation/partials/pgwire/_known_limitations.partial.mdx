@@ -2,4 +2,9 @@
 
 - Some PostgreSQL-specific features (complex transaction semantics, exotic data types, certain metadata calls) may not be fully supported.
 - Cursors/scrollable result sets and some ORM expectations may behave differently than in PostgreSQL.
-- Prefer **querying** via PGWire and **ingestion** via ILP for best throughput.
+- For both **ingestion** and **querying**, prefer the QuestDB [client libraries](/docs/connect/overview/#client-libraries) over QWP. They add
+  higher throughput and [store-and-forward](/docs/high-availability/store-and-forward/concepts/),
+  which buffers data locally and resends it once the server is back after disconnects, failures, restarts
+  or upgrades. With QuestDB Enterprise and multiple hosts in the connect string, the client
+  [fails over](/docs/high-availability/client-failover/concepts/) automatically: writes move to the
+  next primary once it is available, and queries move to any available server. Use PGWire when you need PostgreSQL compatibility.

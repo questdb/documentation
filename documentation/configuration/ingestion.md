@@ -3,9 +3,13 @@ title: Ingestion (ILP/HTTP)
 description: Configuration settings for InfluxDB Line Protocol ingestion in QuestDB.
 ---
 
-These settings control data ingestion via InfluxDB Line Protocol (ILP). ILP
-over HTTP is the preferred ingestion method. ILP over TCP is available for
-legacy workloads. UDP is deprecated.
+These settings control data ingestion via InfluxDB Line Protocol (ILP). ILP is
+a compatibility protocol for existing tooling that already emits it. For new
+applications, use the QuestDB
+[client libraries](/docs/connect/overview/#client-libraries), which speak the
+QuestDB Wire Protocol (QWP) and are configured on the
+[QWP](/docs/configuration/qwp/) page. Among ILP transports, HTTP is preferred.
+ILP over TCP is available for legacy workloads. UDP is deprecated.
 
 For general HTTP server settings (port, buffers, connections), see the
 [HTTP server](/docs/configuration/http-server/) configuration.
@@ -47,7 +51,7 @@ errors occur.
 
 ## HTTP
 
-ILP over HTTP is the preferred way of ingesting data.
+HTTP is the preferred ILP transport.
 
 ### line.http.enabled
 

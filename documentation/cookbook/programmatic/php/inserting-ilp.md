@@ -6,6 +6,15 @@ description: Send time-series data from PHP to QuestDB using the InfluxDB Line P
 
 QuestDB doesn't maintain an official PHP library, but since the ILP (InfluxDB Line Protocol) is text-based, you can easily send your data using PHP's built-in HTTP or socket functions, or use the official InfluxDB PHP client library.
 
+:::tip Fault tolerance and high availability
+The approaches on this page send data directly to the server, with no local
+buffering or automatic failover. If you need either, consider ingesting through
+one of the official [client libraries](/docs/connect/overview/#client-libraries)
+in another language. They buffer data locally and resend it once the server is
+back after disconnects, failures, restarts or upgrades, and with QuestDB
+Enterprise they fail over automatically to the next primary.
+:::
+
 ## Available approaches
 
 This guide covers three methods for sending ILP data to QuestDB from PHP:
@@ -51,7 +60,7 @@ For complete ILP specification, see the [ILP reference documentation](/docs/conn
 
 ## ILP over HTTP
 
-QuestDB supports ILP data via HTTP or TCP. **HTTP is the recommended approach** for most use cases as it provides better reliability and easier debugging.
+QuestDB supports ILP data via HTTP or TCP. **HTTP is the recommended ILP transport** for most use cases as it provides better reliability and easier debugging.
 
 To send data via HTTP:
 1. Send a POST request to `http://localhost:9000/write` (or your QuestDB instance endpoint)

@@ -31,9 +31,13 @@ for the best performance when querying data.
 
 :::tip
 
-For data ingestion, we recommend using QuestDB's first-party clients with the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/)
-instead of PGWire. PGWire should primarily be used for querying data in QuestDB. QuestDB provides an
-official [Python client](/docs/connect/clients/python/) for data ingestion using ILP.
+For both ingestion and queries, use QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries) instead of
+PGWire. The official [Python client](/docs/connect/clients/python/) ingests data and streams SQL
+query results over the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility: with tools and libraries that
+already speak the PostgreSQL protocol, with existing code written for asyncpg or psycopg, or
+with QuestDB versions before 10.0 or QuestDB Enterprise versions before 4.0.0,
+which do not support QWP.
 
 :::
 
@@ -301,7 +305,7 @@ asyncio.run(parameterized_query())
 ```
 
 ### Batch Inserts with `executemany()`
-While we recommend using the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/) for ingestion, you can also use
+While we recommend using the [Python client](/docs/connect/clients/python/) for ingestion, you can also use
 the `executemany()` method to insert multiple rows in a single query. It is highly efficient for executing the same
 parameterized statements multiple times with different sets of data. This method is significantly faster than executing
 individual statements in a loop because it reduces network round-trips and allows for potential batching optimizations
@@ -716,10 +720,10 @@ When you need to insert multiple rows containing array data, such as a series of
 offers a more performant way to do so compared to inserting row by row with execute().
 
 :::tip
-For data ingestion, we recommend using QuestDB's first-party clients with the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/)
-instead of PGWire. PGWire should primarily be used for querying data in QuestDB.
+For both ingestion and queries, we recommend using QuestDB's [Python client](/docs/connect/clients/python/), which speaks the
+QuestDB Wire Protocol (QWP), instead of PGWire. Use PGWire when you need PostgreSQL compatibility.
 
-If you cannot use ILP for some reason, you should prefer [asyncpg](#inserting-arrays) over psycopg3 for performance
+If you cannot use the Python client for some reason, you should prefer [asyncpg](#inserting-arrays) over psycopg3 for performance
 reasons. We found that asyncpg is significantly faster than psycopg3 when inserting batches of data including arrays.
 :::
 
