@@ -90,6 +90,24 @@ north-south moves into false east-west movement, and SDT keeps many more
 points than it should.
 :::
 
+### Why SDT
+
+SDT is the only `SUBSAMPLE` method that fits this job:
+
+- It is the only one with an error bound. You can reconstruct where a truck
+  was at any moment to within a known distance, which matters for ETAs,
+  geofence audits, and disputes.
+- The data decides how many points survive. `lttb`, `m4`, `minmax`, and
+  `uniform` take a row budget, and `cadence` keeps every Nth row, so turns get
+  cut while straight stretches keep points nobody needs.
+- `minmax` and `m4` pick the extremes of one column per interval. For a
+  position split across two columns, those rows do not describe the route.
+- Only the `sdt()` window function supports `PARTITION BY`, so a single query
+  compresses every truck.
+
+The trade-off is that SDT works on one value at a time, which is why the
+query runs it once per axis.
+
 ### Keep speed changes and events
 
 Position-only SDT can drop rows where the speed changed but the route did
@@ -189,6 +207,65 @@ either.
 - **Measure before committing.** Check the actual reduction per truck on a
   month of data before choosing a retention scheme.
 
+## Alternative without SDT: one point every X meters
+
+Window functions alone can sample a track by distance travelled.
+[`geo_distance_meters()`](/docs/query/functions/spatial/#geo_distance_meters)
+measures each step against the previous ping, a running `sum()` adds up the
+distance, and a row is kept each time the total crosses the next multiple of
+`@every_m`. The distance function handles latitude itself, so no conversion
+to meters is needed:
+
+```questdb-sql title="Keep one point every 500 meters travelled"
+DECLARE
+  @day := '$today-7d',
+  @every_m := 500
+WITH steps AS (
+  SELECT ts, truck_id, lat, lon, speed,
+    lag(lat) OVER (PARTITION BY truck_id ORDER BY ts) AS prev_lat,
+    lag(lon) OVER (PARTITION BY truck_id ORDER BY ts) AS prev_lon
+  FROM gps
+  WHERE ts IN @day
+),
+travelled AS (
+  SELECT ts, truck_id, lat, lon, speed,
+    sum(coalesce(geo_distance_meters(prev_lat, prev_lon, lat, lon), 0))
+      OVER (PARTITION BY truck_id ORDER BY ts) AS dist_m
+  FROM steps
+),
+buckets AS (
+  SELECT ts, truck_id, lat, lon, speed,
+    floor(dist_m / @every_m) AS bucket,
+    lag(floor(dist_m / @every_m))
+      OVER (PARTITION BY truck_id ORDER BY ts) AS prev_bucket
+  FROM travelled
+)
+SELECT ts, truck_id, lat, lon, speed
+FROM buckets
+WHERE prev_bucket IS NULL OR bucket <> prev_bucket;
+```
+
+A point every X meters, whatever the route does, can suit mileage reports or
+drawing routes on a map. For a retention archive, prefer SDT. This approach
+loses:
+
+- **Time.** A truck parked for an hour produces at most a few points, so
+  interpolating the track places it slowly moving through the stop.
+- **Shape.** Straight motorway keeps a point every `@every_m`, and a sharp
+  turn between two samples is cut.
+- **An error bound.** Nothing limits how far the kept track strays from the
+  real one.
+- **The last point.** It is not always kept, so the `gps_all` view cutoff
+  above is no longer exact.
+
+GPS jitter also adds up while a truck is parked and produces false distance,
+and `@every_m` must be well above the distance covered between two pings, or
+nearly every row is kept.
+
+On a synthetic day of 2.59 million rows from 300 trucks with regular stops,
+SDT kept 30,240 rows in about 500 ms. The distance approach kept 625,834 rows
+in about 670 ms, so it was slower while keeping 20 times as many rows.
+
 ## Other retention options
 
 Instead of a local history table, you can export the compressed result to
@@ -206,6 +283,7 @@ of the same table.
 :::info Related documentation
 - [SUBSAMPLE and SDT](/docs/query/sql/subsample/#sdt---swinging-door-trending)
 - [sdt() window function](/docs/query/functions/window-functions/reference/#sdt)
+- [geo_distance_meters()](/docs/query/functions/spatial/#geo_distance_meters)
 - [Views](/docs/concepts/views/)
 - [TTL](/docs/concepts/ttl/)
 - [Parquet](/docs/concepts/parquet/)
