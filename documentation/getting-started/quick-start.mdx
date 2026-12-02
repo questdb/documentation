@@ -66,7 +66,8 @@ Once Docker is installed, pull and run QuestDB:
   )}
 />
 
-This exposes the Web Console (9000), PostgreSQL wire (8812), and health endpoint (9003).
+This exposes the Web Console, REST API and official client connections (9000),
+PostgreSQL wire for third-party tools (8812), and health endpoint (9003).
 
 For deeper instructions, see the
 [Docker deployment guide](/docs/deployment/docker/).
@@ -258,9 +259,8 @@ It works? You're ready to bring your data.
 
 | Port | Service |
 |------|---------|
-| `9000` | [REST API](/docs/connect/compatibility/rest-api/) and [Web Console](/docs/getting-started/web-console/overview/) |
-| `9009` | [InfluxDB Line Protocol (ILP)](/docs/connect/compatibility/ilp/overview/) - Legacy TCP, use HTTP instead |
-| `8812` | [PostgreSQL Wire Protocol](/docs/connect/compatibility/pgwire/overview/) |
+| `9000` | Ingestion and queries from the official [client libraries](/docs/connect/overview/#client-libraries) (QWP), [REST API](/docs/connect/compatibility/rest-api/) and [Web Console](/docs/getting-started/web-console/overview/) |
+| `8812` | [PostgreSQL Wire Protocol](/docs/connect/compatibility/pgwire/overview/), for compatibility with third-party PostgreSQL tools |
 | `9003` | [Health endpoint](/docs/operations/logging-metrics/#minimal-http-server) |
 
 ## Bring your data
@@ -269,7 +269,7 @@ Now... Time to really blast-off. 🚀
 
 Next up: Bring your data - the _life blood_ of any database.
 
-Choose from one of our premium ingest-only language clients:
+Choose from one of our official language clients, which ingest and query data:
 
 <Clients showProtocol="QWP" />
 

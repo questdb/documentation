@@ -25,7 +25,7 @@ inform your own unique choices.
 [1. Setup TLS](#1-setup-tls)\
 [2. Setup a database administrator](#2-setup-a-database-administrator)\
 [3. Create interactive user accounts](#3-create-interactive-user-accounts)\
-[4. Ingest data, InfluxDB Line Protocol](#4-ingest-data-influxdb-line-protocol)\
+[4. Ingest data, QuestDB client libraries](#4-ingest-data-questdb-client-libraries)\
 [5. Ingest data, Kafka Connect (optional)](#5-ingest-data-kafka-connect-optional)\
 [6. Query data, PostgreSQL query](#6-query-data-postgresql-query)\
 [7. Setup replication](#7-setup-replication)\
@@ -202,9 +202,12 @@ WHERE entity_name IN ('readonly', 'user1', 'user2');
 - For a full list of available permissions, see the
   [permissions sub-section in the RBAC operations guide](/docs/security/rbac/#permissions).
 
-## 4. Ingest data, InfluxDB Line Protocol
+## 4. Ingest data, QuestDB client libraries
 
-The recommended method for high-throughput ingestion is InfluxDB Line Protocol (ILP) over HTTP.
+The recommended way to ingest data is with a QuestDB
+[client library](/docs/connect/overview/#client-libraries). The clients speak
+the QuestDB Wire Protocol (QWP) over WebSocket, and the same connection also
+runs queries. QWP requires QuestDB Enterprise 4.0.0 or later.
 
 We recommend using a service account for programmatic ingestion. Service accounts apply a cleaner set of access
 permissions and are less likely to be affected by day-to-day user management.
@@ -213,22 +216,22 @@ The process is:
 
 1. Create a service account and grant it permissions.
 2. Generate a **REST token** for the service account.
-3. Use this token in your client's connection string.
+3. Use this token in your client's connect string.
 
 ### Step 1: Create the Service Account
 
-First, run the following SQL in the web console. This creates a service account named `ingest_http` and grants it the
+First, run the following SQL in the web console. This creates a service account named `ingest` and grants it the
 necessary permissions to use HTTP endpoints and manage data.
 
 ```questdb-sql title="Web Console - Setup a service account"
-CREATE SERVICE ACCOUNT ingest_ilp;
+CREATE SERVICE ACCOUNT ingest;
 -- Grant permission to create tables and use HTTP endpoints
-GRANT HTTP, CREATE TABLE TO ingest_ilp;
+GRANT HTTP, CREATE TABLE TO ingest;
 -- Grant permission to add columns and insert data
-GRANT ADD COLUMN, INSERT ON ALL TABLES TO ingest_ilp;
+GRANT ADD COLUMN, INSERT ON ALL TABLES TO ingest;
 
 -- OR, for more granular control:
--- GRANT ADD COLUMN, INSERT ON table1, table2 TO ingest_ilp;
+-- GRANT ADD COLUMN, INSERT ON table1, table2 TO ingest;
 ```
 
 ### Step 2: Generate an Authentication Token
@@ -236,49 +239,55 @@ GRANT ADD COLUMN, INSERT ON ALL TABLES TO ingest_ilp;
 Next, generate a REST API token for the service account. This token acts as a password, so you must store it securely.
 
 ```questdb-sql title="Web Console - Generate a token for the ingest client"
-ALTER SERVICE ACCOUNT ingest_ilp CREATE TOKEN TYPE REST WITH TTL '3000d' REFRESH;
+ALTER SERVICE ACCOUNT ingest CREATE TOKEN TYPE REST WITH TTL '3000d' REFRESH;
 ```
 
 This command returns a token. **Copy it immediately**, as it's shown only once.
 
-| name       | token                                          | expires_at                  | refresh |
-| ---------- | ---------------------------------------------- | --------------------------- | ------- |
-| ingest_ilp | qt1KAsf1U9YbUVAX1H2IahXEE3-4qBcK-zx_jsZUzV9bLY | 2033-09-19T15:32:51.628453Z | true    |
+| name   | token                                          | expires_at                  | refresh |
+| ------ | ---------------------------------------------- | --------------------------- | ------- |
+| ingest | qt1KAsf1U9YbUVAX1H2IahXEE3-4qBcK-zx_jsZUzV9bLY | 2033-09-19T15:32:51.628453Z | true    |
 
 ### Step 3: Use the Token in Your Client
 
-You can now use this token to authenticate your application. The following Java example shows how to use the client
-library by configuring it from a connection string. This is the recommended approach.
+You can now use this token to authenticate your application. The following Java example passes it in the
+[connect string](/docs/connect/clients/connect-string/), which is the recommended approach.
 
-```java title="Java - Ingesting data via ILP"
+```java title="Java - Ingesting data via QWP"
+import io.questdb.client.QuestDB;
 import io.questdb.client.Sender;
-import java.time.temporal.ChronoUnit;
 
 public class Ingest {
     public static void main(String[] args) {
-        try (Sender sender = Sender.fromConfig("https::addr=localhost:9000;token=qt1KAsf1U9YbUVAX1H2IahXEE3-4qBcK-zx_jsZUzV9bLY;")) {
-            sender.table("ilptest");
-            sender.symbol("sym1", "symval1")
-                    .doubleColumn("double1", 100.0)
-                    .at(System.currentTimeMillis(), ChronoUnit.MILLIS);
+        try (QuestDB db = QuestDB.connect(
+                "wss::addr=localhost:9000;"
+                + "token=qt1KAsf1U9YbUVAX1H2IahXEE3-4qBcK-zx_jsZUzV9bLY;")) {
+            try (Sender sender = db.borrowSender()) {
+                sender.table("trades")
+                      .symbol("symbol", "ETH-USDT")
+                      .symbol("side", "buy")
+                      .doubleColumn("price", 2615.54)
+                      .doubleColumn("amount", 0.5)
+                      .atNow();
+            }
         }
     }
 }
 ```
 
 :::note A Note on TLS
-The `https::` prefix in the connection string tells the client to connect using TLS. By default, the client will verify
+The `wss::` prefix in the connect string tells the client to connect using TLS. By default, the client will verify
 the server's certificate. For local testing with self-signed certificates, you can disable this validation by adding
-`tls.verify=insecure;` to the configuration string. **This is not recommended for production.**
+`tls_verify=unsafe_off;` to the connect string. **This is not recommended for production.**
 :::
 
-Connecting a client to ILP is a common path.
+Clients for Python, Go, Rust, Node.js, C and C++, .NET and Ruby take the same
+connect string. If you have existing tooling that emits InfluxDB Line Protocol,
+it remains supported; see the [ILP overview](/docs/connect/compatibility/ilp/overview/).
 
-However, you may use something like [Kafka](/docs/connect/message-brokers/kafka).
-
-For more on ILP ingestion, see:
-- [ILP Overview](/docs/connect/compatibility/ilp/overview/) — Protocol details and configuration
-- [Ingestion Overview](/docs/connect/overview/) — Client libraries and ingestion methods
+For more on ingestion, see:
+- [Connect overview](/docs/connect/overview/): Client libraries and ingestion methods
+- [Java client](/docs/connect/clients/java/): Authentication, failover, and store-and-forward
 
 ## 5. Ingest data, Kafka Connect (optional)
 
@@ -305,7 +314,7 @@ GRANT HTTP, CREATE TABLE TO kafka;
 GRANT ADD COLUMN, INSERT ON ALL TABLES TO kafka;
 
 -- OR, for more granular control:
--- GRANT ADD COLUMN, INSERT ON table1, table2 TO ingest_ilp;
+-- GRANT ADD COLUMN, INSERT ON table1, table2 TO kafka;
 ```
 
 ### **Step 2: Generate an Authentication Token**
