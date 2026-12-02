@@ -28,12 +28,13 @@ a spec, the spec wins.
 
 ## Versioning
 
-Each connection negotiates a protocol version during the WebSocket upgrade.
-The client advertises the highest version it supports via the
-`X-QWP-Max-Version` header; the server replies with `X-QWP-Version` set to
-`min(clientMax, serverMax)`. Every message on the connection then carries the
-negotiated version in its header. See each protocol page for the exact headers
-and the per-version message layout.
+Ingress and egress negotiate independently during the WebSocket upgrade. The
+client advertises its maximum in `X-QWP-Max-Version`, and the server returns
+the selected version in `X-QWP-Version`. Ingress uses version 1. Egress
+supports versions 1 and 3, skipping the retired version 2. Only version 3 can
+carry `INTERVAL` and untyped `NULL` result columns. See
+[egress version negotiation](/docs/connect/wire-protocols/qwp-egress-websocket/#version-negotiation)
+for the browser URL parameter and compatibility with older servers.
 
 ## Reference implementation
 

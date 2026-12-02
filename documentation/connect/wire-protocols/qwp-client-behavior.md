@@ -543,6 +543,7 @@ Query initial-connect endpoint matrix:
 | HTTP upgrade timeout | transport error; try next endpoint |
 | HTTP `401` / `403` | Java first retries the same endpoint once after a `401`, with a new token from a token provider; otherwise **terminal** `QwpAuthFailedException`; do not try later ⚠ |
 | HTTP `421` + role header | role reject; try next endpoint |
+| upgrade selects a [QWP version the client does not support](/docs/connect/wire-protocols/qwp-egress-websocket/#current-version) | transport error; try the next endpoint without waiting for `SERVER_INFO` |
 | upgrade ok but no `SERVER_INFO` before timeout | transport error; try next |
 | `SERVER_INFO` role ≠ `target` | role reject; try next endpoint |
 | endpoint matches target | bind and return success |
