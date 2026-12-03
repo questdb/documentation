@@ -1375,11 +1375,14 @@ workloads keep running. What happens next depends on the workload:
   [`cairo.mat.view.refresh.busy.retry.timeout`](/docs/configuration/materialized-views/#cairomatviewrefreshbusyretrytimeout),
   with up to
   [`cairo.mat.view.refresh.busy.retry.limit`](/docs/configuration/materialized-views/#cairomatviewrefreshbusyretrylimit)
-  retries before invalidation. `REFRESH ... FULL` and user-requested
-  `REFRESH ... RANGE FROM ... TO ...` invalidate without deferred retries. An
+  retries before invalidation. `REFRESH ... FULL` invalidates without deferred
+  retries. A user-requested `REFRESH ... RANGE FROM ... TO ...` fails without
+  deferred retries and keeps the view valid, reporting the error in the
+  `last_refresh_error` column of
+  [`materialized_views()`](/docs/query/functions/meta/#materialized_views). An
   [invalid view](/docs/concepts/materialized-views/#refreshing-an-invalid-view)
-  is recovered with a full refresh, which runs under the same limit, so raise
-  the limit first.
+  is recovered with `REFRESH ... RESUME` or a full refresh, which run under the
+  same limit, so raise the limit first.
 - A live view refresh invalidates the view immediately. The live view limit
   also counts the state a view retains between refreshes, so size it for the
   view's retained state plus the transient buffers of one refresh. Only a
@@ -1647,6 +1650,14 @@ with tools and scripts that select result columns by their generated name.
 Maximum length of a generated column alias. Expression-derived names can be
 long, so they are truncated at this limit. Has no effect when
 `cairo.sql.column.alias.expression.enabled` is `false`.
+
+A materialized view whose query reads a column with a longer name than this
+limit, without an alias, copies its query columns into the view by position
+instead of
+[by name](/docs/concepts/materialized-views/#how-refresh-maps-columns). Changing
+the limit can switch such a view from one way to the other, which can move
+values to other columns, leave columns `NULL`, or invalidate the view. Give such
+columns an alias in the view's query.
 
 ## JSON UNNEST
 

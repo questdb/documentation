@@ -343,6 +343,34 @@ materialized view, including its base table, refresh strategy, partitioning,
 `TTL`, and `EXPIRE ROWS` policy. The output includes `CLEANUP EVERY` only when
 the cadence differs from the default `1h`.
 
+When the view's columns differ from those its query produces, the output
+includes a [column list](/docs/query/sql/create-mat-view/#column-list) and a
+`TIMESTAMP(...)` clause, so that the statement recreates the view's columns.
+This is the case after
+[`ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/),
+[`DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/), or an
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) that
+changed the query's columns, when a column's type, order, `SYMBOL` cache flag,
+or index differs, or when the query no longer compiles. The list states each
+column's type, `SYMBOL` cache flag, and index, so that the statement does not
+depend on the server defaults where it runs:
+
+```questdb-sql title="A view after ADD COLUMN"
+ALTER MATERIALIZED VIEW trades_hourly ADD COLUMN note VARCHAR;
+SHOW CREATE MATERIALIZED VIEW trades_hourly;
+```
+
+| ddl |
+| --- |
+| CREATE MATERIALIZED VIEW 'trades_hourly' (<br/>&nbsp;&nbsp;timestamp TIMESTAMP,<br/>&nbsp;&nbsp;symbol SYMBOL NOCACHE,<br/>&nbsp;&nbsp;avg_price DOUBLE,<br/>&nbsp;&nbsp;volume DOUBLE,<br/>&nbsp;&nbsp;note VARCHAR<br/>) WITH BASE 'trades' REFRESH IMMEDIATE AS (<br/>SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume FROM trades SAMPLE BY 1h<br/>) TIMESTAMP(timestamp) PARTITION BY MONTH; |
+
+For a view created by an earlier version from a query with unnamed columns, or
+with zero-argument functions written without parentheses, the output adds the
+aliases and parentheses that the query needs to replay.
+
+Output with a column list does not replay on versions before QuestDB 10.3.0 and
+QuestDB Enterprise 4.3.0.
+
 ### SHOW CREATE TABLE
 
 ```questdb-sql title="retrieving table ddl" demo
