@@ -12,6 +12,13 @@ and permissions. Use it to find a table's
 [designated timestamp](/docs/concepts/designated-timestamp/) column or check
 [partition sizes on disk](#show-partitions).
 
+`SHOW` and the [meta functions](/docs/query/functions/meta/) each expose
+metadata the other does not. Only `SHOW` returns the DDL to recreate an object,
+the server configuration, and Enterprise users, groups, service accounts, and
+permissions. Only meta functions report view status, WAL status, running
+queries, storage, and memory. See
+[SHOW and meta functions](#show-and-meta-functions) for the full mapping.
+
 ## Syntax
 
 ```questdb-sql
@@ -785,12 +792,44 @@ these columns by position rather than by name must account for them. See
 
 :::
 
-## See also
+## SHOW and meta functions
 
-The following functions allow querying tables and views with filters and using
-the results as part of a function:
+Some metadata is available both as a `SHOW` statement and as a
+[meta function](/docs/query/functions/meta/):
 
-- [table_columns()](/docs/query/functions/meta/#table_columns)
-- [tables()](/docs/query/functions/meta/#tables)
-- [table_partitions()](/docs/query/functions/meta/#table_partitions)
-- [views()](/docs/query/functions/meta/#views)
+| Metadata       | SHOW statement                                | Meta function                                                        |
+| -------------- | --------------------------------------------- | -------------------------------------------------------------------- |
+| Columns        | [`SHOW COLUMNS`](#show-columns)               | [`table_columns()`](/docs/query/functions/meta/#table_columns)       |
+| Partitions     | [`SHOW PARTITIONS`](#show-partitions)         | [`table_partitions()`](/docs/query/functions/meta/#table_partitions) |
+| Server version | [`SHOW SERVER_VERSION`](#show-server_version) | [`version()`](/docs/query/functions/meta/#versionpg_catalogversion)  |
+| Tables         | [`SHOW TABLES`](#show-tables)                 | [`tables()`](/docs/query/functions/meta/#tables)                     |
+
+Only `SHOW` provides:
+
+- DDL to recreate a database, table, view, materialized view, or live view,
+  through the `SHOW CREATE` statements
+- Server configuration, through [`SHOW PARAMETERS`](#show-parameters)
+- Enterprise users, groups, service accounts, and permissions
+
+Only meta functions provide:
+
+- View definitions and status, through
+  [`views()`](/docs/query/functions/meta/#views),
+  [`materialized_views()`](/docs/query/functions/meta/#materialized_views), and
+  [`live_views()`](/docs/query/functions/meta/#live_views)
+- WAL status, through [`wal_tables()`](/docs/query/functions/meta/#wal_tables)
+- Running queries, through
+  [`query_activity()`](/docs/query/functions/meta/#query_activity)
+- Storage and cold partitions, through
+  [`table_storage()`](/docs/query/functions/meta/#table_storage),
+  [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions),
+  and [`storage_policies()`](/docs/query/functions/meta/#storage_policies)
+- Memory and resource usage, through
+  [`memory_metrics()`](/docs/query/functions/meta/#memory_metrics),
+  [`reader_pool()`](/docs/query/functions/meta/#reader_pool),
+  [`writer_pool()`](/docs/query/functions/meta/#writer_pool), and
+  [`resource_groups()`](/docs/query/functions/meta/#resource_groups)
+
+Both forms return a regular result set. Wrap a `SHOW` statement in parentheses
+to filter it with `WHERE`, as in the [`SHOW PARAMETERS`](#show-parameters)
+examples.
