@@ -1369,9 +1369,10 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `DOUBLE[]` and other array types   | `{ dimensions: number[], values: number[] }`, values in row-major order              |
 
 `NULL` reads as `null` for every other type. `batch.columns[i].type` is a
-numeric code that matches the `QWP_COLUMN_TYPE` constants. A column type that
-QWP cannot carry, such as `INTERVAL`, fails the query: cast it to `VARCHAR` in
-SQL. Converting the less direct forms:
+numeric code that matches the `QWP_COLUMN_TYPE` constants. On a QWP version 1
+connection, returning an `INTERVAL` column fails the query. Use
+`CAST(today() AS STRING)`, for example, to return the interval as text.
+Converting the less direct forms:
 
 ```typescript
 import type { QwpUuidValue } from "@questdb/nodejs-client";

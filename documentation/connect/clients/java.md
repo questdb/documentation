@@ -1236,6 +1236,26 @@ Always borrow in try-with-resources: `Query.close()` returns the underlying
 pooled query client, and a handle that is never closed leases it for the life
 of the `QuestDB` instance.
 
+:::note Query protocol compatibility
+
+The [INTERVAL and untyped NULL result types](#interval-and-untyped-null-columns)
+and [result options](#designated-timestamp-and-binary-values) require builds
+that include [Java client #135](https://github.com/questdb/java-questdb-client/pull/135)
+and [QuestDB #8693](https://github.com/questdb/questdb/pull/8693). Java client
+1.3.12 and QuestDB 10.2.0 predate these changes.
+
+The query client requests QWP version 3 automatically. It can query a version
+1 server, but returning an `INTERVAL` or an untyped `NULL` column fails on
+that connection. If you need to support version 1, return a supported type,
+for example `SELECT CAST(today() AS STRING), CAST(NULL AS LONG)`.
+
+QuestDB 9.4.0 through 9.4.2 and QuestDB Enterprise 3.3.0 through 3.3.1 reply
+with the retired version 2. The upgrade fails with `QwpVersionMismatchException`
+on that endpoint rather than timing out waiting for `SERVER_INFO`. Upgrade
+those servers. The ingest client still uses version 1.
+
+:::
+
 ### The `Query` builder
 
 Build a query by setting its SQL and a result handler — plus bind parameters if
@@ -1246,6 +1266,7 @@ the SQL has any — then call `submit()` to run it:
 | `sql(CharSequence)` | yes | The SQL text. Copied internally, so you can reuse or change your source string after `submit()`. |
 | `binds(QwpBindSetter)` | no | A callback that fills in the query's `$1`, `$2`, … parameters (see [Bind parameters](#bind-parameters)). |
 | `handler(QwpColumnBatchHandler)` | yes | A callback that receives the query's row batches and its outcome (see [Result handler](#result-handler)). |
+| `options(QwpQueryOptions)` | no | Sets [result options](#designated-timestamp-and-binary-values) for this handle. The handle copies them and uses them on subsequent submissions until changed. Pass `null` to clear them. |
 
 - **`submit()`** sends the query and returns a [`Completion`](#completion) you
   use to wait for it. It throws if the SQL or handler is missing, or if this
@@ -1366,46 +1387,76 @@ status. If the query finished first, `await()` returns normally.
 
 ### Result handler
 
-The handler interface is unchanged from the lower-level
-[`QwpQueryClient`](#qwpqueryclient-low-level-primitive):
+Pooled queries and the [low-level `QwpQueryClient`](#qwpqueryclient-low-level-primitive)
+use the same `QwpColumnBatchHandler`. You can reuse a handler across
+submissions. Each `QwpColumnBatch` is valid only during `onBatch`, so copy
+values you need to keep. Use `batch.isNull(col, row)` before reading a value,
+or iterate with `batch.forEachRow` and use the `RowView` accessors.
 
-```java
+#### Designated timestamp and BINARY values
+
+A result preview can identify the [designated timestamp](/docs/concepts/designated-timestamp/)
+without assuming a column name, and skip downloading BINARY payloads it won't
+display. Request either option independently; both are off by default. This
+example uses an `execution_reports` table with columns `symbol SYMBOL`,
+`ts TIMESTAMP` (the designated timestamp), and `payload BINARY`:
+
+```java title="Preview execution reports without downloading their payloads"
+import io.questdb.client.Query;
 import io.questdb.client.cutlass.qwp.client.QwpColumnBatch;
 import io.questdb.client.cutlass.qwp.client.QwpColumnBatchHandler;
+import io.questdb.client.cutlass.qwp.client.QwpQueryDetails;
+import io.questdb.client.cutlass.qwp.client.QwpQueryOptions;
 
-new QwpColumnBatchHandler() {
+QwpQueryOptions preview = new QwpQueryOptions()
+        .designatedTimestamp(true)
+        .omitBinaryValues(true);
+
+QwpColumnBatchHandler handler = new QwpColumnBatchHandler() {
     @Override
     public void onBatch(QwpColumnBatch batch) {
-        for (int row = 0; row < batch.getRowCount(); row++) {
-            long ts = batch.getLongValue(0, row);
-            String symbol = batch.getSymbol(1, row);
-            double price = batch.getDoubleValue(2, row);
-            // process row...
+        batch.forEachRow(row -> {
+            String payload = row.isNull(2) ? "NULL"
+                    : row.getBinaryA(2).size() + " bytes";
+            System.out.println(row.getSymbol(0) + ": " + payload);
+        });
+    }
+
+    @Override
+    public void onEnd(long requestId, long totalRows, QwpQueryDetails details) {
+        if (details.hasDesignatedTimestampIndex()) {
+            int index = details.getDesignatedTimestampIndex();
+            System.out.println("designated timestamp index: " + index);
         }
     }
 
-    @Override
-    public void onEnd(long totalRows) {}
-
-    @Override
-    public void onError(byte status, String message) {
-        System.err.printf("error: 0x%02X %s%n", status & 0xFF, message);
+    @Override public void onEnd(long totalRows) { }
+    @Override public void onError(byte status, String message) {
+        System.err.println(message);
     }
 };
+
+try (Query q = db.borrowQuery()) {
+    q.sql("SELECT symbol, ts, payload FROM execution_reports LIMIT 10")
+     .options(preview).handler(handler).submit().await();
+}
 ```
 
-The `QwpColumnBatch` object is valid only during the `onBatch` callback.
-Copy values out if you need them after the callback returns.
+`designatedTimestamp(true)` reports a zero-based index in the **result** schema:
+`1` for `ts` in this projection. If `hasDesignatedTimestampIndex()` is true and
+the index is `-1` (`QwpEgressMsgKind.NO_DESIGNATED_TIMESTAMP`), the server
+reported that the result has no designated timestamp. If
+`hasDesignatedTimestampIndex()` is false, the getter also returns `-1`, but
+the server did not report an index. Statements that do not return a result
+set and failed queries never report one. Copy the index inside `onEnd` if you
+need it later: the client reuses `QwpQueryDetails` after the callback.
 
-**Convenience accessors**: `batch.forEachRow(row -> ...)` provides a
-`RowView` with single-argument accessors (`row.getLongValue(col)`,
-`row.getSymbol(col)`, etc.) for compact read paths.
-
-**Null checking**: call `batch.isNull(col, row)` before reading a value.
-
-When the handler is invoked through `Query`/`Completion`, the same instance
-can be reused across submissions — there is no per-call wrapping
-allocation.
+With `omitBinaryValues(true)`, each non-null BINARY value arrives empty
+(`getBinary()` returns a zero-length array); a null still reads as `null`.
+The Java client drops both options if the server does not advertise
+`CAP_QUERY_DETAILS`, including after failover. That server sends full BINARY
+values and no timestamp index. If payload bytes must not reach the client,
+leave the column out of the `SELECT` list.
 
 ### Reading result batches
 
@@ -1419,6 +1470,8 @@ allocation.
 | `getCharValue(col, row)` | CHAR |
 | `getIntValue(col, row)` | INT, IPv4 |
 | `getLongValue(col, row)` | LONG, TIMESTAMP, `timestamp_ns`, DATE, DECIMAL64 (unscaled) |
+| `getIntervalLo(col, row)` / `getIntervalHi(col, row)` | INTERVAL (inclusive lower and upper bounds as `long`) |
+| `getIntervalUnit(col)` | INTERVAL (unit of both bounds, per column) |
 | `getFloatValue(col, row)` | FLOAT |
 | `getDoubleValue(col, row)` | DOUBLE |
 | `getSymbol(col, row)` | SYMBOL (returns cached `String`) |
@@ -1437,12 +1490,34 @@ allocation.
 | `getDecimalScale(col)` | DECIMAL64 / DECIMAL128 / DECIMAL256 (scale metadata, per column) |
 | `getDoubleArrayElements(col, row)` | DOUBLE_ARRAY (flattened `double[]`, row-major) |
 | `getArrayNDims(col, row)` | DOUBLE_ARRAY (dimension count) |
-| `isNull(col, row)` | All types |
+| `isNull(col, row)` | All types; always `true` for an untyped NULL column. |
 
 Column metadata is available via `batch.getColumnName(col)`,
 `batch.getColumnWireType(col)`, and `batch.getColumnCount()`.
 
-**Reading array columns:**
+#### INTERVAL and untyped NULL columns
+
+For `SELECT today() AS trading_day, NULL AS closing_price`,
+`getColumnWireType(col)` returns `QwpConstants.TYPE_INTERVAL` for column 0
+and `QwpConstants.TYPE_NULL` for column 1. Every row of the latter is null;
+there is no value to read. A null in a typed column retains its type.
+
+```java title="Read the inclusive bounds of trading_day inside onBatch"
+byte unit = batch.getIntervalUnit(0);
+batch.forEachRow(row -> {
+    if (!row.isNull(0)) {
+        System.out.printf("lo=%d hi=%d unit=%d%n",
+                row.getIntervalLo(0), row.getIntervalHi(0), unit);
+    }
+});
+```
+
+`today()` uses `QwpConstants.INTERVAL_UNIT_MICROS` (`TIMESTAMP` bounds).
+`INTERVAL_UNIT_NANOS` means `TIMESTAMP_NS` bounds; `INTERVAL_UNIT_RAW` means
+plain integers, as in `1:3`. `ColumnView` also exposes `getIntervalLo(row)`
+and `getIntervalHi(row)` for column-wise iteration.
+
+#### Reading array columns
 
 `getDoubleArrayElements(col, row)` returns a flattened `double[]` in
 row-major order. Use `getArrayNDims(col, row)` to discover the
@@ -1643,7 +1718,8 @@ What is and isn't carried on `onError`:
   with `credential-unavailable:`, and `db.borrowQuery()` wraps it in a
   `QueryException`.
 - **Malformed server responses**: `QwpDecodeException` or WebSocket close with a
-  terminal code.
+  terminal code. The batch decoder reports `QwpProtocolVersionException` if a
+  `RESULT_BATCH` carries a version other than the one negotiated at upgrade.
 - **Role mismatch**: `QwpRoleMismatchException` when all endpoints report
   roles that do not match the `target=` filter.
 
@@ -1943,7 +2019,10 @@ try (QwpQueryClient client = QwpQueryClient.newPlainText("localhost", 9000)) {
 
 This is the path the `QuestDB` facade uses internally. Direct usage gives
 you explicit control over `connect()` timing, per-query `withInitialCredit`
-adjustment, and removal of the pool's `Completion` wrapper layer.
+adjustment, and removal of the pool's `Completion` wrapper layer. Pass the
+same [result options](#designated-timestamp-and-binary-values) with
+`client.execute(sql, handler, options)` or, with bind parameters,
+`client.execute(sql, binds, handler, options)`.
 
 ## Configuration reference
 

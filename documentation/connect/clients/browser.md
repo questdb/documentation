@@ -1245,9 +1245,10 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `DECIMAL`                        | `{ unscaled: bigint, scale: number }`                                                |
 | `DOUBLE[]` and other arrays      | `{ dimensions: number[], values: number[] }`, values in row-major order              |
 
-`NULL` reads as `null` for every other type. A column type that QWP cannot
-carry, such as `INTERVAL`, fails the query: cast it to `VARCHAR` in SQL. To
-chart a `TIMESTAMP`, convert it with `new Date(Number(micros / 1000n))`.
+`NULL` reads as `null` for every other type. On a QWP version 1 connection,
+returning an `INTERVAL` column fails the query. Use `CAST(today() AS STRING)`,
+for example, to return the interval as text. To chart a `TIMESTAMP`, convert
+it with `new Date(Number(micros / 1000n))`.
 
 ### Cancellation, timeouts, and failover
 

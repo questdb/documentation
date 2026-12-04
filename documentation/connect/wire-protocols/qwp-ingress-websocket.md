@@ -129,9 +129,9 @@ error.
 
 ### Current version
 
-There is a single protocol version (1). Ingress clients advertise
-`X-QWP-Max-Version: 1`; the negotiation mechanism stays in place for a future
-version bump.
+Ingress uses version 1. Ingress clients advertise `X-QWP-Max-Version: 1`.
+The [version 3 result types](/docs/connect/wire-protocols/qwp-egress-websocket/#version-3-result-types)
+apply only to egress, not to writes.
 
 ## Authentication
 
