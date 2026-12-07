@@ -894,10 +894,11 @@ egress side; the Sender silently accepts even a value the
   milliseconds; default `5000` (5 s).
 - `query_timeout_ms` — default per-query server timeout in milliseconds,
   overriding `query.timeout` via `QUERY_FLAG_TIMEOUT` when the server
-  advertises `CAP_QUERY_TIMEOUT`. Non-negative integer milliseconds; default
-  `0` (use the server's default). Individual queries can override or clear
-  (`0`) it via the per-query timeout API. The Node.js client applies it as a
-  client-side cancel timer instead; see
+  advertises `CAP_QUERY_TIMEOUT`. Non-negative 64-bit signed integer
+  milliseconds (`0` to `2^63 - 1`); default `0` (use the server's default).
+  Individual queries can override or clear (`0`) it via the per-query timeout
+  API. Not yet supported by the Go or .NET clients. The Node.js client applies
+  it as a client-side cancel timer (capped at `2,147,483,647` ms); see
   [Node.js cancellation and timeouts](/docs/connect/clients/nodejs/#cancellation-and-timeouts).
   See [Per-query timeout](/docs/connect/wire-protocols/qwp-egress-websocket/#per-query-timeout)
   and
@@ -1104,7 +1105,7 @@ description and behaviour notes.
 | `query_close_timeout_ms`                | int (ms)                      | `5000`                        | [Query client keys](#egress-keys)                             |
 | `query_pool_max`                        | int                           | `4`                           | [Connection pool](#pool-keys)                                 |
 | `query_pool_min`                        | int                           | `1` (`0` with `lazy_connect`) | [Connection pool](#pool-keys)                                 |
-| `query_timeout_ms`                      | int (ms, `≥ 0`)               | `0` (server default)          | [Query client keys](#egress-keys)                             |
+| `query_timeout_ms`                      | int (ms, `0`–`2^63 - 1`)      | `0` (server default; Go, .NET: unsupported) | [Query client keys](#egress-keys)               |
 | `reconnect_initial_backoff_millis`      | int (ms)                      | `100`                         | [Ingress reconnect](#reconnect-keys)                          |
 | `reconnect_max_backoff_millis`          | int (ms)                      | `5000`                        | [Ingress reconnect](#reconnect-keys)                          |
 | `reconnect_max_duration_millis`         | int (ms)                      | `300000` (5 min)              | [Ingress reconnect](#reconnect-keys)                          |

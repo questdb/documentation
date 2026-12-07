@@ -584,10 +584,10 @@ enforcement rules.
 
 **Configuration and per-query override:**
 
-- `query_timeout_ms` sets the pool or client default (`>= 0`, default `0` =
-  server `query.timeout`). Negative values fail config validation. Ingest
-  senders accept and ignore the key so one connect string works for both
-  directions.
+- `query_timeout_ms` sets the pool or client default (`0 <= query_timeout_ms <= 2^63 - 1`,
+  default `0` = server `query.timeout`). Negative values and values exceeding
+  `2^63 - 1` fail validation. Ingest senders accept and ignore the key so one
+  connect string works for both directions.
 - A per-query override (such as `Query.timeout(long, TimeUnit)` or an
   `execute()` overload taking `timeoutMs`) replaces `query_timeout_ms` for that
   call. Passing `0` clears the default so the server's `query.timeout` applies;
@@ -616,7 +616,7 @@ server advertised both `CAP_QUERY_FLAGS` (`0x00000002`) and `CAP_QUERY_TIMEOUT`
 | --- | --- |
 | Java (reference) | Omits `QUERY_FLAG_TIMEOUT` / `timeout_ms` and lets the server apply `query.timeout` (no client-side timer or cancel). |
 | C, C++, Rust, Python (`c-questdb-client`) | Fails before writing with `UnsupportedServer` (including on failover onto an older server), leaving the connection intact. Never maps this to a timeout error. |
-| Node.js | Enforces `query_timeout_ms` with a client-side cancel timer rather than `QUERY_FLAG_TIMEOUT`; see [Node.js cancellation and timeouts](/docs/connect/clients/nodejs/#cancellation-and-timeouts). |
+| Node.js, Browser | Enforce `query_timeout_ms` / `queryTimeoutMs` with a client-side cancel timer rather than `QUERY_FLAG_TIMEOUT`; see [Node.js](/docs/connect/clients/nodejs/#cancellation-and-timeouts) and [Browser](/docs/connect/clients/browser/#cancellation-timeouts-and-failover). |
 
 ### Scenario matrix
 

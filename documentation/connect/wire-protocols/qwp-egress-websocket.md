@@ -610,7 +610,7 @@ before sending the first `QUERY_REQUEST`.
 |--------------|-------------------|---------------------------------------------------|
 | `0x00000001` | CAP_ZONE          | `zone_id` fields are appended after `node_id`.    |
 | `0x00000002` | CAP_QUERY_FLAGS   | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST`. |
-| `0x00000008` | CAP_QUERY_TIMEOUT | The server honours [`QUERY_FLAG_TIMEOUT`](#query_flags) (`timeout_ms:varint`) on `QUERY_REQUEST` and reports expiry with `STATUS_QUERY_TIMEOUT` (`0x0E`). |
+| `0x00000008` | CAP_QUERY_TIMEOUT | The server honours [`QUERY_FLAG_TIMEOUT`](#query_flags) (`timeout_ms:varint`) on `QUERY_REQUEST` and reports expiry with `STATUS_QUERY_TIMEOUT` (`0x0E`). Adds no fields to `SERVER_INFO`. |
 
 Clients encountering unknown capability bits must ignore them. Trailing fields
 gated by unset bits are absent from the frame.
@@ -902,7 +902,10 @@ next request without `QUERY_FLAG_TIMEOUT` reverts to `query.timeout`.
 
 - When the circuit breaker trips on a query that carried `QUERY_FLAG_TIMEOUT`,
   the server sends `QUERY_ERROR(STATUS_QUERY_TIMEOUT)` (`0x0E`) and keeps the
-  connection open.
+  connection open. If the timeout happens mid-stream, the server rolls back any
+  uncommitted delta symbols from the unsent batch, so the connection-scoped
+  symbol dictionary stays in sync (clients must not clear it on
+  `STATUS_QUERY_TIMEOUT`).
 - When a query without `QUERY_FLAG_TIMEOUT` hits the default `query.timeout`,
   the server sends `STATUS_LIMIT_EXCEEDED` (`0x0B`) for compatibility with
   older clients.
