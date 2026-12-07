@@ -362,37 +362,24 @@ send VARCHAR. A future revision may reject SYMBOL bind type codes.
 An optional varint trailer followed by any flag-gated payload fields. Append
 `query_flags` **only** when the server advertised `CAP_QUERY_FLAGS` in
 [`SERVER_INFO.capabilities`](#server_info-0x18); omit it otherwise. Sending the
-trailer to a server that did not advertise `CAP_QUERY_FLAGS` is a protocol
-error. When no flags are set (`query_flags == 0`), omit the trailer so baseline
-frames stay byte-identical and the server defaults all flags to `0`.
+trailer to a server without `CAP_QUERY_FLAGS` is a protocol error. When
+`query_flags == 0`, omit the trailer so baseline frames stay byte-identical.
 
-Each flag bit is additionally gated by the capability shown below. Clients must
-not set a bit unless the server advertised its required capability alongside
-`CAP_QUERY_FLAGS`.
+Each bit also requires its own capability alongside `CAP_QUERY_FLAGS`:
 
 | Bit | Name | Required capability | Trailing field | Effect |
 |-----|------|---------------------|----------------|--------|
-| `0x01` | `QUERY_FLAG_RESET_DICT` | `CAP_QUERY_FLAGS` (`0x00000002`) | *(none)* | Reset the connection-scoped SYMBOL dictionary before running this query, scoping it to this query alone. |
-| `0x02` | `QUERY_FLAG_TIMEOUT` | `CAP_QUERY_TIMEOUT` (`0x00000008`) | `timeout_ms:varint` | Override the server's default `query.timeout` for this query with `timeout_ms` milliseconds. |
+| `0x01` | `QUERY_FLAG_RESET_DICT` | `CAP_QUERY_FLAGS` (`0x00000002`) | *(none)* | Reset the connection-scoped SYMBOL dictionary before running this query. |
+| `0x02` | `QUERY_FLAG_TIMEOUT` | `CAP_QUERY_TIMEOUT` (`0x00000008`) | `timeout_ms:varint` | Override the server's `query.timeout` for this query with `timeout_ms` milliseconds. |
 
-**Flag-gated field ordering:** flags that carry payload fields append them
-immediately after the `query_flags` varint in **ascending order of their flag
-bits**. `timeout_ms` (bit `0x02`) therefore always comes immediately after
-`query_flags`, ahead of any higher-bit flag fields.
+Flags that carry payload fields append them after `query_flags` in **ascending
+flag-bit order**, so `timeout_ms` (`0x02`) precedes any higher-bit flag fields.
 
-**`timeout_ms` encoding rules:**
-
-- Unsigned LEB128 varint giving the timeout in milliseconds.
-- Must be strictly positive and fit in a signed 64-bit integer
-  (`1 <= timeout_ms <= 2^63 - 1`).
-- Setting `QUERY_FLAG_TIMEOUT` without a following `timeout_ms`, or with
-  `timeout_ms == 0` or `>= 2^63`, is a parse error (`QUERY_ERROR` with
-  `PARSE_ERROR`).
-- To use the server's default `query.timeout`, **omit** `QUERY_FLAG_TIMEOUT`
-  and `timeout_ms` — never send `timeout_ms = 0`.
-
-See [Per-query timeout](#per-query-timeout) for full server and client
-semantics.
+`timeout_ms` is an unsigned LEB128 varint in milliseconds and must satisfy
+`1 <= timeout_ms <= 2^63 - 1`. Sending `QUERY_FLAG_TIMEOUT` with a missing,
+zero, or `>= 2^63` value returns `QUERY_ERROR(PARSE_ERROR)`. To use the
+server's default `query.timeout`, omit `QUERY_FLAG_TIMEOUT` and `timeout_ms`.
+See [Per-query timeout](#per-query-timeout).
 
 `QUERY_FLAG_RESET_DICT` reaches the same state as a server-initiated
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound
@@ -841,11 +828,10 @@ Key behaviors:
 - A `CANCEL` acknowledged with `QUERY_ERROR(CANCELLED)` routes through the
   normal error path, not the transport-error path, so it never triggers
   failover.
-- A `QUERY_ERROR(QUERY_TIMEOUT)` (`0x0E`) routes through the normal error path,
-  never triggers failover, and leaves the connection open and usable for the
-  next query. When a transport error triggers failover mid-query, the client
-  re-sends the same `timeout_ms` on the replayed `QUERY_REQUEST` (subject to
-  the new endpoint's `CAP_QUERY_TIMEOUT` capability).
+- `QUERY_ERROR(QUERY_TIMEOUT)` (`0x0E`) routes through the normal error path,
+  not the transport-error path, so it never triggers failover. On failover after
+  a transport error, the replayed `QUERY_REQUEST` carries the same `timeout_ms`
+  (subject to the new endpoint's `CAP_QUERY_TIMEOUT`).
 - An upgrade-time version mismatch is per-endpoint, not terminal. A host
   whose upgrade response advertises a QWP version outside the client's
   supported range is recorded as a transport error and the walk continues.
@@ -902,89 +888,54 @@ request does not unblock another.
 
 ## Per-query timeout
 
-Per-query timeouts let a client override the server's default `query.timeout`
-for a single `QUERY_REQUEST` (analogous to HTTP `/exec`'s `Statement-Timeout`
-header). The timeout is **server-enforced**: the client sends `timeout_ms` on
-the wire and waits for the server's terminal frame.
+`QUERY_FLAG_TIMEOUT` (`0x02`) overrides the server's `query.timeout` for a
+single `QUERY_REQUEST`, matching the HTTP `/exec` `Statement-Timeout` header.
+The timeout is enforced on the server; the client sends `timeout_ms` and waits
+for the server's terminal frame.
 
-### Capability negotiation
+### Server enforcement
 
-Sending a per-query timeout requires the server to have advertised **both**
-`CAP_QUERY_FLAGS` (`0x00000002`) and `CAP_QUERY_TIMEOUT` (`0x00000008`) in
-[`SERVER_INFO.capabilities`](#server_info-0x18).
+At the start of every `QUERY_REQUEST`, the server resets its circuit breaker to
+`query.timeout` and applies `timeout_ms` if `QUERY_FLAG_TIMEOUT` is set. Values
+larger than `query.timeout` are honoured; there is no server-side ceiling. The
+next request without `QUERY_FLAG_TIMEOUT` reverts to `query.timeout`.
 
-- When both bits are set and the caller requested a positive timeout, set
-  `QUERY_FLAG_TIMEOUT` (`0x02`) in `query_flags` and append `timeout_ms:varint`
-  immediately after `query_flags` (ahead of any higher-bit flag fields).
-- When `timeout_ms == 0` (no per-query timeout requested), omit
-  `QUERY_FLAG_TIMEOUT` and `timeout_ms`; the server applies its configured
-  `query.timeout`.
-- When the server does **not** advertise both bits, the client **must never**
-  send `QUERY_FLAG_TIMEOUT` or `timeout_ms`. See
-  [Per-query timeout behaviour](/docs/connect/wire-protocols/qwp-client-behavior/#per-query-timeout)
-  for how clients handle a timeout request against an unsupported server.
+- When the circuit breaker trips on a query that carried `QUERY_FLAG_TIMEOUT`,
+  the server sends `QUERY_ERROR(STATUS_QUERY_TIMEOUT)` (`0x0E`) and keeps the
+  connection open.
+- When a query without `QUERY_FLAG_TIMEOUT` hits the default `query.timeout`,
+  the server sends `STATUS_LIMIT_EXCEEDED` (`0x0B`) for compatibility with
+  older clients.
+- Writer-lock wait timeouts (`SqlTimeoutException`), memory limits, and OOM
+  always report `STATUS_LIMIT_EXCEEDED` (`0x0B`), even with
+  `QUERY_FLAG_TIMEOUT` set.
+- Statements that do not check the circuit breaker (such as some DDL) run to
+  completion and end normally with `RESULT_END` or `EXEC_DONE`.
 
-### Server enforcement and status mapping
+### Client rules
 
-On receipt of a `QUERY_REQUEST` carrying `QUERY_FLAG_TIMEOUT`:
+- Never send `QUERY_FLAG_TIMEOUT` or `timeout_ms` unless
+  `SERVER_INFO.capabilities` sets both `CAP_QUERY_FLAGS` (`0x00000002`) and
+  `CAP_QUERY_TIMEOUT` (`0x00000008`).
+- Keep no local deadline. Do not send `CANCEL` or drop the connection when
+  `timeout_ms` elapses; deliver every `RESULT_BATCH` the server sends (even
+  after `timeout_ms` or while the caller's handler is slow) and wait for
+  `RESULT_END`, `EXEC_DONE`, or `QUERY_ERROR`. Caller wait bounds are handled
+  separately via timed-wait APIs and explicit `CANCEL` (`0x14`) frames.
+- Treat `STATUS_QUERY_TIMEOUT` (`0x0E`) as a query error so the connection
+  stays open and reusable, and expose `0x0E` separately from `CANCELLED`
+  (`0x0A`) and `LIMIT_EXCEEDED` (`0x0B`).
+- Re-send the original `timeout_ms` verbatim on a failover replay (do not
+  subtract elapsed time), after checking `CAP_QUERY_TIMEOUT` on the new
+  endpoint.
+- If a caller abandons an in-flight query (callback throws or thread is
+  interrupted), send `CANCEL` (`0x14`) for its `request_id` and discard any
+  remaining frames carrying that `request_id` so they do not answer the next
+  query on the reused connection.
 
-1. The server resets its circuit breaker to `query.timeout` at the start of
-   every request, then applies `timeout_ms` for that request only. There is no
-   server-side ceiling — a value larger than `query.timeout` is honoured, and
-   the next request without `QUERY_FLAG_TIMEOUT` reverts to `query.timeout`.
-2. If the query's circuit breaker trips due to timeout, the server ends the
-   query with `QUERY_ERROR` carrying `STATUS_QUERY_TIMEOUT` (`0x0E`). The
-   WebSocket connection stays open and ready for the next query.
-3. If a query did **not** carry `QUERY_FLAG_TIMEOUT` and hits the server's
-   default `query.timeout`, the server reports `STATUS_LIMIT_EXCEEDED` (`0x0B`)
-   rather than `STATUS_QUERY_TIMEOUT`, preserving backwards compatibility with
-   clients that do not understand `0x0E`.
-4. Other server-side limits — such as waiting for a table writer lock
-   (`SqlTimeoutException`), memory limits, or OOM — still report
-   `STATUS_LIMIT_EXCEEDED` (`0x0B`) even when `QUERY_FLAG_TIMEOUT` was set.
-5. Some statements (for example, certain DDL or non-interruptible execution
-   paths) cannot be interrupted by the circuit breaker and run to completion.
-   A statement that completes past `timeout_ms` terminates normally with
-   `RESULT_END` or `EXEC_DONE`.
-
-### Client requirements
-
-1. **No client-side deadline:** the client must not start a local timer that
-   cancels the query or drops the connection when `timeout_ms` elapses. It must
-   deliver every `RESULT_BATCH` the server sends (even if received after
-   `timeout_ms`, or while the caller's handler is slow) and wait for the
-   server's terminal frame (`RESULT_END`, `EXEC_DONE`, or `QUERY_ERROR`). A
-   statement that completed on the server past `timeout_ms` took effect and
-   must be reported as a success.
-2. **Separate caller wait bounds:** bounding how long the caller blocks is a
-   separate concern handled via timed-wait APIs (for example,
-   `Completion.await(timeout, unit)`) and explicit `CANCEL` (`0x14`) frames.
-3. **Connection reuse on timeout:** `STATUS_QUERY_TIMEOUT` (`0x0E`) is a
-   query-level error, not a transport failure. Do not close the socket, mark
-   the connection unhealthy, discard it from a pool, or trigger failover.
-4. **Failover replay:** if a transport failure triggers failover mid-query,
-   re-send the exact original `timeout_ms` on the replayed `QUERY_REQUEST` —
-   do not deduct time spent encoding binds, waiting, or running on the failed
-   endpoint. Re-check `CAP_QUERY_TIMEOUT` on the new endpoint's `SERVER_INFO`.
-5. **Duration validation and rounding:**
-   - Default config key: `query_timeout_ms` (non-negative integer ms, default
-     `0` = no timeout / server default). Reject negative values at parse time.
-   - Per-query override: overrides `query_timeout_ms`; `0` clears the override
-     so the server default applies; negative values must be rejected.
-   - APIs accepting sub-millisecond durations (for example `TimeUnit` or
-     `Duration`) must round positive values below `1 ms` **up** to `1 ms` so
-     they never truncate to `0` ("no timeout").
-6. **Distinct error surface:** expose `STATUS_QUERY_TIMEOUT` (`0x0E`) as a
-   distinct error code or predicate (such as `QueryException.isTimeout()` or an
-   error enum variant), separate from `CANCELLED` (`0x0A`) and
-   `LIMIT_EXCEEDED` (`0x0B`), without requiring callers to parse error message
-   text.
-7. **Abandoning a query mid-stream:** if a caller abandons an in-flight query
-   before its terminal frame (for example, the result callback throws or the
-   calling thread is interrupted), send `CANCEL` (`0x14`) for that `request_id`
-   and filter incoming frames by `request_id` so leftover batches or terminal
-   frames from the abandoned query cannot be delivered to the next query on the
-   reused connection.
+For `query_timeout_ms`, per-query override and rounding rules, and
+unsupported-server handling, see
+[Per-query timeout behaviour](/docs/connect/wire-protocols/qwp-client-behavior/#per-query-timeout).
 
 ## Status codes
 
