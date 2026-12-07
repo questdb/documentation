@@ -361,6 +361,7 @@ module.exports = {
                     "query/sql/alter-table-resume-wal", // RESUME WAL
                     "query/sql/alter-table-set-format", // SET FORMAT
                     "query/sql/alter-table-set-param", // SET PARAM
+                    "query/sql/alter-table-set-replication", // SET REPLICATION
                     "query/sql/alter-table-set-storage-policy", // SET STORAGE POLICY
                     "query/sql/alter-table-set-ttl", // SET TTL
                     "query/sql/alter-table-set-type", // SET TYPE
@@ -389,6 +390,7 @@ module.exports = {
                     "query/sql/alter-mat-view-resume-wal",
                     "query/sql/alter-mat-view-set-refresh",
                     "query/sql/alter-mat-view-set-refresh-limit",
+                    "query/sql/alter-mat-view-set-replication",
                     "query/sql/alter-mat-view-set-ttl",
                     "query/sql/alter-mat-view-set-expire",
                   ],
@@ -428,6 +430,7 @@ module.exports = {
                 },
                 "query/sql/create-live-view",
                 "query/sql/create-mat-view",
+                "query/sql/create-remote-table",
                 {
                   id: "query/sql/acl/create-resource-group",
                   type: "doc",
@@ -497,6 +500,7 @@ module.exports = {
               type: "doc",
             },
             "query/sql/rename",
+            "query/sql/restore-table",
             {
               type: "category",
               label: "REVOKE",
@@ -852,6 +856,7 @@ module.exports = {
           label: "Replication",
           items: [
             "high-availability/setup",
+            "high-availability/replication-destinations",
             "high-availability/failover",
             "high-availability/disaster-recovery",
             "high-availability/tuning",

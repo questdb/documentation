@@ -259,8 +259,8 @@ GRANT DATABASE ADMIN TO dba;
 
 Since Enterprise 2.3.1, a database-level `GRANT ALL` includes
 `DATABASE ADMIN`, so the warning above applies to it, and it covers permissions
-added in later versions, such as `SWITCH ROLE`, `SET MEMORY LIMIT` and
-`AUDIT VIEW`. A principal granted `ALL` before 2.3.1, or individual permissions
+added in later versions, such as `SWITCH ROLE`, `SET MEMORY LIMIT`,
+`AUDIT VIEW`, `REPLICATION` and `RESTORE TABLE`. A principal granted `ALL` before 2.3.1, or individual permissions
 without `DATABASE ADMIN`, needs each new permission granted explicitly: no
 migration adds them. To check a principal, look for `DATABASE ADMIN` in its
 `SHOW PERMISSIONS` output.
@@ -1209,7 +1209,7 @@ SELECT * FROM all_permissions();
 | ALTER VIEW                | Database &#124; Table               | Change view definitions                 |
 | AUDIT VIEW                | Database                            | Create, alter and drop [audited views](/docs/security/audited-views/#permissions) |
 | BACKUP DATABASE           | Database                            | Create database backups                 |
-| BACKUP TABLE              | Database &#124; Table               | Grantable, but no statement requires it |
+| BACKUP TABLE              | Database &#124; Table               | Back up the table with [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table) |
 | CANCEL ANY COPY           | Database                            | Cancel COPY operations                  |
 | COMPILE VIEW              | Database &#124; Table               | Compile views                           |
 | CONVERT PARTITION TO NATIVE | Database &#124; Table             | Convert Parquet partitions to native format |
@@ -1233,9 +1233,11 @@ SELECT * FROM all_permissions();
 | REFRESH MATERIALIZED VIEW | Database &#124; Table               | Refresh materialized views              |
 | REINDEX                   | Database &#124; Table &#124; Column | Reindex columns                         |
 | REMOVE STORAGE POLICY     | Database &#124; Table               | Remove storage policies                 |
+| REPLICATION               | Database                            | Choose where tables replicate with `REPLICATE TO` and `SET REPLICATION`, and create remote tables. See [Replication destinations](/docs/high-availability/replication-destinations/#permissions) |
 | RENAME COLUMN             | Database &#124; Table &#124; Column | Rename columns                          |
 | RENAME TABLE              | Database &#124; Table               | Rename tables                           |
 | RESOURCE GROUP ADMIN      | Database                            | Manage and map resource groups, read `resource_groups()` |
+| RESTORE TABLE             | Database                            | Restore a table online with [`RESTORE TABLE`](/docs/query/sql/restore-table/) |
 | RESUME WAL                | Database &#124; Table               | Resume WAL processing                   |
 | SELECT                    | Database &#124; Table &#124; Column | Read data                               |
 | SET PARQUET SETTINGS      | Database &#124; Table               | Set column Parquet encoding and compression |

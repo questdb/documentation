@@ -27,6 +27,12 @@ or checkpoint history, and executing regular backups, WAL data accumulates
 indefinitely regardless of this setting.
 :::
 
+With [replication destinations](/docs/high-availability/replication-destinations/#wal-cleanup),
+the primary runs one cleaner per destination. This page describes the cleaner
+of `default`. The cleaner of a named location uses only the backups in that
+location's `backup/` folder, ignores checkpoint history, and computes the
+cleanup boundary for each table separately.
+
 ## Quick start
 
 The WAL cleaner is _enabled by default_. With either backups or checkpoint
@@ -166,12 +172,17 @@ Backup manifests and checkpoint history records are stored per backup instance
 name. The cleaner computes the boundary as follows:
 
 1. For each backup instance name, collect the most recent N entries (backups or
-   checkpoints, regardless of source). N is
+   checkpoints, regardless of source) that hold the table. N is
    `replication.primary.cleaner.backup.window.count` (default 5).
-2. Skip any instance that has fewer than N entries.
-3. Compare the Nth-newest entry from each eligible instance. The entry with the
-   **earliest timestamp** is the cleanup boundary — WAL data up to and including
-   that entry's transactions is deleted.
+2. Skip any instance that has fewer than N such entries.
+3. From each eligible instance, take the entry with the lowest transaction of
+   the table. The lowest of these is the table's cleanup boundary: the table's
+   WAL up to and including that transaction is deleted.
+
+Each table gets its own boundary, and entries are compared by transaction, not
+by time: a lagging replica's later backup can hold an earlier transaction of
+the table. When only the primary takes backups, and only database backups, the
+boundary is the one of the primary's Nth-newest entry.
 
 ### Example
 

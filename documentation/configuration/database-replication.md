@@ -37,6 +37,60 @@ not download it. Everything else replicates as usual.
 Because the setting is reloadable, a table can be taken out of replication, or
 put back, without restarting the instance.
 
+The setting applies to one node only. To choose where a table replicates for
+the whole cluster, use
+[replication destinations](/docs/high-availability/replication-destinations/).
+
+### replication.location.&lt;name&gt;.object.store {#replicationlocationnameobjectstore}
+
+- **Default**: none
+- **Reloadable**: no
+
+The connection string of the named location `<name>` declared in
+[`replication.locations`](#replicationlocations), including its root. It takes
+the same parameters as [`replication.object.store`](#replicationobjectstore).
+The value is sensitive, like `replication.object.store`. As an environment
+variable, use `QDB_REPLICATION_LOCATION_<NAME>_OBJECT_STORE`, for example
+`QDB_REPLICATION_LOCATION_ARCHIVE_OBJECT_STORE`.
+
+Every declared name needs a connection string, and every connection string
+needs a declared name, or the node refuses to start. `replication.object.store`
+and the named locations must all point to different places. Every node of a
+cluster must give a location the same store type, bucket or container, root,
+region, endpoint and `account_name`; only credentials may differ.
+
+### replication.locations
+
+- **Default**: none
+- **Reloadable**: no
+
+Comma-separated names of the named replication locations, the object stores
+besides `default` that tables can
+[replicate to](/docs/high-availability/replication-destinations/), or that
+[remote tables](/docs/query/sql/create-remote-table/) read from. For example,
+`archive,edge1`. A name holds lowercase letters, digits and underscores, at
+most 63 characters. `default` and `none` are reserved.
+
+A node with named locations and no `replication.object.store` can run as a
+primary without replicas, writing only to its named locations.
+
+### replication.new.tables.replicate.to
+
+- **Default**: `default`
+- **Reloadable**: no
+
+The destinations of a table or materialized view created without a
+`REPLICATE TO` clause, including the tables that QWP and ILP create
+automatically and tables converted to WAL. Written like `REPLICATE TO`:
+`default`, `none`, or a comma-separated list such as `central` or
+`default,archive`. Each name must be `default` or a declared location that is
+not the source of a remote table, and `none` must stand alone, or the node
+refuses to start.
+
+The value applies when a table is created; changing it does not affect
+existing tables. Set it the same way on every node of a cluster, or new tables
+go elsewhere after a failover.
+
 ### replication.object.store
 
 - **Default**: none
@@ -255,6 +309,10 @@ been consumed by all replicas and retained for the configured backup window.
 Minimum complete backups/checkpoints per instance before cleanup starts.
 Defaults to `backup.cleanup.keep.latest.n` if backups are enabled, otherwise
 `5`.
+
+The `replication.primary.cleaner.*` settings apply to each
+[replication destination](/docs/high-availability/replication-destinations/#wal-cleanup)
+separately.
 
 ### replication.primary.cleaner.checkpoint.source
 

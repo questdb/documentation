@@ -202,6 +202,14 @@ Status values:
 | `cleanup in progress` | Old backup data is being removed | Wait for completion          |
 | `cleanup complete`    | Cleanup finished successfully    | None required                |
 | `cleanup failed`      | Cleanup encountered an error     | Check `cleanup_error` column |
+| `backup skipped`      | Tables in the `tables` column have no backup store at `location` on this node | Check `backup_error` column |
+
+With [replication destinations](/docs/high-availability/replication-destinations/#backups),
+each table is backed up to the backup location of each of its destinations.
+The `location` column names the location of each row, and a backup written to
+several locations has one row per location. The `tables` column lists the
+tables of a [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table), and is
+`NULL` for a database backup.
 
 `progress_percent` weights each partition by its row count times its column
 count, so a large partition moves the percentage more than a small one. The
@@ -434,9 +442,10 @@ See [Operating cold storage](/docs/operations/cold-storage/#backup-and-restore) 
 
 ### Limitations
 
-- **Database-wide only**: Backup captures the entire database. You cannot
-  exclude tables or backup selected tables individually. Every backup includes
-  all user tables, materialized views, live views, and metadata.
+- **Database-wide by default**: `BACKUP DATABASE` and scheduled backups
+  capture every user table, materialized view, live view, and the metadata.
+  [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table) backs up selected
+  tables, but only a database backup can start a full-node restore.
 - **Cold storage data is not included**: partitions served from object storage
   contribute their metadata and symbol indexes to the backup, but not their
   `data.parquet` bytes. See
@@ -524,6 +533,8 @@ Parameters:
 | `backup.object.store`      | Sometimes | Object store connection string; required unless already specified in `server.conf`                           |
 | `backup.instance.name`     | Sometimes | Required when multiple instance names exist in the bucket; see [Backup instance name](#backup-instance-name) |
 | `backup.restore.timestamp` | No        | Selects the most recent backup at or before this timestamp; omit for the latest backup                       |
+| `backup.restore.locations` | Sometimes | Comma-separated named locations that hold this database's backups. See [Restoring with replication destinations](#restoring-with-replication-destinations) |
+| `replication.location.<name>.object.store` | No | Reads the backups of a named location from another place than `server.conf` gives |
 
 The file also accepts the restore tuning keys
 `backup.max.concurrent.network.requests`, `backup.async.io.threads`,
@@ -577,6 +588,37 @@ SELECT start_ts FROM backups() WHERE status = 'backup complete';
 
 If no backup exists at or before the specified timestamp, QuestDB fails to start
 with the error: `backup restore error: No backup timestamp found that is <=`.
+
+#### Restoring with replication destinations
+
+When tables replicate to
+[named locations](/docs/high-availability/replication-destinations/), their
+backups are spread over several locations. A full-node restore then reads every
+location whose data belongs to this database:
+
+1. The latest database backup, taken by the primary or a replica, decides
+   which tables to restore. A table backup cannot start a restore.
+2. Each table takes the newest backup that holds it in any of these locations,
+   database or table backup, followed by the WAL after it.
+3. The node then catches up from every destination of the cluster.
+
+A node with `backup.object.store` reads its locations on its own. A node
+without it, such as an edge node that writes only named locations, needs
+`backup.restore.locations` when its configured locations hold more than one
+database's data, or when one of them cannot be read. List every named location
+of this database: the restore reads only the listed ones, and each must be
+readable.
+
+:::warning Restored node starts as a replica
+
+On a node with a replication store, a restored node starts as a replica,
+whatever `replication.role` says, on every start until it is promoted with
+[`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/) or a
+[primary migration with `_migrate_primary`](/docs/high-availability/disaster-recovery/#emergency-primary-migration).
+The promotion first catches up with every destination, so the node never writes
+before it has caught up.
+
+:::
 
 :::warning Restore target
 

@@ -1364,6 +1364,31 @@ On primary instances, these columns will be `0` or `false`.
 `tables()` does not include `expire_enforcement`. To check whether a policy is
 `FILTER_AND_RECLAIM` or `FILTER_ONLY`, use `materialized_views()` instead.
 
+### Replication destinations
+
+These columns describe
+[replication destinations](/docs/high-availability/replication-destinations/)
+and [remote tables](/docs/query/sql/create-remote-table/), which are QuestDB
+Enterprise features. In QuestDB Open Source they are always `null`.
+
+| Column          | Type   | Description                                                                                                  |
+| --------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
+| `replicate_to`  | STRING | The table's destinations, comma-separated, such as `archive,default`. `null` when the table does not replicate |
+| `remote_source` | STRING | The location a remote table follows, or `null` for a table with data of its own                              |
+| `remote_table`  | STRING | The name of the table a remote table follows, as its source named it, or `null`                              |
+
+Views, live views and system tables other than `sys.view_audit` show
+`default`. Non-WAL tables, remote tables, tables with an empty destination set
+and, on a replica,
+[frozen tables](/docs/high-availability/replication-destinations/#tables-that-stop-replicating)
+show `null`.
+
+```questdb-sql title="Tables that do not replicate"
+SELECT table_name
+FROM tables()
+WHERE walEnabled AND replicate_to IS NULL AND remote_source IS NULL;
+```
+
 ### Data precision and limitations
 
 These values are approximations, not precise real-time metrics:
