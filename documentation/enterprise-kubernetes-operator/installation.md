@@ -7,17 +7,11 @@ description:
 
 # Installation
 
-The QuestDB Enterprise Operator is available to named design partners on these
-tested combinations:
-
-| Platform   | Kubernetes | QuestDB Enterprise |
-| ---------- | ---------- | ------------------ |
-| Amazon EKS | 1.31–1.37  | 4.0.1              |
-| Azure AKS  | 1.34–1.37  | 4.0.1              |
-
-Other Kubernetes distributions and versions are untested. Only the latest
-release receives fixes; obtain its `<operator-version>` and private registry
-credentials or AWS account grant from your QuestDB design-partner contact.
+The QuestDB Enterprise Operator is available to named design partners on the
+[tested combinations](/docs/enterprise-kubernetes-operator/known-limitations/#supported-platforms-and-versions).
+Only the latest release receives fixes; obtain its `<operator-version>` and
+private registry credentials or AWS account grant from your QuestDB
+design-partner contact.
 
 ## Before you install
 
@@ -49,6 +43,7 @@ Follow the complete cloud checklist before installing:
 
 - [Amazon EKS onboarding](/docs/enterprise-kubernetes-operator/getting-started/aws/)
 - [Azure AKS onboarding](/docs/enterprise-kubernetes-operator/getting-started/azure/)
+- [Google Kubernetes Engine onboarding](/docs/enterprise-kubernetes-operator/getting-started/gcp/)
 
 ## Operator permissions
 
