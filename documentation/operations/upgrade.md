@@ -36,12 +36,14 @@ If this is your first time setting up QuestDB, see the
 
 ## HTTP security changes
 
-The HTTP servers reject requests from other browser origins and, without
-authentication, unlisted host names. These changes affect both QuestDB Open
-Source and Enterprise, on the main HTTP port and the minimal HTTP port used
-for health checks, metrics, and lifecycle operations.
+QuestDB Enterprise 4.2.2 introduced the HTTP browser and host checks. The
+first planned QuestDB Open Source release with these checks is 10.3.0. They
+apply on both the main HTTP port and the minimal HTTP port used for health
+checks, metrics, and lifecycle operations.
 
-Before upgrading, check the following integrations:
+When upgrading from a version before these checks, review the integrations
+below and have any required settings in place for the first start of each
+upgraded server:
 
 - **Web applications on another origin.** Requests now get `403 Forbidden`,
   even with valid credentials, unless the application's origin is listed in
@@ -58,15 +60,25 @@ Before upgrading, check the following integrations:
   domains such as `.local` and `.internal` remain accepted. With HTTP
   authentication enabled, including Enterprise's default `acl.enabled=true`,
   this host-name check does not apply.
-- **Links to API URLs from other websites.** Over HTTPS and on localhost, a
-  link to an API URL such as `/exp` gets `403 Forbidden`. Such requests send
-  no `Origin`, so listing the referring site cannot admit them. Open the URL
-  directly instead. Links to Web Console static pages still work.
-- **Web Console behind a plain-HTTP proxy.** At an address other than
-  localhost, a proxy that rewrites `Host` can break CSV imports and settings
-  saves. Preserve the browser's `Host`, including the port, or list the
-  console's origin. See
+- **Links to API URLs from other websites.** Over HTTPS or on localhost, a
+  link to an API URL such as `/exp` is rejected even if the referring site is
+  listed: the browser normally sends no `Origin`. For a known, trusted
+  read-only export, use your own bookmark. Do not open unverified API URLs
+  directly, since SQL requests can change data. Links to Web Console static
+  pages still work.
+- **Web Console behind a reverse proxy.** Preserve the browser's `Host`,
+  including its port, so same-origin CSV imports and settings saves keep
+  working. Without HTTP authentication, list forwarded names not accepted by
+  default in `http.allowed.hosts`. If the proxy rewrites `Host`, it must
+  reject unexpected client-facing names itself. Listing the console's origin
+  can fix an origin mismatch but cannot replace that host check. See
   [Reverse proxies](/docs/connect/compatibility/rest-api/#reverse-proxies).
+- **TLS termination.** `qwp.browser.tls.termination.enabled` is now a
+  deprecated alias for [`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled).
+  Unless overridden by the new key, an existing `true` value now affects REST
+  requests without `Sec-Fetch-Site`, not just QWP upgrades. Keep it enabled
+  only when the HTTP listeners are reachable exclusively through a trusted TLS
+  terminator.
 
 :::warning Configure host names before upgrading
 
@@ -78,7 +90,7 @@ instead of being drained.
 
 :::
 
-Both new settings can be
+Both allowlists can be
 [reloaded without a restart](/docs/configuration/overview/#reloadable-settings)
 in Open Source and Enterprise. See
 [HTTP request rejections](/docs/connect/compatibility/rest-api/#http-request-rejections)

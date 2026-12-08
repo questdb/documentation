@@ -326,15 +326,32 @@ optimal value for most workloads.
 [`http.allowed.hosts`](#httpallowedhosts) and
 [`http.browser.allowed.origins`](#httpbrowserallowedorigins) protect against
 DNS rebinding and requests sent by other websites through a visitor's browser.
-Both settings apply to the main and
-[minimal HTTP server](/docs/configuration/http-min-server/), in QuestDB Open
-Source and Enterprise. Neither replaces authentication or network access
-controls.
+These checks apply to the main and [minimal HTTP server](/docs/configuration/http-min-server/)
+starting with QuestDB Open Source 10.3.0 and QuestDB Enterprise 4.2.2. Neither
+replaces authentication or network access controls.
 
-Edit these settings in `server.conf` and call
-[`reload_config()`](/docs/configuration/overview/#reloadable-settings) to
-apply them without restarting. An invalid value prevents startup. On reload,
-QuestDB logs the error and keeps the previous value.
+To change either allowlist without restarting, edit `server.conf` and call
+[`reload_config()`](/docs/configuration/overview/#reloadable-settings). An
+invalid list prevents startup. On reload, QuestDB logs the error and keeps the
+previous list.
+
+### browser.tls.termination.enabled
+
+- **Default**: `false`
+- **Reloadable**: no
+
+Use `true` only when a trusted TLS-terminating proxy is the sole route to the
+HTTP listeners. The proxy must forward the browser's original `Host` header,
+including its port. Restart QuestDB after changing the setting. The
+environment variable is `QDB_BROWSER_TLS_TERMINATION_ENABLED`.
+
+On the plain HTTP connection from the proxy, QuestDB then treats the HTTPS
+origin of `Host`, not its HTTP origin, as same-origin. This applies to QWP
+WebSocket upgrades and to the [HTTP browser check](#httpbrowserallowedorigins)
+when `Sec-Fetch-Site` is absent. The setting does not enable TLS.
+
+`qwp.browser.tls.termination.enabled` is a deprecated alias. If both names
+are set, `browser.tls.termination.enabled` takes precedence.
 
 ### circuit.breaker.buffer.size
 
@@ -398,6 +415,11 @@ List host names without schemes, ports, or paths. A leading dot, as in
 Names are matched case-insensitively, ignoring the request's port and a
 trailing dot. Use `.example.com`, not `*.example.com`.
 
+Behind a reverse proxy, QuestDB checks only the `Host` it receives. Forward
+the original `Host` and list any client-facing names not accepted by default.
+If the proxy rewrites `Host`, it must reject unexpected client-facing names
+before forwarding. Listing a browser origin does not validate the host name.
+
 With HTTP authentication enabled, QuestDB accepts any host name and does not
 apply this list. Enable authentication with `http.user` and `http.password`
 in QuestDB Open Source, or `acl.enabled=true` in Enterprise, where access
@@ -437,7 +459,9 @@ QuestDB checks browser requests in this order:
    value, including `same-site` and `cross-site`, requires an `Origin` listed
    here. This header takes precedence over `Origin`.
 2. Without `Sec-Fetch-Site`, an `Origin` must match the request's `Host` and
-   connection scheme, or be listed here.
+   effective scheme, or be listed here. The scheme is HTTPS if QuestDB serves
+   TLS or [`browser.tls.termination.enabled`](#browsertlsterminationenabled)
+   is `true`; otherwise it is HTTP.
 3. Requests with neither header pass this check. Non-browser clients normally
    send neither header.
 

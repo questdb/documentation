@@ -11,10 +11,11 @@ receiver. WebSocket
 ingestion and egress share the HTTP server's network settings (port, TLS,
 worker threads); see
 [HTTP server configuration](/docs/configuration/http-server/) for those.
-Without HTTP authentication, WebSocket connections also follow
-[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
-A rejected host name returns `403 Forbidden` before the upgrade, for browser
-and non-browser clients alike.
+On releases with the [HTTP security changes](/docs/operations/upgrade/#http-security-changes),
+a server with HTTP authentication disabled also checks
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts)
+before each WebSocket upgrade. A rejected host name returns `403 Forbidden`
+for browser and non-browser clients alike.
 
 ## Protocol limits
 
@@ -96,13 +97,12 @@ instead. Adding an origin to either list does not add it to the other.
 - **Default**: `false`
 - **Reloadable**: no
 
-Treats plain HTTP connections as secure when checking whether a browser upgrade
-is same-origin. Enable it when a reverse proxy terminates TLS and forwards to
-QuestDB over plain HTTP: otherwise the page's `https://` origin does not match
-the plain connection, and browser upgrades fail. The proxy must forward the
-browser's original `Host` header, port included, because QuestDB compares it
-with the `Origin` header. Enable this setting only when QuestDB's HTTP port is
-reachable through the proxy alone.
+Deprecated alias for the shared HTTP setting
+[`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled).
+If both keys are set, the shared name takes precedence. On servers predating
+the shared setting, use the QWP-prefixed name for WebSocket upgrades only.
+Enable it only when the HTTP port is reachable exclusively through a trusted
+TLS-terminating proxy that preserves the browser's `Host`, including its port.
 
 ## Egress
 

@@ -34,11 +34,10 @@ The [Web Console](/docs/getting-started/web-console/overview/) is the official W
 
 ## Browser requests and reverse proxies
 
-QuestDB rejects requests that another website sends through a visitor's
-browser, even when the request carries valid credentials. The
+By default, QuestDB rejects API requests it identifies as coming from another
+website, even when they carry valid credentials. The
 [HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins)
-uses `Sec-Fetch-Site` and `Origin`, and applies to both Open Source and
-Enterprise.
+uses `Sec-Fetch-Site` and `Origin`. It does not replace authentication.
 
 For a trusted web application on another origin, list its origin in
 [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins).
@@ -47,12 +46,14 @@ CORS. A cross-origin REST integration still needs a proxy that adds the
 appropriate CORS response headers and handles preflight requests. QWP
 WebSockets use a [separate origin setting](/docs/configuration/qwp/#qwpbrowserallowedorigins).
 
-Links and embedded resources on other sites normally send no `Origin`
-header. Over HTTPS and on localhost, these requests get `403 Forbidden`, even
-if the referring site's origin is listed. For example, a link to an `/exp`
-URL on a wiki page is rejected. Paste the API URL into the address bar or open
-it from a bookmark instead. Links to the Web Console's static pages still
-work.
+When a reader follows a link from another site to an API URL such as `/exp`,
+the browser normally sends no `Origin` header. The same is true for embedded
+resources. Over HTTPS or on localhost, QuestDB rejects these requests even if
+the referring site is listed. A protected endpoint returns `401 Unauthorized`
+without valid credentials; otherwise the browser check returns `403 Forbidden`.
+Use a bookmark or enter the URL directly only for a read-only export you
+know and trust. An unverified SQL URL could change data. Links to the Web
+Console's static pages still work.
 
 ### Reverse proxies
 
@@ -66,25 +67,35 @@ port. In nginx, add this to the `location` block that proxies QuestDB:
 proxy_set_header Host $http_host;
 ```
 
-Alternatively, list the console's origin in `http.browser.allowed.origins`.
-Without authentication, the host name received by QuestDB must also pass
-[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+Without HTTP authentication, list any forwarded host names that QuestDB does
+not accept by default in [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+If the proxy must rewrite `Host`, configure it to reject unexpected incoming
+host names before forwarding. QuestDB can check only the name it receives.
+Listing the console's origin in `http.browser.allowed.origins` can resolve an
+origin mismatch, but does not validate the client-facing host name.
 
-Behind a TLS-terminating proxy, current browsers report the console's
-requests as `Sec-Fetch-Site: same-origin`, which takes precedence over the
-HTTPS `Origin` not matching QuestDB's plain HTTP connection. Preserve this
-header. The QWP-specific
-[`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled)
-setting does not change REST request checks.
+At a TLS-terminating proxy, preserve `Sec-Fetch-Site`. Current browsers mark
+the console's own requests `same-origin`. Without that header, QuestDB
+compares the browser's HTTPS `Origin` with the forwarded `Host` and the
+connection scheme. If the proxy forwards over plain HTTP and the HTTP
+listeners are reachable only through that trusted proxy, set
+[`browser.tls.termination.enabled=true`](/docs/configuration/http-server/#browsertlsterminationenabled)
+and restart QuestDB. The origin check then uses HTTPS for both REST requests
+without `Sec-Fetch-Site` and QWP WebSocket upgrades.
 
-:::warning Use HTTPS and authentication for remote access
+:::warning Use HTTPS and authentication beyond loopback
 
-Browsers send `Sec-Fetch-Site` to HTTPS and localhost URLs, but not to remote
-plain-HTTP URLs. A GET from a link or image on another site can carry neither
-`Sec-Fetch-Site` nor `Origin` when it targets a remote plain-HTTP address, and
-passes the browser check. Serve QuestDB over HTTPS and enable authentication
-when browsers on other machines can reach it. These checks are not access
-control: non-browser clients can omit or forge the headers.
+Both HTTP listeners bind to all network interfaces by default. At a
+non-loopback plain-HTTP address, browsers can omit the headers QuestDB needs
+to identify a cross-site request. This also applies to a browser on the
+QuestDB machine using that machine's LAN address. Use HTTPS and authentication
+wherever a browser can reach a non-loopback address. For local-only use, bind
+both listeners to loopback in `server.conf` and restart QuestDB:
+
+```ini title="server.conf"
+http.net.bind.to=127.0.0.1:9000
+http.min.net.bind.to=127.0.0.1:9003
+```
 
 :::
 
@@ -823,8 +834,18 @@ reason, rather than the SQL error JSON described below:
 | Message starts with | Cause and action |
 | ------------------- | ---------------- |
 | `host name rejected` | HTTP authentication is disabled and the request's `Host` is not accepted. Add the name to [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts). This also affects scripts, ingestion clients, and monitoring probes. |
-| `cross-site browser request rejected` | `Sec-Fetch-Site` is neither `same-origin` nor `none`. List a trusted application's `Origin` in [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins). If the message says there is no `Origin`, open the URL directly; the list cannot admit that request. |
-| `cross-origin browser request rejected` | There is no `Sec-Fetch-Site`, and `Origin` does not match the `Host` and connection scheme. Check the [reverse proxy configuration](#reverse-proxies) or list the trusted application's origin. |
+| `cross-site browser request rejected` | `Sec-Fetch-Site` is neither `same-origin` nor `none`. If the request carries a trusted application's HTTP(S) origin, list it in [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins). |
+| `cross-origin browser request rejected` | There is no `Sec-Fetch-Site`, and `Origin` does not match the `Host` and effective scheme. Check the [reverse proxy configuration](#reverse-proxies). For a trusted application on a different HTTP(S) origin, list that origin. |
+
+Two rejection messages call for a different fix:
+
+- `the request has no Origin`: there is no origin to list. For a known,
+  trusted read-only export, use your own bookmark rather than a link from
+  another site.
+- `not an http or https origin`: a local file or sandboxed frame can send the
+  literal `Origin: null`. Adding `null` or any non-HTTP(S) origin makes the
+  configuration invalid. Run the application from a trusted page with an
+  HTTP(S) origin and list that origin if it differs from QuestDB's.
 
 An endpoint that requires authentication returns `401 Unauthorized` instead
 when the request lacks valid credentials. Valid credentials do not bypass the

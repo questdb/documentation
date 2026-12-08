@@ -307,19 +307,21 @@ lists every option.
 
 QuestDB accepts a browser's WebSocket upgrade on its QWP routes, `/write/v4`
 and `/read/v1`, when the page has the same origin as QuestDB, or when the
-page's origin is listed in `qwp.browser.allowed.origins`. It treats a page as
-same-origin when the upgrade's `Origin` header matches its `Host` header. It
-rejects every other origin, which protects the server from cross-site
-WebSocket hijacking. REST endpoints use a separate
-[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins);
-`http.browser.allowed.origins` does not allow QWP connections.
+page's origin is listed in `qwp.browser.allowed.origins`. The same-origin
+check compares `Origin` with the HTTP(S) scheme, host, and port of the
+upgrade. Rejecting other origins protects against cross-site WebSocket
+hijacking.
 
-Without HTTP authentication, every WebSocket upgrade also checks the `Host`
-header to prevent DNS rebinding. When clients reach QuestDB under a name such
-as `questdb.example.com` or `questdb.monitoring`, add it to
-[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts), or
-the upgrade returns `403 Forbidden` even if the origin is allowed. This also
-applies when a reverse proxy forwards the browser's `Host`.
+Starting with QuestDB Open Source 10.3.0 and QuestDB Enterprise 4.2.2, REST
+endpoints use a separate [HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins).
+Listing an origin there does not allow QWP connections. On those versions,
+servers with HTTP authentication disabled also check the `Host` of every
+WebSocket upgrade.
+List custom names such as `questdb.example.com` or `questdb.monitoring` in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts),
+including when a proxy forwards the browser's `Host`. Otherwise the upgrade
+returns `403 Forbidden` even if the origin is allowed. Earlier supported
+servers have the QWP origin check but not these HTTP browser and host checks.
 
 :::warning Enable authentication before you expose QuestDB
 
@@ -370,9 +372,11 @@ client reconnects every minute. See [Idle connections](#idle-connections).
 
 `/exec` is needed only for [session cookies](#session-cookies). When the proxy
 terminates TLS and reaches QuestDB over plain HTTP, set
-[`qwp.browser.tls.termination.enabled=true`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled)
-on QuestDB, or the `https://` origin fails the same-origin check. Enable it only
-when QuestDB's HTTP port is reachable through the proxy alone.
+[`browser.tls.termination.enabled=true`](/docs/configuration/http-server/#browsertlsterminationenabled)
+so the page's HTTPS origin matches the forwarded `Host`. On servers before
+the shared HTTP checks, use [`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled)
+instead. Enable this setting only when QuestDB's HTTP port is reachable
+through the trusted TLS-terminating proxy alone.
 
 QuestDB sets its session cookie, `qdb_session`, with `HttpOnly`,
 `SameSite=Strict`, and a 30-day `Max-Age`, and adds `Secure` only when it
