@@ -34,10 +34,12 @@ The [Web Console](/docs/getting-started/web-console/overview/) is the official W
 
 ## Browser requests and reverse proxies
 
-By default, QuestDB rejects API requests it identifies as coming from another
-website, even when they carry valid credentials. The
-[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins)
-uses `Sec-Fetch-Site` and `Origin`. It does not replace authentication.
+QuestDB Enterprise 4.2.2 introduced the
+[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins).
+QuestDB Open Source 10.2.0 does not have this check; it is planned for 10.3.0.
+The check uses `Sec-Fetch-Site` and `Origin` to identify API requests from
+other websites. By default it rejects those requests even when they carry
+valid credentials. It does not replace authentication.
 
 For a trusted web application on another origin, list its origin in
 [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins).
@@ -46,11 +48,16 @@ CORS. A cross-origin REST integration still needs a proxy that adds the
 appropriate CORS response headers and handles preflight requests. QWP
 WebSockets use a [separate origin setting](/docs/configuration/qwp/#qwpbrowserallowedorigins).
 
-When a reader follows a link from another site to an API URL such as `/exp`,
-the browser normally sends no `Origin` header. The same is true for embedded
-resources. Over HTTPS or on localhost, QuestDB rejects these requests even if
-the referring site is listed. A protected endpoint returns `401 Unauthorized`
-without valid credentials; otherwise the browser check returns `403 Forbidden`.
+A browser navigating from another origin to an API URL such as `/exp`
+normally sends no `Origin` header. Without an `Origin` to match, QuestDB
+rejects the navigation if it receives a `Sec-Fetch-Site` value of `same-site`
+or `cross-site`, even if the referring origin is listed. The same applies to
+embedded resources that send no `Origin`. Modern browsers send `Sec-Fetch-Site`
+to HTTPS and localhost URLs; preserve it at the proxy. If neither header
+reaches QuestDB, the browser check cannot identify the referring site.
+
+For a rejected navigation, a protected endpoint returns `401 Unauthorized`
+without valid credentials; otherwise the response is `403 Forbidden`.
 Use a bookmark or enter the URL directly only for a read-only export you
 know and trust. An unverified SQL URL could change data. Links to the Web
 Console's static pages still work.
@@ -89,13 +96,22 @@ Both HTTP listeners bind to all network interfaces by default. At a
 non-loopback plain-HTTP address, browsers can omit the headers QuestDB needs
 to identify a cross-site request. This also applies to a browser on the
 QuestDB machine using that machine's LAN address. Use HTTPS and authentication
-wherever a browser can reach a non-loopback address. For local-only use, bind
-both listeners to loopback in `server.conf` and restart QuestDB:
+wherever a browser can reach a non-loopback address.
+
+For a native installation used only from the same machine, bind both HTTP
+listeners to loopback in `server.conf` and restart QuestDB:
 
 ```ini title="server.conf"
 http.net.bind.to=127.0.0.1:9000
 http.min.net.bind.to=127.0.0.1:9003
 ```
+
+With Docker bridge networking, leave the listeners bound to the container's
+network interfaces. Publish HTTP on the host's loopback address with
+`-p 127.0.0.1:9000:9000`. Add `-p 127.0.0.1:9003:9003` only if the host
+needs the minimal listener. Binding to loopback inside the container would
+make the published ports unreachable. Other containers on the same Docker
+network can still reach the listeners.
 
 :::
 

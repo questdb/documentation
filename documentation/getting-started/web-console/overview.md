@@ -23,7 +23,8 @@ all without installing anything.
 The Web Console is available at `http://[server-address]:9000`. When
 running locally, this is `http://localhost:9000`.
 
-Without HTTP authentication, custom host names must be accepted by
+On [releases with HTTP request checks](/docs/operations/upgrade/#http-security-changes),
+a server without HTTP authentication checks custom host names against
 [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
 If CSV imports or settings saves return `403 Forbidden` behind a proxy, see
 [Reverse proxies](/docs/connect/compatibility/rest-api/#reverse-proxies).

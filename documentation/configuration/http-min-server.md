@@ -17,7 +17,8 @@ section for the health check and lifecycle endpoints, and
 the switch endpoint. TLS for this port is configured with the `http.min.tls.*`
 settings on the [TLS](/docs/configuration/tls/) page.
 
-This port shares the main HTTP server's
+On [releases with the HTTP request checks](/docs/operations/upgrade/#http-security-changes),
+this port shares the main HTTP server's
 [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts) and
 [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins)
 settings. Without HTTP authentication, a probe, Prometheus scrape, or lifecycle
@@ -32,10 +33,15 @@ unless the name is allowed. The fully qualified
 
 Whether `GET /status`, `GET /metrics`, and `GET /lifecycle` require
 authentication when the HTTP server does. Set to `false` to let a load balancer
-or a Kubernetes probe call them without credentials. `POST /lifecycle/switch`
-always requires credentials, regardless of this setting.
+or a Kubernetes probe call them without credentials.
 
-Setting this to `false` does not disable the browser request check. When HTTP
+This setting does not govern Enterprise `POST /lifecycle/switch`. With
+access control enabled, the switch requires an authenticated principal with
+the `HTTP` and `SWITCH ROLE` permissions even when health checks are public.
+With access control disabled, it does not require credentials. Restrict
+network access to the minimal listener in that case.
+
+Making health checks public does not disable the browser request check. When HTTP
 authentication is enabled, the host-name check remains skipped even for
 endpoints that this setting makes accessible without credentials.
 

@@ -41,9 +41,8 @@ first planned QuestDB Open Source release with these checks is 10.3.0. They
 apply on both the main HTTP port and the minimal HTTP port used for health
 checks, metrics, and lifecycle operations.
 
-When upgrading from a version before these checks, review the integrations
-below and have any required settings in place for the first start of each
-upgraded server:
+When upgrading to a release with these checks for the first time, have any
+required settings in place before starting each upgraded server:
 
 - **Web applications on another origin.** Requests now get `403 Forbidden`,
   even with valid credentials, unless the application's origin is listed in
@@ -60,12 +59,14 @@ upgraded server:
   domains such as `.local` and `.internal` remain accepted. With HTTP
   authentication enabled, including Enterprise's default `acl.enabled=true`,
   this host-name check does not apply.
-- **Links to API URLs from other websites.** Over HTTPS or on localhost, a
-  link to an API URL such as `/exp` is rejected even if the referring site is
-  listed: the browser normally sends no `Origin`. For a known, trusted
-  read-only export, use your own bookmark. Do not open unverified API URLs
-  directly, since SQL requests can change data. Links to Web Console static
-  pages still work.
+- **Links to API URLs from other websites.** When following a link to an API
+  URL such as `/exp`, the browser normally sends no `Origin`. Without an
+  `Origin` to match, QuestDB rejects the link if `Sec-Fetch-Site` reaches it
+  with the value `same-site` or `cross-site`, even if the referring origin is
+  listed. Modern browsers send this header to HTTPS and localhost URLs;
+  preserve it at the proxy. For a known, trusted read-only export, use your own bookmark. Do not
+  open unverified API URLs directly, since SQL requests can change data.
+  Links to Web Console static pages still work.
 - **Web Console behind a reverse proxy.** Preserve the browser's `Host`,
   including its port, so same-origin CSV imports and settings saves keep
   working. Without HTTP authentication, list forwarded names not accepted by
@@ -77,22 +78,34 @@ upgraded server:
   deprecated alias for [`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled).
   Unless overridden by the new key, an existing `true` value now affects REST
   requests without `Sec-Fetch-Site`, not just QWP upgrades. Keep it enabled
-  only when the HTTP listeners are reachable exclusively through a trusted TLS
-  terminator.
+  only when every enabled HTTP listener, including the minimal listener, is
+  reachable exclusively through a trusted TLS terminator.
 
 :::warning Configure host names before upgrading
 
-For QWP store-and-forward deployments without authentication, list required
-host names before upgrading the server. A rejected host can prevent the
-initial connection, keep a running sender buffering and retrying, or cause an
-orphaned store-and-forward slot to be quarantined and reported as data loss
-instead of being drained.
+For QWP store-and-forward without HTTP authentication, list the host names
+used by your senders before upgrading the server. A rejected host can prevent
+the initial connection or leave a running sender buffering and retrying.
+Some clients report the `403` as an authentication failure. If the server
+reports `host name rejected`, correct `http.allowed.hosts` on the affected
+server rather than changing the sender's credentials.
+
+An orphan drainer that receives this `403` can report data loss and write a
+`.failed` marker in the sender directory. Fixing the host list alone does
+not make that directory eligible for replay. Preserve the directory and
+read `.failed` to confirm the reason. Once the host rejection is fixed,
+[clear the marker](/docs/high-availability/store-and-forward/operating-and-tuning/#failed)
+so the next orphan scan can retry the directory. For Node.js, use
+[`retryQwpNodeOrphanSlot(directory)`](/docs/connect/clients/nodejs/#store-and-forward).
+Verify the drainer completes and the buffered rows arrive before continuing
+the rollout.
 
 :::
 
-Both allowlists can be
-[reloaded without a restart](/docs/configuration/overview/#reloadable-settings)
-in Open Source and Enterprise. See
+File-backed allowlists can be reloaded without a restart. If an environment
+variable overrides a list, restart QuestDB with the updated environment.
+[Verify the active allowlists](/docs/configuration/http-server/#security) after
+the change. See
 [HTTP request rejections](/docs/connect/compatibility/rest-api/#http-request-rejections)
 for the error messages and corrective actions, and
 [Browser requests and reverse proxies](/docs/connect/compatibility/rest-api/#browser-requests-and-reverse-proxies)
@@ -102,26 +115,24 @@ for the protection limits over plain HTTP.
 
 ### Docker
 
-Pull the latest image and restart the container, pointing to the same data
-volume:
+Change the image tag to your target release in the existing deployment
+definition. Keep the same data volume, configuration and secret mounts,
+environment variables, network, and published port bindings (including host
+IP addresses). Apply any required allowlist changes before recreating the
+container. The data volume alone does not preserve settings passed to Docker.
+
+For a Compose service named `questdb`, update its `image:` tag, then run
+these commands from the same Compose project with the same environment files:
 
 ```shell
-docker pull questdb/questdb:latest
+docker compose pull questdb
+docker compose up -d --no-deps questdb
 ```
 
-Then recreate your container with the new image, using the same volume mount for
-your QuestDB root directory:
-
-```shell
-docker stop questdb
-docker rm questdb
-docker run -d --name questdb \
-  -p 9000:9000 -p 9009:9009 -p 8812:8812 \
-  -v /path/to/questdb-data:/var/lib/questdb \
-  questdb/questdb:latest
-```
-
-Replace `/path/to/questdb-data` with the path to your existing data directory.
+If you use `docker run` directly, pull the target image and make sure you can
+reproduce the original run options before removing the old container. Stop
+and remove the container without deleting the volume, then recreate it using
+your original command with the new image tag and any required settings.
 
 ### Binaries
 

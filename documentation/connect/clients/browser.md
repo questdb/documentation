@@ -312,12 +312,12 @@ check compares `Origin` with the HTTP(S) scheme, host, and port of the
 upgrade. Rejecting other origins protects against cross-site WebSocket
 hijacking.
 
-Starting with QuestDB Open Source 10.3.0 and QuestDB Enterprise 4.2.2, REST
-endpoints use a separate [HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins).
-Listing an origin there does not allow QWP connections. On those versions,
-servers with HTTP authentication disabled also check the `Host` of every
-WebSocket upgrade.
-List custom names such as `questdb.example.com` or `questdb.monitoring` in
+QuestDB Enterprise 4.2.2 introduced two HTTP request checks. Both are
+planned for QuestDB Open Source 10.3.0. The
+[HTTP browser origin list](/docs/configuration/http-server/#httpbrowserallowedorigins)
+applies to REST endpoints; listing an origin there does not allow QWP
+connections. The host check applies to every WebSocket upgrade when HTTP
+authentication is disabled. List custom names such as `questdb.example.com` or `questdb.monitoring` in
 [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts),
 including when a proxy forwards the browser's `Host`. Otherwise the upgrade
 returns `403 Forbidden` even if the origin is allowed. Earlier supported
@@ -373,10 +373,15 @@ client reconnects every minute. See [Idle connections](#idle-connections).
 `/exec` is needed only for [session cookies](#session-cookies). When the proxy
 terminates TLS and reaches QuestDB over plain HTTP, set
 [`browser.tls.termination.enabled=true`](/docs/configuration/http-server/#browsertlsterminationenabled)
-so the page's HTTPS origin matches the forwarded `Host`. On servers before
-the shared HTTP checks, use [`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled)
-instead. Enable this setting only when QuestDB's HTTP port is reachable
-through the trusted TLS-terminating proxy alone.
+so the page's HTTPS origin matches the forwarded `Host`. Enable this setting
+only when the trusted proxy is the sole route to every enabled HTTP listener,
+both main (default port 9000) and minimal (default port 9003). Using its
+deprecated QWP alias does not narrow that scope.
+
+On older servers that have only
+[`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled),
+the setting affects only WebSocket upgrades. On those releases the proxy must
+be the sole route to the main HTTP listener.
 
 QuestDB sets its session cookie, `qdb_session`, with `HttpOnly`,
 `SameSite=Strict`, and a 30-day `Max-Age`, and adds `Secure` only when it

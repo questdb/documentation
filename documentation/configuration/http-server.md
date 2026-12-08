@@ -326,22 +326,38 @@ optimal value for most workloads.
 [`http.allowed.hosts`](#httpallowedhosts) and
 [`http.browser.allowed.origins`](#httpbrowserallowedorigins) protect against
 DNS rebinding and requests sent by other websites through a visitor's browser.
-These checks apply to the main and [minimal HTTP server](/docs/configuration/http-min-server/)
-starting with QuestDB Open Source 10.3.0 and QuestDB Enterprise 4.2.2. Neither
-replaces authentication or network access controls.
+QuestDB Enterprise 4.2.2 introduced these checks on the main and
+[minimal HTTP server](/docs/configuration/http-min-server/). They are planned
+for QuestDB Open Source 10.3.0. Neither replaces authentication or network
+access controls.
 
-To change either allowlist without restarting, edit `server.conf` and call
-[`reload_config()`](/docs/configuration/overview/#reloadable-settings). An
-invalid list prevents startup. On reload, QuestDB logs the error and keeps the
-previous list.
+To change either allowlist:
+
+- If the value comes from `server.conf`, edit the file and run
+  [`SELECT reload_config();`](/docs/configuration/overview/#reloadable-settings).
+- If an environment variable sets the value, it overrides `server.conf`.
+  Change the variable and restart QuestDB with the updated environment, or
+  recreate the container.
+
+An invalid list prevents startup. On reload, an invalid edit leaves the
+previous list in effect, but `reload_config()` can still return `true`.
+Check the server log for errors and verify the active values and their
+sources with [`SHOW PARAMETERS`](/docs/query/sql/show/#show-parameters):
+
+```questdb-sql title="Verify the active HTTP allowlists"
+SELECT property_path, value, value_source
+FROM (SHOW PARAMETERS)
+WHERE property_path IN ('http.allowed.hosts', 'http.browser.allowed.origins');
+```
 
 ### browser.tls.termination.enabled
 
 - **Default**: `false`
 - **Reloadable**: no
 
-Use `true` only when a trusted TLS-terminating proxy is the sole route to the
-HTTP listeners. The proxy must forward the browser's original `Host` header,
+Use `true` only when a trusted TLS-terminating proxy is the sole route to
+every enabled HTTP listener, including the minimal listener (port 9003 by
+default). The proxy must forward the browser's original `Host` header,
 including its port. Restart QuestDB after changing the setting. The
 environment variable is `QDB_BROWSER_TLS_TERMINATION_ENABLED`.
 

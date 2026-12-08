@@ -99,10 +99,14 @@ instead. Adding an origin to either list does not add it to the other.
 
 Deprecated alias for the shared HTTP setting
 [`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled).
-If both keys are set, the shared name takes precedence. On servers predating
-the shared setting, use the QWP-prefixed name for WebSocket upgrades only.
-Enable it only when the HTTP port is reachable exclusively through a trusted
-TLS-terminating proxy that preserves the browser's `Host`, including its port.
+If both keys are set, the shared name takes precedence. Enable it under
+either name only if a trusted TLS-terminating proxy is the sole route to
+every enabled HTTP listener, including the minimal listener (default port
+9003). The proxy must preserve the browser's `Host`, including its port.
+
+On servers that predate the shared setting, the QWP-prefixed key affects
+only WebSocket upgrades on the main HTTP listener. If you enable it on
+those releases, restrict that listener to the trusted proxy.
 
 ## Egress
 
