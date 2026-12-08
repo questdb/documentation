@@ -1560,6 +1560,12 @@ sender of the pool, or with `errorHandler(...)` on the builder of a
 The error handler runs on a dedicated dispatcher thread, never on the I/O
 or producer thread.
 
+If the server refuses `owned_by` when rechecking it before an auto-create,
+for example because the group was dropped, the batch gets `SECURITY_ERROR`.
+An external user that omits `owned_by` gets the same error on its first
+auto-create, not at connect. The default policy for this batch error is
+`TERMINAL`: the sender stops rather than skipping the batch.
+
 When a sender owned by `QuestDB` enters the `TERMINAL` state, the next
 producer-thread call throws `LineSenderServerException`. The pool detects
 the failure on close/return and replaces the failed sender with a fresh one on
@@ -1625,16 +1631,27 @@ What is and isn't carried on `onError`:
 
 ### Connection-level errors
 
-- **Authentication failure**: `401`/`403` HTTP response before the WebSocket
-  upgrade completes. The client does not try the remaining endpoints. A
-  connect at startup throws `QwpAuthFailedException` from
+- **Authentication or authorization failure**: HTTP `401` or `403` before the
+  WebSocket upgrade completes. The client does not try the remaining endpoints.
+  A blocking connect at startup throws `QwpAuthFailedException` from
   `QuestDB.connect()`, `build()`, or the `db.borrowSender()` that creates the
   sender. It is an `HttpClientException`, not a `LineSenderException`. Its
   message starts with `auth-rejected:`, `getStatusCode()` returns `401` or
   `403`, and `getBearerError()` returns the Bearer `error` of the response,
-  or `null`. A sender that has connected before keeps retrying instead, and
-  a query fails, as described in
+  or `null`. An ingestion `403` can mean the server refused `owned_by`, not
+  the credential. In that case `getReason()` returns text such as
+  `owned_by refused: fxIngest does not exist`, also shown as `[reason=…]` in
+  the message. Check the name and group membership rather than refreshing
+  the token. A sender that has connected before keeps retrying. A query fails
+  on a credential rejection, as described in
   [How the client handles token failures](#how-the-client-handles-token-failures).
+- **Unconfirmed `owned_by` (ingestion)**: the writable endpoint returned
+  `101` but the `X-QWP-Owned-By` echo is missing or names a different
+  recipient. Servers before Enterprise 4.2.2 ignore the header. If no other
+  endpoint confirms the name, a blocking initial connect throws
+  `QwpOwnedByMismatchException`. A sender that has connected before keeps
+  retrying rather than sending data without the requested grants. See
+  [Auto-create grants](/docs/connect/clients/connect-string/#owned-by).
 - **Credential unavailable**: the [token provider](#token-providers) cannot
   supply a token, for example because the identity provider is unreachable.
   The client contacts no endpoint. A sender connect at startup throws the
@@ -1960,7 +1977,7 @@ Common WebSocket-specific options:
 | `sf_dir` | unset | Store-and-forward directory. |
 | `sender_id` | `default` | Sender directory name for SF. |
 | `request_durable_ack` | `off` | Durable acknowledgement tier: `off`, `local`, `replicated`, `local,replicated`, or `on` (the original name of `replicated`). |
-| `owned_by` | unset | Owner of the tables and columns the sender auto-creates (QuestDB Enterprise 4.2.2 or later, client 1.3.13 or later); an external user must name one of its groups. Builder: `ownedBy(...)`. See [Owner of auto-created tables](/docs/connect/clients/connect-string/#owned-by). |
+| `owned_by` | unset | Recipient of grants on tables and columns the sender auto-creates (QuestDB Enterprise 4.2.2 or later, client 1.3.13 or later); an external user must name one of its groups to auto-create. Builder: `ownedBy(...)`. See [Auto-create grants](/docs/connect/clients/connect-string/#owned-by). |
 | `reconnect_max_duration_millis` | `300000` | Sync initial-connect budget only. |
 | `failover` | `on` | Egress per-query reconnect switch. |
 | `compression` | `raw` | Egress batch compression (`raw`, `zstd`, `auto`). |

@@ -107,6 +107,24 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
 
+### Upgrading to 4.2.2
+
+Check QWP senders that authenticate as
+[external (OIDC) users](/docs/security/oidc/#user-permissions). Before 4.2.2,
+ingestion could add a column for an external user without issuing the usual
+column grants. On 4.2.2, that user can still connect and write to existing
+columns without `owned_by`, but the first batch that needs to create a table
+or add a column fails with `SECURITY_ERROR`. By default, this stops the Java
+sender, not just the batch.
+
+Before upgrading, create the tables and columns these senders need and grant
+their groups `INSERT` on the tables. To use auto-creation with a supported
+client, wait until every node in `addr` runs Enterprise 4.2.2 or later, then
+set [`owned_by`](/docs/connect/clients/connect-string/#owned-by) to one of
+the user's mapped groups. The user still needs the appropriate permission
+through its groups: `CREATE TABLE` for new tables, or `ADD COLUMN` on a
+table it needs to extend.
+
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
 QuestDB Enterprise 4.2.1 adds

@@ -177,7 +177,7 @@ caveats), follow the section links from the [Key index](#key-index).
 | Basic-auth credentials                            | both      | `username`, `password`                 | `auth_timeout_ms`                                                                           |
 | Bearer-token credentials                          | both      | `token`                                | `auth_timeout_ms`                                                                           |
 | Entra ID tokens that the client renews (Java)     | both      | `token_provider=azure`, `azure_resource` | `azure_credential`, `azure_client_id`                                                     |
-| Auto-create tables owned by a group (Java)        | ingress   | `owned_by`                             | Required for an external (OIDC) user to auto-create tables and columns; QuestDB Enterprise  |
+| Auto-create tables and columns with OIDC (Java)   | ingress   | `owned_by`                             | [Group permissions](#owned-by) (QuestDB Enterprise)                                         |
 | Multi-host failover                               | both      | `addr=h1,h2,…`                         | `target`, `zone`, `reconnect_*` (ingress), `failover_*` (egress)                            |
 | Query only the primary (freshest data)            | egress    | `target=primary`                       | —                                                                                           |
 | Query only replicas (offload primary)             | egress    | `target=replica`                       | —                                                                                           |
@@ -304,53 +304,77 @@ equivalent connect strings share one provider in a process. See
 [Token providers](/docs/connect/clients/java/#token-providers) in the Java
 client reference.
 
-### Owner of auto-created tables {#owned-by}
+### Grants on auto-created tables and columns {#owned-by}
 
 *Applies to: ingress. Available in the Java client 1.3.13 or later only, with
 QuestDB Enterprise 4.2.2 or later.*
 
-When a batch names a table or a column that does not exist yet, the server
-creates it, if the principal holds `CREATE TABLE` or `ADD COLUMN`. The creator
-then receives every permission on the new table or column, with the `GRANT`
-option: the [owner permissions](/docs/security/rbac/#owner-grants). `owned_by`
-hands them to another entity instead, the way the
-[`OWNED BY`](/docs/query/sql/create-table/#owned-by) clause does in SQL:
+When ingestion creates a table or adds a column to an existing table, the
+creator normally receives [all permissions on that table or column](/docs/security/rbac/#owner-grants)
+with the `GRANT` option.
+Set `owned_by` to direct those permissions to a user, group, or service
+account instead, as with SQL [`OWNED BY`](/docs/query/sql/create-table/#owned-by).
+QuestDB stores no owner: the entity named in `owned_by` receives ordinary
+grants, which can be revoked like any other.
 
-- `owned_by` — the user, group, or service account that receives the owner
-  permissions on every table the sender creates and every column it adds,
-  including columns of tables it did not create. A principal may name itself
-  or one of its groups, and the built-in admin any existing user, group, or
-  service account. Unset by default.
+An [external (OIDC) user](/docs/security/oidc/#user-permissions) cannot
+receive grants directly. To auto-create, it must name one of its mapped
+QuestDB groups. It also needs `CREATE TABLE` for a new table or `ADD COLUMN`
+on an existing table for a new column. Any of the user's groups can supply
+that permission. For example, to direct the grants to `fxIngest`:
 
 ```
 wss::addr=db.example.com:9000;token=<OIDC token>;owned_by=fxIngest;
 ```
 
-An [external user](/docs/security/oidc/#user-permissions), one that
-authenticates with an OIDC token, such as an Entra ID token from a token
-provider, cannot receive permissions itself. It must name one of its groups
-for the server to create tables and columns for it at all: without
-`owned_by`, the server refuses them. Writing to existing tables and columns
-needs no owner.
+A local user or service account may name itself or one of its groups. The
+built-in admin may name any existing group, local user, or service account.
 
-The client sends the owner on the WebSocket upgrade of every connection,
-reconnects and failovers included, and the server checks it there:
+`owned_by` is unset by default. Java accepts it only on `ws` and `wss`.
+For an external user on an older server or a client without `owned_by`, omit
+the key. Create the tables and all required columns in advance and grant the
+user's group `INSERT` on the tables. Writes to existing columns do not need
+`owned_by`.
 
-- An owner the principal may not name fails the connection with HTTP `403`
-  and the reason, such as `owned_by refused: fxIngest does not exist`.
-- QuestDB open source, and QuestDB Enterprise with access control disabled,
-  cannot set an owner, so they fail the connection with HTTP `403` too.
-- A server that predates `owned_by` ignores it, so the client fails the
-  connection itself rather than create tables that the owner does not own.
+:::warning Upgrading to QuestDB Enterprise 4.2.2
 
-The server checks the owner again before it creates each table or column,
-because the permissions may have changed since the connection opened. If the
-principal may no longer name it, for example because the group was dropped,
-the batch fails with a security error and nothing is created.
+Before 4.2.2, QWP could add a column for an external user without issuing the
+column grants. From 4.2.2, that write without `owned_by` fails with
+`SECURITY_ERROR` and stops the Java sender by default. Create missing columns
+before [upgrading](/docs/operations/upgrade/#upgrading-to-422).
+Enable `owned_by` only after every node in `addr` runs Enterprise 4.2.2 or later.
 
-Other clients do not support `owned_by` yet, so leave it out of a connect
-string shared with them. The Java client accepts it only on the `ws` and
-`wss` schemas. The wire format is described in the
+:::
+
+**At connect.** The Java sender requests `owned_by` on every WebSocket
+upgrade, including reconnects and failovers. On a blocking initial connect:
+
+- **Name refused (HTTP `403`).** Java stops trying endpoints and throws
+  `QwpAuthFailedException`. Its `auth-rejected:` message includes
+  `[reason=owned_by refused: …]`; `getReason()` returns the server text, for
+  example `owned_by refused: fxIngest does not exist`. Servers that recognize
+  the option but cannot issue grants (open source or Enterprise with access
+  control disabled) also refuse it.
+- **Name not confirmed (HTTP `101`).** Enterprise versions before 4.2.2
+  ignore `owned_by`. If the `X-QWP-Owned-By` echo is missing or different and
+  no other endpoint confirms it, Java throws `QwpOwnedByMismatchException`
+  before sending data.
+
+With `initial_connect_retry=async`, either startup failure reaches the
+[Java error handler](/docs/connect/clients/java/#ingestion-errors) instead.
+A sender that has connected before keeps retrying these upgrade failures. If
+it uses [store-and-forward](#sf-keys) and fails over to an older primary,
+its backlog grows as the application appends rows.
+
+**At auto-create.** The server checks the name again before creating each
+table or column. If the group was dropped or the principal may no longer
+name it, that table or column is not created and the batch gets
+`SECURITY_ERROR`. Java treats this batch error as `TERMINAL` by default:
+the sender stops, not just the batch. An external user that omits `owned_by`
+can connect, but its first auto-create fails the same way. The server message
+includes `external users must name one of their groups as the owner of the tables and columns they auto-create, e.g. with the owned_by client option [user=<principal>]`.
+
+For the request and response headers, see the
 [QWP ingress protocol](/docs/connect/wire-protocols/qwp-ingress-websocket/#owner-of-auto-created-tables).
 
 :::note QuestDB Enterprise
@@ -798,8 +822,9 @@ architecture is that a producer survives an arbitrarily long outage.
   - `on` (aliases `sync`, `true`) — retry synchronously on the user
     thread, up to `reconnect_max_duration_millis`.
   - `async` — return the `Sender` immediately; the I/O thread retries in
-    the background indefinitely, surfacing only genuine terminal failures
-    (auth reject, durable-ack mismatch) via the error inbox.
+    the background indefinitely. Terminal startup failures reach the error
+    inbox, including authentication rejections, durable-ack mismatches, and,
+    in Java, a refused or unconfirmed [`owned_by`](#owned-by).
 
   **Implicit promotion is client-specific.** Some clients, including Java
   and standalone C, C++, Rust, and Python senders, promote the mode to `on`
@@ -835,14 +860,15 @@ Upgrade rejections have client- and phase-specific retry policies:
   mismatch (`ProtocolVersionError`) stays terminal, even for a sender that
   has connected, once every endpoint refuses the requested tiers.
 - Java treats a version mismatch like a transport failure to ride out a
-  rolling upgrade. Other rejections (authentication, durable-ack mismatch,
-  non-101 upgrade without a role hint) are terminal only before the sender
-  first connects. Once connected, it retries all of them and reports each
-  failed attempt in its connection health; rejections other than a version
-  mismatch also reach its error handler.
+  rolling upgrade. Authentication rejections, an HTTP `403` refusing
+  `owned_by`, a missing or different `owned_by` echo, a durable-ack mismatch,
+  and a non-101 upgrade without a role hint are terminal only before the
+  sender first connects. Once connected, it retries all of them and reports
+  each failed attempt in its connection health; rejections other than a
+  version mismatch also reach its error handler.
 - A Node.js sender using store-and-forward or `initial_connect_retry=async`
-  also retries these rejections once it has connected, reporting each failed
-  attempt as a connection event.
+  also retries upgrade rejections once it has connected, reporting each
+  failed attempt as a connection event.
 
 Do not assume that an authentication exception makes all upgrade failures
 retryable. For the full phase table, browser behavior, and orphan drainers,
@@ -1156,7 +1182,7 @@ description and behaviour notes.
 | `on_security_error`                     | enum                          | `terminal`                    | [Error handling](#error-handling)                             |
 | `on_server_error`                       | enum                          | `auto`                        | [Error handling](#error-handling)                             |
 | `on_write_error`                        | enum                          | `retriable`                   | [Error handling](#error-handling)                             |
-| `owned_by`                              | string                        | unset                         | [Owner of auto-created tables](#owned-by) (Java only)         |
+| `owned_by`                              | string                        | unset                         | [Auto-create grants](#owned-by) (Java only)                   |
 | `pass`                                  | string                        | unset                         | [Authentication](#auth) (alias of `password`)                 |
 | `password`                              | string                        | unset                         | [Authentication](#auth)                                       |
 | `poison_min_escalation_window_millis`   | int (ms)                      | `5000`                        | [Error handling](#error-handling)                             |
