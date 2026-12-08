@@ -1298,6 +1298,15 @@ Key behaviors:
   [Authentication failures and token providers](/docs/connect/wire-protocols/qwp-client-behavior/#authentication-failures-and-token-providers).
 - **`421 + X-QuestDB-Role`** is a role reject: transient if the role is
   `PRIMARY_CATCHUP`, topology-level otherwise.
+- **An unconfirmed `owned_by` fails Java startup.** If a `101` response
+  omits `X-QWP-Owned-By` or names a different recipient, Java rejects that
+  endpoint and continues the same endpoint walk. If no endpoint confirms the
+  requested name, the failure is terminal before the first successful
+  connection, whatever the `initial_connect_retry` mode. With `async`, it
+  reaches the error handler and stops the sender. A sender that has connected
+  before instead retries with backoff, without sending data until an endpoint
+  confirms the requested name. See
+  [Auto-create grants](/docs/connect/clients/connect-string/#owned-by).
 - **Other upgrade errors are transient** in the Java, C, C++, Rust, and Python
   clients and feed into the reconnect loop, including `404`, `426`, `503`,
   generic 4xx/5xx, TCP/TLS failures, mid-stream send/recv errors, and an
