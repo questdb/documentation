@@ -28,9 +28,15 @@ a client that doesn’t work, please
 [open an issue](https://github.com/questdb/questdb/issues/new?template=bug_report.yaml).
 
 :::tip
-For **data ingestion**, use QuestDB’s high-throughput
-[InfluxDB Line Protocol (ILP)](/docs/connect/overview/) instead of PGWire.
-PGWire is best for **querying**.
+
+For both ingestion and queries, use QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries) instead of
+PGWire. The official [C and C++ client](/docs/connect/clients/c-and-cpp/) ingests data and streams SQL
+query results over the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility: with tools and libraries that
+already speak the PostgreSQL protocol, with existing code written for `libpq` or `libpqxx`, or
+with QuestDB versions before 10.0 or QuestDB Enterprise versions before 4.0.0,
+which do not support QWP.
+
 :::
 
 
@@ -404,4 +410,9 @@ int main() {
 
 Using `libpq` (C) or `libpqxx` (C++) you can query QuestDB over PGWire with minimal friction.
 Leverage time-series SQL like `SAMPLE BY` and `LATEST ON` for efficient queries. For ingestion,
-use ILP for maximum throughput.
+and for queries that do not need PostgreSQL compatibility, use the
+[C and C++ client](/docs/connect/clients/c-and-cpp/) over QWP. It adds higher throughput and [store-and-forward](/docs/high-availability/store-and-forward/concepts/),
+which buffers data locally and resends it once the server is back after disconnects, failures, restarts
+or upgrades. With QuestDB Enterprise and multiple hosts in the connect string, the client
+[fails over](/docs/high-availability/client-failover/concepts/) automatically: writes move to the
+next primary once it is available, and queries move to any available server.

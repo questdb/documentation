@@ -12,6 +12,11 @@ other components QuestDB runs on. Each entry links to the official CVE
 record, states which QuestDB and QuestDB Enterprise versions are affected, and
 explains why. Entries are listed with the most recent first.
 
+We recommend that you always run the latest release of QuestDB or QuestDB
+Enterprise. Security fixes and hardening ship in new releases, so the latest
+release is the best protected. If you run an older version, check each entry
+below against your version and upgrade as soon as you can.
+
 ## CVE-2026-114938 (Java4Shell)
 
 - **Official record**:

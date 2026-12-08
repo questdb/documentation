@@ -519,8 +519,10 @@ CREATE TABLE metrics (
 
 For schema migrations, QuestDB supports [Flyway](https://documentation.red-gate.com/fd/questdb-305791448.html).
 
-You can also use ILP auto-creation for dynamic schemas, though this applies
-default settings. See [ILP Overview](/docs/connect/compatibility/ilp/overview/) for details.
+You can also let the QuestDB
+[client libraries](/docs/connect/overview/#client-libraries) create tables and
+add columns on the fly for dynamic schemas, though auto-created tables use
+default settings.
 
 ## Next steps
 

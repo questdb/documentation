@@ -442,8 +442,7 @@ GRANT add column, insert ON table1, table2 TO ingest_user; -- grants permissions
 ```
 
 Read more setup details in the
-[Enterprise quickstart](/docs/getting-started/enterprise-quick-start/#4-ingest-data-influxdb-line-protocol)
-and the [role-based access control](/docs/security/rbac/) guides.
+[role-based access control](/docs/security/rbac/) guide.
 
 ## Timestamp Column Name
 

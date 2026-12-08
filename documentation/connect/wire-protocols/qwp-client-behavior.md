@@ -216,6 +216,7 @@ callers block up to `acquire_timeout_ms` then throw.
 | `failover_backoff_initial_ms` | `50` |
 | `failover_backoff_max_ms` | `1000` |
 | `auth_timeout_ms` | `15000` |
+| `query_timeout_ms` | `0` (use server `query.timeout`) |
 | `serverInfoTimeoutMs` | `5000` (builder API only — no config key ⚠) |
 
 There is no "retry forever" setting to look for on the reconnect keys — a
@@ -264,6 +265,7 @@ surface — this matrix shows where each lives.
 | `sender_pool_*`/`query_pool_*` | ✅ | n/a | ✅ |
 | `acquire_timeout_ms`/`idle_timeout_ms`/`max_lifetime_ms` | ✅ | n/a | ✅ |
 | `query_close_timeout_ms` | ✅ | n/a | ✅ `queryCloseTimeoutMillis()` |
+| `query_timeout_ms` | ✅ | n/a | via conn string (per-query override: `Query.timeout()`) |
 | `lazy_connect` | ✅ | n/a | via conn string |
 
 ⚠ Two genuine gaps remain. **`serverInfoTimeoutMs`** has no config key, so a
@@ -566,9 +568,55 @@ With `failover=on`:
 - Auth failure during failover reconnect fails the query and is reported to the
   handler, after the same-endpoint retry with a new token that a `401` earns
   with a token provider. The next query connects again.
+- `QUERY_ERROR` with `STATUS_QUERY_TIMEOUT` (`0x0E`) does not trigger failover.
+  Transport-failure replays re-send the original `timeout_ms` (see
+  [Per-query timeout](#per-query-timeout)).
 
 With `failover=off`, a transport failure is reported to the handler with no
 reconnect/replay.
+
+### Per-query timeout
+
+See the
+[QWP egress per-query timeout spec](/docs/connect/wire-protocols/qwp-egress-websocket/#per-query-timeout)
+for the wire format (`QUERY_FLAG_TIMEOUT`, `timeout_ms:varint`) and server
+enforcement rules.
+
+**Configuration and per-query override:**
+
+- `query_timeout_ms` sets the pool or client default (`0 <= query_timeout_ms <= 2^63 - 1`,
+  default `0` = server `query.timeout`). Negative values and values exceeding
+  `2^63 - 1` fail validation. Ingest senders accept and ignore the key so one
+  connect string works for both directions.
+- A per-query override (such as `Query.timeout(long, TimeUnit)` or an
+  `execute()` overload taking `timeoutMs`) replaces `query_timeout_ms` for that
+  call. Passing `0` clears the default so the server's `query.timeout` applies;
+  negative values throw an invalid-argument error.
+- APIs accepting sub-millisecond durations must round positive values below
+  `1 ms` up to `1 ms` so they do not truncate to `0`.
+- On a leased `Query` handle, the timeout persists across `submit()` calls on
+  that borrow, is snapshotted at `submit()` (changing it mid-flight affects
+  only the next submission), and resets to `query_timeout_ms` on `abandon()` or
+  the next borrow.
+
+**Pool and connection state:**
+
+- `STATUS_QUERY_TIMEOUT` (`0x0E`) leaves connection health at `CONNECTED` and
+  returns the pooled connection to the pool rather than discarding it.
+- Failover replays re-send the original `timeout_ms` without deducting elapsed
+  time, after re-checking `CAP_QUERY_TIMEOUT` on the new endpoint.
+
+**Unsupported server (`CAP_QUERY_TIMEOUT` absent):**
+
+Clients must never send `QUERY_FLAG_TIMEOUT` or `timeout_ms` unless the bound
+server advertised both `CAP_QUERY_FLAGS` (`0x00000002`) and `CAP_QUERY_TIMEOUT`
+(`0x00000008`).
+
+| Client | Behaviour when a positive timeout is requested without `CAP_QUERY_TIMEOUT` |
+| --- | --- |
+| Java (reference) | Omits `QUERY_FLAG_TIMEOUT` / `timeout_ms` and lets the server apply `query.timeout` (no client-side timer or cancel). |
+| C, C++, Rust, Python (`c-questdb-client`) | Fails before writing with `UnsupportedServer` (including on failover onto an older server), leaving the connection intact. Never maps this to a timeout error. |
+| Node.js, Browser | Enforce `query_timeout_ms` / `queryTimeoutMs` with a client-side cancel timer rather than `QUERY_FLAG_TIMEOUT`; see [Node.js](/docs/connect/clients/nodejs/#cancellation-and-timeouts) and [Browser](/docs/connect/clients/browser/#cancellation-timeouts-and-failover). |
 
 ### Scenario matrix
 

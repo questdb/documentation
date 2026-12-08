@@ -3,8 +3,8 @@ title: Kubernetes Operator releases
 description: Release history for the QuestDB Enterprise Kubernetes Operator.
 ---
 
-<!-- Generated from questdb/questdb-enterprise-operator v0.4.0 (ccf29ce8787cc899fb73de99d2bbd9b4b8c1735a).
-     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.0 -->
+<!-- Generated from questdb/questdb-enterprise-operator v0.4.1 (717ea56dcd9a6cdd44c541bf81035f946709b417).
+     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.1 -->
 # Changelog
 
 Notable changes to the QuestDB Enterprise Operator are documented here.
@@ -12,20 +12,20 @@ Notable changes to the QuestDB Enterprise Operator are documented here.
 <!-- generated latest operator artifacts: start -->
 ## Latest operator artifacts
 
-Latest stable release: **0.4.0**
+Latest stable release: **0.4.1**
 
 ### Operator images
 
 **AWS ECR**
 
 ```text
-695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.0
+695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.1
 ```
 
 **Non-AWS mirror**
 
 ```text
-registry.distribution.questdb.io/questdb-enterprise-operator:0.4.0
+registry.distribution.questdb.io/questdb-enterprise-operator:0.4.1
 ```
 
 Both references require the registry access supplied by QuestDB.
@@ -37,10 +37,33 @@ Both references require the registry access supplied by QuestDB.
 ```sh
 helm install questdb-operator oci://ghcr.io/questdb/charts/questdb-operator \
   --namespace questdb-operator-system --create-namespace \
-  --version 0.4.0
+  --version 0.4.1
 ```
 
 <!-- generated latest operator artifacts: end -->
+## [0.4.1] - 2026-11-30
+
+A patch release: one cold-storage fix, security updates, and Kubernetes 1.37
+support. No API or CRD changes and no upgrade steps.
+
+### Fixed
+
+- A cold-storage manager handoff no longer gets stuck when the old manager's Pod
+  restarts part-way through it (for example during a node upgrade). Before, the
+  cluster could be left with no cold-storage manager, reporting
+  `ManagerSwitchFailed` ("manager lock is held by another instance") until someone
+  ran `SWITCH COLD STORAGE ROLE TO MANAGER FORCE` by hand (#489).
+
+### Security
+
+- Built with Go 1.26.11, with `golang.org/x/net` 0.62, OpenTelemetry 1.47
+  (GO-2026-6974) and pgx 5.13, on a newer distroless base image.
+
+### Kubernetes support
+
+- Now tested on Kubernetes 1.37. Tested ranges: EKS 1.31–1.37, AKS 1.34–1.37.
+  AKS 1.33 is no longer tested, because Azure only offers it as a paid LTS version.
+
 ## [0.4.0] - 2026-10-16
 
 ### Upgrade notes

@@ -905,6 +905,12 @@ or sort storage, so no single bytes-per-row figure describes a whole query.
 - [SUBSAMPLE window functions](/docs/query/functions/window-functions/reference/#subsample-window-functions) -
   the same six algorithms as window functions that return a keep flag per
   row
+- [Downsample GPS tracks with SDT](/docs/cookbook/sql/time-series/downsample-gps-tracks/) -
+  cookbook recipe that compresses each truck's track to within a distance in
+  meters
+- [Find significant price moves with SDT](/docs/cookbook/sql/finance/significant-price-moves/) -
+  cookbook recipe that keeps the turning points of each FX pair to within a
+  tolerance in pips
 - [Designated timestamp](/docs/concepts/designated-timestamp/) - required
   for `SUBSAMPLE` to operate
 - [Steinarsson, S. (2013). "Downsampling Time Series for Visual Representation"](https://github.com/sveinn-steinarsson/flot-downsample) -

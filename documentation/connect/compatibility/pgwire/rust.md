@@ -29,9 +29,13 @@ connection pooling.
 
 :::tip
 
-For data ingestion, we recommend using QuestDB's first-party clients with the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/)
-instead of PGWire. PGWire should primarily be used for querying data in QuestDB. QuestDB provides an
-official [Rust client](/docs/connect/clients/rust/) for data ingestion using ILP.
+For both ingestion and queries, use QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries) instead of
+PGWire. The official [Rust client](/docs/connect/clients/rust/) ingests data and streams SQL
+query results over the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility: with tools and libraries that
+already speak the PostgreSQL protocol, with existing code written for tokio-postgres, or
+with QuestDB versions before 10.0 or QuestDB Enterprise versions before 4.0.0,
+which do not support QWP.
 
 :::
 
@@ -618,8 +622,8 @@ tokio-postgres provides a robust way to connect Rust applications to QuestDB thr
 following the guidelines in this documentation, you can effectively query time-series data from QuestDB and integrate it
 with various Rust applications.
 
-For data ingestion, it's recommended to use QuestDB's first-party clients with the InfluxDB Line Protocol (ILP) for
-high-throughput data insertion.
+For both ingestion and queries, we recommend QuestDB's first-party [client libraries](/docs/connect/overview/#client-libraries),
+which speak the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility.
 
 QuestDB's SQL extensions for time-series data, such as `SAMPLE BY` and `LATEST ON`, provide powerful tools for analyzing
 time-series data that can be easily accessed through tokio-postgres.

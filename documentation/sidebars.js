@@ -119,6 +119,7 @@ module.exports = {
             "connect/message-brokers/telegraf",
             "connect/message-brokers/redpanda",
             "connect/message-brokers/flink",
+            "connect/message-brokers/iggy",
             "connect/connectors/databento",
             "connect/connectors/dbt",
           ],
@@ -1119,6 +1120,7 @@ module.exports = {
                         "cookbook/sql/finance/twap",
                         "cookbook/sql/finance/bollinger-bands",
                         "cookbook/sql/finance/bollinger-bandwidth",
+                        "cookbook/sql/finance/significant-price-moves",
                       ],
                     },
                     {
@@ -1211,6 +1213,7 @@ module.exports = {
                     "cookbook/sql/time-series/fill-prev-with-history",
                     "cookbook/sql/time-series/fill-keyed-arbitrary-interval",
                     "cookbook/sql/time-series/sparse-sensor-data",
+                    "cookbook/sql/time-series/downsample-gps-tracks",
                   ],
                 },
                 {
