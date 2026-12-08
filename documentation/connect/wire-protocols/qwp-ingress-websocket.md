@@ -174,20 +174,24 @@ key, and needs QuestDB Enterprise 4.2.2 or later.
   [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986#section-2.1): the
   unreserved characters `A`–`Z`, `a`–`z`, `0`–`9`, `-`, `.`, `_`, and `~`
   stay as they are, and every other byte becomes `%XX`, with upper-case hex
-  digits. `+` stands for itself, not for a space. A browser, which cannot set
-  the header, can send the name in the `qwp_owned_by` URL parameter instead,
-  URL-encoded like any query parameter, as `encodeURIComponent()` does. The
-  server reads the parameter only when the header is absent.
+  digits. `+` stands for itself, not for a space. The server reads the
+  `qwp_owned_by` query parameter only when the request header is absent.
+  URL-encode the name in the query parameter (for example, with `encodeURIComponent()`).
 - **Confirmation.** The server checks the owner before it completes the
   upgrade, by the rules of `OWNED BY`: a principal may name itself or one of
   its groups, and the built-in admin any existing entity. The `101` response
-  echoes an accepted owner in `X-QWP-Owned-By`, in the encoding above. A
-  client that named an owner must fail the connection when the echo is absent
-  or names another owner: a server that predates the header ignores it, and
-  the tables it creates would not get the owner. This holds even when another
-  host of the same endpoint walk answered `421`: the host that answered `101`
-  accepts writes, so the walk did find a primary, one that cannot set the
-  owner, and reports that rather than a missing primary.
+  echoes an accepted owner in `X-QWP-Owned-By`, in the header encoding above.
+  If your client can read the upgrade response headers, check the echo whenever
+  you request an owner, by header or query parameter. If the echo is absent or
+  names another owner, fail the connection before sending data. Report this as
+  an owner negotiation failure even if another host returned `421`: the host
+  that returned `101` accepts writes, so the endpoint walk found a primary.
+- **Browser clients.** Browser JavaScript cannot set the request header or
+  read the `101` response headers. The server-info frame does not report the
+  accepted owner either. Even if a browser sends `qwp_owned_by`, a successful
+  upgrade does not confirm the owner: an older server can ignore the parameter
+  and still accept the connection. If auto-created tables or columns must have
+  a specific owner, use a client that can verify the response header.
 - **Refusal.** A malformed value gets `400 Bad Request`. An owner that the
   principal may not name gets `403 Forbidden`, and so does any owner when the
   server cannot set one, because it is QuestDB open source or Enterprise with
@@ -219,8 +223,8 @@ The end-to-end shape of a QWP client session, before the encoding details:
    - `X-QWP-Owned-By: <owner>` — optional, the percent-encoded owner of the
      tables and columns that the server auto-creates for the connection
      (Enterprise). See [Owner of auto-created tables](#owner-of-auto-created-tables).
-2. **Verify the upgrade.** On `101 Switching Protocols`, read the response
-   headers:
+2. **Verify the upgrade.** If your client can inspect the upgrade response,
+   check these headers on `101 Switching Protocols`:
    - `X-QWP-Version` — the version the connection runs on. Use it for the
      `version` byte in every outgoing message header. Reject the connection
      if it's outside the range your client supports.
@@ -228,8 +232,9 @@ The end-to-end shape of a QWP client session, before the encoding details:
      you opted in. It must name exactly the requested tiers (`enabled` for
      `true`). If you opted in and this header is absent or different, fail the
      connection (don't silently wait for acks the server will never send).
-   - `X-QWP-Owned-By` — confirms the owner, only if you named one. If it is
-     absent or names another owner, fail the connection.
+   - `X-QWP-Owned-By` — if you requested an owner, fail the connection unless
+     this header names that owner. Browser JavaScript cannot perform this
+     check, even when it sends `qwp_owned_by`.
    - `X-QWP-Max-Batch-Size` (optional, older servers omit it) — server's
      effective per-message payload cap in bytes. Clients should clamp their
      batch-size triggers to fit under this value (a safety margin of ~10%
