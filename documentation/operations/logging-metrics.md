@@ -359,6 +359,12 @@ designated timestamp, and one `LONG` or `DOUBLE` column per metric:
   and the `_total` suffix, for example `commits` and `memory_rss`.
 - Labelled metrics get one column per label value, joined with `__`, for
   example `worker_pool_fiber_live__shared_network`.
+- On a network pool split into
+  [worker groups](/docs/configuration/shared-workers/#monitoring-worker-groups),
+  the fiber metrics get one column per group, with `_g<N>` added to the pool
+  name, for example `worker_pool_fiber_live__shared_network_g0`. The columns
+  without the suffix get no new values, so queries and dashboards that read
+  them need the per-group columns instead.
 - Counters are cumulative since server start and reset on restart.
 - The memory gauges `memory_rss`, `memory_mem_used`, `memory_free_count`,
   `memory_malloc_count`, `memory_realloc_count` and `memory_jvm_*` are

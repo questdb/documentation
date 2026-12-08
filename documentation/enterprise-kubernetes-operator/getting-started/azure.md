@@ -18,7 +18,7 @@ needed to pull the private operator and database images.
 
 Before you start, make sure your AKS cluster has:
 
-- Kubernetes 1.33 through 1.36;
+- Kubernetes 1.34 through 1.37;
 - at least one worker node;
 - Linux on every schedulable worker node;
 - the Azure Disk CSI driver, `disk.csi.azure.com`;
@@ -150,7 +150,7 @@ printf 'AKS version: %s\nAzure location: %s\n' \
   "$AKS_VERSION" "$AZURE_LOCATION"
 ```
 
-Continue if the Kubernetes version is between 1.33 and 1.36.
+Continue if the Kubernetes version is between 1.34 and 1.37.
 
 ## 2. Check the cluster
 
@@ -327,7 +327,7 @@ You should see a successful rollout followed by all three CRDs.
 You're ready to create QuestDB. The manifest below connects it to your Blob
 container and starts one instance with a backup every five minutes.
 
-It uses the tested v0.4.0 `4.0.1-enterprise` image. Change the tag only when
+It uses the tested v0.4.1 `4.0.1-enterprise` image. Change the tag only when
 QuestDB provides another one.
 
 ```sh

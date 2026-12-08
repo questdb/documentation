@@ -30,9 +30,13 @@ driver with connection pooling.
 
 :::tip
 
-For data ingestion, we recommend using QuestDB's first-party clients with the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/)
-instead of PGWire. PGWire should primarily be used for querying data in QuestDB. QuestDB provides an
-official [Java client](/docs/connect/clients/java/) for data ingestion using ILP.
+For both ingestion and queries, use QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries) instead of
+PGWire. The official [Java client](/docs/connect/clients/java/) ingests data and streams SQL
+query results over the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility: with tools and libraries that
+already speak the PostgreSQL protocol, with existing code written for JDBC or R2DBC, or
+with QuestDB versions before 10.0 or QuestDB Enterprise versions before 4.0.0,
+which do not support QWP.
 
 :::
 
@@ -216,8 +220,13 @@ public class QuestDBParameterizedQuery {
 QuestDB, via the PostgreSQL wire protocol, supports array data types, including multidimensional arrays.
 
 :::tip
-Inserting large amounts of data using the JDBC driver can be inefficient. For high-throughput ingestion, consider using
-QuestDB's [Java ILP client](/docs/connect/clients/java/) or the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/).
+Inserting large amounts of data using the JDBC driver can be inefficient. For ingestion and queries, consider using
+QuestDB's [Java client](/docs/connect/clients/java/), which speaks the QuestDB Wire Protocol (QWP). It adds
+higher throughput and [store-and-forward](/docs/high-availability/store-and-forward/concepts/),
+which buffers data locally and resends it once the server is back after disconnects, failures, restarts
+or upgrades. With QuestDB Enterprise and multiple hosts in the connect string, the client
+[fails over](/docs/high-availability/client-failover/concepts/) automatically: writes move to the
+next primary once it is available, and queries move to any available server. Use JDBC when you need PostgreSQL compatibility.
 :::
 
 When you need to insert multiple rows containing array data, such as a series of order book snapshots,
@@ -1246,8 +1255,8 @@ For most use cases, we recommend:
 - **R2DBC-PostgreSQL**: For reactive Java applications that benefit from non-blocking database operations
 - **Connection Pooling**: Always use connection pooling for production applications
 
-For data ingestion, consider using QuestDB's first-party clients with the InfluxDB Line Protocol (ILP) for maximum
-throughput.
+For both ingestion and queries, we recommend QuestDB's first-party [client libraries](/docs/connect/overview/#client-libraries),
+which speak the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility.
 
 Remember that QuestDB is optimized for time-series data, so make the most of its specialized time-series functions like
 `SAMPLE BY` and `LATEST ON` for efficient queries.
