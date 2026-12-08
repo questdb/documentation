@@ -149,12 +149,11 @@ Gateway, or LoadBalancer. Do not mutate operator-owned Service types.
 
 | Platform     | Tested Kubernetes | Tested QuestDB Enterprise |
 | ------------ | ----------------- | ------------------------- |
-| Amazon EKS   | 1.31–1.37         | 4.0.1                     |
-| Azure AKS    | 1.34–1.37         | 4.0.1                     |
+| Amazon EKS   | 1.31–1.37         | 4.2.1                     |
+| Azure AKS    | 1.34–1.37         | 4.2.1                     |
 | GKE Standard | 1.34–1.37         | 4.2.1                     |
 
-QuestDB Enterprise 4.2.1 was also tested on EKS and AKS 1.37. Other Kubernetes
-distributions and combinations are outside this tested matrix.
+Other Kubernetes distributions and combinations are outside this tested matrix.
 
 GKE support starts with Operator v0.4.2. The tested configuration uses a zonal
 GKE Standard cluster, the Persistent Disk CSI driver with `pd-balanced`, and
