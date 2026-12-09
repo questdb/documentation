@@ -949,6 +949,11 @@ module.exports = {
                 },
                 {
                   type: "doc",
+                  id: "enterprise-kubernetes-operator/getting-started/gcp",
+                  label: "Google Kubernetes Engine",
+                },
+                {
+                  type: "doc",
                   id: "enterprise-kubernetes-operator/getting-started/migrate",
                   label: "Migrate existing QuestDB",
                 },
