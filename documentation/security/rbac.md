@@ -260,9 +260,9 @@ GRANT DATABASE ADMIN TO dba;
 Since Enterprise 2.3.1, a database-level `GRANT ALL` includes
 `DATABASE ADMIN`, so the warning above applies to it, and it covers permissions
 added in later versions, such as `SWITCH ROLE`, `SET MEMORY LIMIT`,
-`AUDIT VIEW`, `REPLICATION` and `RESTORE TABLE`. A principal granted `ALL` before 2.3.1, or individual permissions
-without `DATABASE ADMIN`, needs each new permission granted explicitly: no
-migration adds them. To check a principal, look for `DATABASE ADMIN` in its
+`AUDIT VIEW`, `REPLICATION` and `RESTORE TABLE`. A principal granted `ALL`
+before 2.3.1, or individual permissions without `DATABASE ADMIN`, needs each
+new permission granted explicitly: no migration adds them. To check a principal, look for `DATABASE ADMIN` in its
 `SHOW PERMISSIONS` output.
 
 ### Failover operator
@@ -1233,9 +1233,9 @@ SELECT * FROM all_permissions();
 | REFRESH MATERIALIZED VIEW | Database &#124; Table               | Refresh materialized views              |
 | REINDEX                   | Database &#124; Table &#124; Column | Reindex columns                         |
 | REMOVE STORAGE POLICY     | Database &#124; Table               | Remove storage policies                 |
-| REPLICATION               | Database                            | Choose where tables replicate with `REPLICATE TO` and `SET REPLICATION`, and create remote tables. See [Replication destinations](/docs/high-availability/replication-destinations/#permissions) |
 | RENAME COLUMN             | Database &#124; Table &#124; Column | Rename columns                          |
 | RENAME TABLE              | Database &#124; Table               | Rename tables                           |
+| REPLICATION               | Database                            | Choose where tables replicate with `REPLICATE TO` and `SET REPLICATION`, create and resume remote tables, and read `replication_locations()`. See [Replication destinations](/docs/high-availability/replication-destinations/#permissions) |
 | RESOURCE GROUP ADMIN      | Database                            | Manage and map resource groups, read `resource_groups()` |
 | RESTORE TABLE             | Database                            | Restore a table online with [`RESTORE TABLE`](/docs/query/sql/restore-table/) |
 | RESUME WAL                | Database &#124; Table               | Resume WAL processing                   |

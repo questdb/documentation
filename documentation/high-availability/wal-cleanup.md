@@ -28,10 +28,11 @@ indefinitely regardless of this setting.
 :::
 
 With [replication destinations](/docs/high-availability/replication-destinations/#wal-cleanup),
-the primary runs one cleaner per destination. This page describes the cleaner
-of `default`. The cleaner of a named location uses only the backups in that
-location's `backup/` folder, ignores checkpoint history, and computes the
-cleanup boundary for each table separately.
+the primary runs one cleaner per destination, each with the settings on this
+page. This page describes the cleaner of `default`. The cleaner of a named
+location works the same way, but uses only the backups in that location's
+`backup/` folder and ignores checkpoint history, so the location stays
+self-contained.
 
 ## Quick start
 
@@ -197,9 +198,9 @@ The following entries are considered by the algorithm:
 - **door-echo-yoyo** has 7 entries. Its 5th newest entry is **Jan 3**.
 - **park-sugar-system** has 6 entries. Its 5th newest entry is **Jan 7**.
 
-Comparing Jan 3 (door-echo-yoyo) vs Jan 7 (park-sugar-system): the earliest
-is **Jan 3**, so the cleanup boundary falls
-there. All replication WAL data up to and including Jan 3 is deleted.
+Every node is caught up here, so a later entry holds a later transaction of
+the table. Comparing Jan 3 (door-echo-yoyo) with Jan 7 (park-sugar-system),
+Jan 3 holds the lower transaction, so the cleanup boundary falls there. All replication WAL data up to and including Jan 3 is deleted.
 After cleanup, restoring from a backup older than Jan 3 (such as
 door-echo-yoyo's Jan 1 or Jan 2 backups) is only possible as a standalone
 instance, not as part of the replication cluster.
@@ -255,6 +256,22 @@ gantt
 
 Greyed-out entries in the diagram are not considered by the algorithm.
 
+### Instances that stop taking backups
+
+An instance that took N backups and then stopped, such as a replica that was
+scaled down, keeps the boundary at its oldest window for good. Two settings
+release it:
+
+- After
+  [`replication.primary.cleaner.backup.instance.stale.ttl`](/docs/configuration/database-replication/#replicationprimarycleanerbackupinstancestalettl),
+  14 days by default since its newest entry, the cleaner ignores the instance
+  for a table, as long as another instance that is not stale has N entries of
+  the table newer than it. The stale instance's backups stay where they are.
+  A cleaner log warning names an instance once it has taken no backup for half
+  the TTL and still holds the boundary back.
+- [`BACKUP FORGET INSTANCE`](/docs/query/sql/backup/#backup-forget-instance)
+  ignores the instance at once, and lets backup cleanup delete its backups.
+
 ## Using both backups and checkpoints
 
 By default, both trigger sources are active:
@@ -295,8 +312,9 @@ history, or disable `backup.enabled` to ignore backup manifests.
    finding enough history to act.
 
 3. **Check for abandoned backup instance names.** A decommissioned node whose
-   history remains in the object store drags the cleanup boundary backward
-   indefinitely. See [Abandoned backup instance names](#abandoned-backup-instance-names).
+   history remains in the object store holds the cleanup boundary back until
+   its stale TTL expires. See
+   [Abandoned backup instance names](#abandoned-backup-instance-names).
 
 4. **Verify both sources are producing entries.** When both backups and
    checkpoints are enabled, entries from both are merged per instance. If one
@@ -312,33 +330,27 @@ door-echo-yoyo has no entries after Jan 7. If it is decommissioned, its old
 history pins the boundary to Jan 3. Without it, the boundary would advance to
 Jan 7 (park-sugar-system's 5th newest entry).
 
-You can identify this from the cleaner log:
+The cleaner releases such an instance on its own once
+[`replication.primary.cleaner.backup.instance.stale.ttl`](/docs/configuration/database-replication/#replicationprimarycleanerbackupinstancestalettl)
+has passed since its newest entry, 14 days by default, see
+[Instances that stop taking backups](#instances-that-stop-taking-backups).
+Halfway there, the cleaner logs a warning that names it:
 
 ```
-prune requested [c=1, trigger=backup, instance=door-echo-yoyo, backup_ts=1771597937483926 (2026-02-20T14:32:17.483926Z), tables=42]
+backup instance is approaching stale TTL and holding back WAL cleanup [destination=default, instance=door-echo-yoyo, stale_ttl=1209600s]
 ```
 
-If `instance` shows a name you don't recognize or one belonging to a
-decommissioned node, and `backup_ts` is unexpectedly old, that instance is the
-problem.
+The `cleaner_blocking_instance` column of
+[`replication_locations()`](/docs/query/functions/meta/#replication_locations)
+shows the same instance. To release it at once, forget it:
 
-To unblock cleanup, delete the abandoned instance's directory from the object
-store:
-
-In the **backup** object store:
-
-```
-backup/{backup_instance_name}/
+```questdb-sql
+BACKUP FORGET INSTANCE 'door-echo-yoyo';
 ```
 
-In the **replication** object store:
-
-```
-checkpoint_history/{backup_instance_name}/
-```
-
-You can discover which backup instance names exist by listing these prefixes in
-your object store.
+The cleaner then ignores the instance's entries up to that moment, and backup
+cleanup deletes its backups. See
+[`BACKUP FORGET INSTANCE`](/docs/query/sql/backup/#backup-forget-instance).
 
 ### Cleanup boundary not advancing
 
@@ -372,6 +384,7 @@ use — most deployments only need the quick-start settings above.
 | `replication.primary.cleaner.interval` | `10m` | Time between cleanup cycles. Range: 1s – 24h. |
 | `replication.primary.cleaner.checkpoint.source` | `true` | Use checkpoint history as a cleanup trigger source. |
 | `replication.primary.cleaner.backup.window.count` | `backup.cleanup.keep.latest.n` (if backups enabled) or 5 | Minimum complete backups/checkpoints per instance before cleanup starts. |
+| `replication.primary.cleaner.backup.instance.stale.ttl` | `336h` (14 days) | Time without a backup after which the cleaner stops waiting for an instance. `0` disables it. |
 
 ### Performance tuning
 

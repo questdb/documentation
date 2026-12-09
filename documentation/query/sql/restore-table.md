@@ -13,7 +13,7 @@ into a new table, online, without a restart and without touching other tables.
 Use it to bring back a table that was dropped by mistake, to look at a table as
 it was before a bad write, or to copy a table that another QuestDB writes. The
 restore takes the newest suitable backup of the table in that destination and
-replays the WAL after it up to the position you ask for.
+replays the WAL after it, up to the position you ask for.
 
 :::note
 
@@ -28,25 +28,31 @@ RESTORE TABLE { tableName | 'tableDirectory' }
     FROM location
     [AT { TXN n | 'timestamp' }]
     AS newTableName
-    [REPLICATE TO { ( destination [, destination ...] ) | NONE }];
+    [REPLICATE TO { ( destination [, destination ...] ) [WITHOUT HA] | NONE }]
+    [OWNED BY ownerName];
 ```
 
-- `tableName` is the table's name in `location`. A dropped table is found by
-  name too. `'tableDirectory'` names the table's directory instead, see
+- `tableName` is the table's name in `location`. In this cluster's own
+  locations, a dropped table is found by name too. `'tableDirectory'` names
+  the table's directory instead, see
   [Restore a dropped table](#restore-a-dropped-table).
-- `location` is `default`, a named destination of this cluster, or a source
-  that another QuestDB writes. Each must be configured on this node.
+- `location` is `default`, or a named location declared in
+  [`replication.locations`](/docs/configuration/database-replication/#replicationlocations):
+  a destination of this cluster, or a source that another QuestDB writes.
 - `newTableName` is the name of the new table. It must not exist.
-- `REPLICATE TO` sets the new table's destinations, see
+- `REPLICATE TO` sets the new table's destinations, with the same rules as in
+  [`CREATE TABLE`](/docs/query/sql/create-table/#replicate-to). See
   [Destinations of the new table](#destinations-of-the-new-table).
+- [`OWNED BY`](/docs/query/sql/create-table/#owned-by) works as for
+  `CREATE TABLE`.
 
 ### Position
 
-| Clause          | Restores the table as it was                                                       |
-| --------------- | ---------------------------------------------------------------------------------- |
-| none            | at its last transaction in `location`                                              |
-| `AT TXN n`      | after transaction `n`                                                              |
-| `AT 'timestamp'`| after the last transaction committed at or before this time. This is the commit time, not a timestamp in the rows |
+| Clause           | Restores the table as it was                                                       |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| none             | at its last transaction in `location`                                              |
+| `AT TXN n`       | after transaction `n`                                                              |
+| `AT 'timestamp'` | after the last transaction committed at or before this time. This is the commit time, not a timestamp in the rows |
 
 The earliest position you can reach is that of the oldest backup of the table
 that `location` still keeps. A later position also needs the WAL from that
@@ -61,25 +67,32 @@ The statement returns once the table is restored and published under
 `newTableName`. The new table has a new table id and no link to the original:
 writes to one do not reach the other.
 
-The statement runs on a primary or on a node without a replication role. A
+The statement runs on a primary, or on a node without a replication role. A
 replica refuses it.
 
 ### Destinations of the new table
 
-Without `REPLICATE TO`, the new table takes the destination set the original
-table had at the restored position. The table is published replicating nowhere
-and then joins each destination of that set, which seeds it there: the primary
-uploads a backup of the new table as its starting point, a full copy of its
-data. If that set names a location this node does not configure, the statement
-fails: name the destinations with `REPLICATE TO`.
+Without `REPLICATE TO`, a table restored from this cluster's own data takes
+the destination set the original table had at the restored position. The new
+table then joins each destination of that set, which seeds it there: the
+primary uploads a backup of the new table as its starting point, a full copy
+of its data. The statement fails, and asks you to name the destinations with
+`REPLICATE TO`, when:
+
+- that set names a location this node does not declare
+- that set leaves out `default` on a node with `replication.object.store`.
+  Choose `REPLICATE TO (...) WITHOUT HA`, `REPLICATE TO (default, ...)` or
+  `REPLICATE TO NONE`
+- the backup the restore starts from records a later change of destinations
+  than the restored position
 
 To restore a table only to look at it, use `REPLICATE TO NONE`, and give it
 destinations with
 [`SET REPLICATION`](/docs/query/sql/alter-table-set-replication/) once you
 decide to keep it.
 
-A table restored `FROM` a source does not take the writer's destinations. It
-gets those of a new table on this node, from
+A table restored from another QuestDB's data does not take the writer's
+destinations. It gets those of a new table on this node, from
 [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto),
 unless `REPLICATE TO` says otherwise. The result is an ordinary local table
 that does not follow the source, unlike a
@@ -92,11 +105,20 @@ retention period that depends on how often backups run: about five days with
 the default settings and daily backups. See
 [WAL cleanup](/docs/high-availability/replication-destinations/#wal-cleanup).
 
-When the name matches more than one table directory, because a table of the
-same name was created again, or the table left the location and joined it
-again, the statement fails and lists the directories, each with
-`(dropped at ...)` or `(left this location at ...)`. Run it again with the
-directory, in quotes:
+In this cluster's own locations, a name finds the table of that name that
+exists now, when it replicates to `location`. When no table of that name
+exists, it finds a table of that name that was dropped or left `location`. The
+statement fails and lists the table directories, each with `(dropped at ...)`
+or `(left this location at ...)`, when:
+
+- a table of that name exists now but does not replicate to `location`
+- several dropped tables had that name, or the table left the location and
+  joined it again
+
+To restore an earlier table while a table of the same name exists, name its
+directory.
+
+Run it again with the directory, in quotes:
 
 ```questdb-sql
 RESTORE TABLE 'trades~3' FROM default AT TXN 12345 AS trades_old;
@@ -104,29 +126,32 @@ RESTORE TABLE 'trades~3' FROM default AT TXN 12345 AS trades_old;
 
 ### Cold storage
 
-When the original table has [cold storage](/docs/concepts/cold-storage/)
-partitions, the new table refers to the same objects in cold storage without
-copying them, and pins them until it no longer refers to them. Dropping the
-original does not affect the new table. The node needs access to that cold
-storage root.
+When the original table of this cluster has
+[cold storage](/docs/concepts/cold-storage/) partitions, the new table refers
+to the same objects in cold storage without copying them, and pins them until
+it no longer refers to them. Dropping the original does not affect the new
+table. Run the restore on the node that manages cold storage.
 
-A restore `FROM` a source fails when the backup holds cold partitions, because
-this cluster cannot pin anything in another database's cold storage. A backup
-that holds Delta cold partitions cannot be restored.
+A backup whose cold partitions the new table cannot refer to, such as Delta
+partitions or partitions in another QuestDB's cold storage, is skipped, and
+the restore replays the table's WAL from its creation instead. When
+`location` no longer holds that WAL, the statement fails.
 
 ### Limits
 
-- `RESTORE TABLE` restores tables only. Recreate materialized views, or fully
-  refresh them, after their base tables are restored.
+- `RESTORE TABLE` restores tables only. It refuses views, live views,
+  materialized views and remote tables: create them again, and fully refresh
+  materialized views after their base tables are restored.
 - Tables restored one by one are not at one consistent moment.
 
 ### Permissions
 
 `RESTORE TABLE` needs the database-level `RESTORE TABLE` and `CREATE TABLE`
-permissions. When the new table's destination set differs from the one this
-node gives new tables, it also needs `REPLICATION`. The set is checked against
-the current permissions of the user who runs the restore, since the original
-table may have replicated to a destination that has since been retired.
+permissions. When the new table's destination set differs from the set in
+`replication.new.tables.replicate.to`, it also needs `REPLICATION`. The set is
+checked against the current permissions of the user who runs the restore,
+since the original table may have replicated to a destination this user may
+not choose.
 
 ## Examples
 
@@ -150,6 +175,13 @@ swap:
 ```questdb-sql
 DROP TABLE trades;
 RENAME TABLE trades_1359 TO trades;
+```
+
+Copy a table that an edge node writes to the location `edge1`, keeping it on
+this node only:
+
+```questdb-sql
+RESTORE TABLE sensor FROM edge1 AS edge1_sensor_copy REPLICATE TO NONE;
 ```
 
 ## See also

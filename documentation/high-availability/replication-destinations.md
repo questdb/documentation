@@ -3,8 +3,8 @@ title: Replication destinations
 sidebar_label: Replication destinations
 description:
   Choose per table which object stores QuestDB Enterprise replicates to,
-  write to several object stores from one cluster, and follow a table that
-  another QuestDB writes.
+  archive tables to separate buckets without affecting failover, and follow a
+  table that another QuestDB writes.
 ---
 
 import { EnterpriseNote } from "@site/src/components/EnterpriseNote"
@@ -14,412 +14,557 @@ import { EnterpriseNote } from "@site/src/components/EnterpriseNote"
   Enterprise features.
 </EnterpriseNote>
 
-Each table chooses which object stores it replicates to: none, one, or several.
-A cluster can write to several object stores at once, each with its own WAL,
-backups and cleanup, and one QuestDB can keep a read-only copy of a table that
-another QuestDB writes. Use this to archive a few tables in a separate bucket
-without copying the whole database there, to keep scratch tables out of
-replication, or to have edge nodes hand one table each to a central cluster
-that queries them directly.
+A replicated cluster uploads the WAL of every table to one object store, the
+replication store, and its replicas follow the primary from there. Replication
+destinations let each table choose where its data goes: to the replication
+store for high availability, to additional object stores for archiving or for
+another QuestDB to read, or nowhere. Use them to keep a long-term copy of a few
+tables in a separate bucket without copying the whole database there, to keep
+scratch tables out of replication, or to have edge nodes hand their tables to
+a central cluster that queries them directly.
 
-Without configuration changes, replication works as before: every WAL table
-replicates to the object store set in `replication.object.store`.
+Without configuration changes, nothing changes: every WAL table replicates to
+the store set in `replication.object.store`, as before.
 
-## Locations and destinations
+## How it works
 
-| Term                | Meaning                                                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Location            | `default` or a named location configured on this node                                                                                                                                                  |
-| `default`           | The replication store set by [`replication.object.store`](/docs/configuration/database-replication/#replicationobjectstore). Its backups stay in `backup.object.store`, as before                      |
-| Named location      | Another object store, declared in [`replication.locations`](/docs/configuration/database-replication/#replicationlocations). It keeps WAL and backups under one root, so it is self-contained          |
-| Destination         | A location a table replicates to                                                                                                                                                                       |
-| Destination set     | The destinations of one table. It is stored with the table, replicates with it, and may be empty                                                                                                       |
-| Source              | A location that another QuestDB writes and this one only reads, through a [remote table](#follow-a-table-another-database-writes)                                                                     |
+The replication store keeps its role. In SQL and configuration it is called
+`default`, and it is the only store that high availability depends on:
+replicas read only `default`, a promotion checks only `default`, and a write
+counts as replicated once it is in `default`.
 
-A named location holds a manifest, the WAL of each table in it, and the
-backups of those tables under `backup/`. Because everything sits under one
-root, a reader that knows only that address can restore any table in it,
-except data held in [cold storage](/docs/concepts/cold-storage/). This is why
-a table that another cluster reads must be written to a named location rather
-than to `default`.
+Every other object store is a **named location**, declared in
+`replication.locations`. A table can replicate to named locations in addition
+to `default`, or instead of it. The primary uploads to named locations in the
+background, and they never take part in failover: a named location that is
+slow, unreachable or misconfigured delays only its own uploads.
 
-Each destination is independent: it has its own write token, its own WAL
-cleanup and its own backups, so a problem in one does not stop uploads to the
-others.
+```mermaid
+graph LR
+    primary[Primary]
+    default[(default)]
+    archive[(archive)]
+    replica1[Replica 1]
+    replica2[Replica 2]
+
+    primary -->|tables with default| default
+    primary -.->|selected tables, in the background| archive
+    default --> replica1
+    default --> replica2
+```
+
+A named location keeps everything of its tables under one root: a manifest,
+the WAL of each table, and the backups of those tables in `backup/`. Anyone
+with that one address can restore any table in it, which makes a named
+location suitable as an archive, and as a hand-off point to another QuestDB.
+`default` keeps its existing layout, with its backups in
+`backup.object.store`.
+
+| Term            | Meaning                                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`       | The replication store set by [`replication.object.store`](/docs/configuration/database-replication/#replicationobjectstore). The only store that provides high availability |
+| Named location  | An object store declared in [`replication.locations`](/docs/configuration/database-replication/#replicationlocations). It keeps WAL and backups under one root |
+| Destination     | A location a table replicates to                                                                                                              |
+| Destination set | The destinations of one table. It is stored with the table, and may be empty                                                                  |
+| Source          | A named location that another QuestDB writes, and this one only reads through [remote tables](#follow-a-table-another-database-writes)        |
 
 ## Configure named locations
 
 Declare the names in `replication.locations`, and give each one a connection
-string, including its root, in `replication.location.<name>.object.store`. The
-connection string takes the same parameters as `replication.object.store`, see
-[Configure object storage](/docs/high-availability/setup/#1-configure-object-storage).
+string, including its root, in `replication.location.<name>.object.store`.
+The connection string takes the same parameters as `replication.object.store`,
+see [Configure object storage](/docs/high-availability/setup/#1-configure-object-storage).
 
-```conf title="server.conf: a cluster that archives some tables"
+```conf title="server.conf: a primary that archives some tables"
 replication.role=primary
-replication.object.store=s3::bucket=prod;root=repl/
+replication.object.store=s3::bucket=prod;root=repl/;
 replication.locations=archive
-replication.location.archive.object.store=s3::bucket=archive;root=prod/
+replication.location.archive.object.store=s3::bucket=archive;root=prod/;
 backup.enabled=true
-backup.object.store=s3::bucket=prod-backup;root=/
+backup.object.store=s3::bucket=prod-backup;root=/;
 ```
 
-Replicas use the same configuration with `replication.role=replica`.
-
-The node refuses to start when:
-
-- a name contains anything but lowercase letters, digits and underscores, is
-  longer than 63 characters, or is `default` or `none`
-- a declared name has no connection string, or a connection string belongs to
-  no declared name
-- `default` and the named locations do not all point to different places. Two
-  destinations in one place would overwrite each other's manifest
-
-As environment variables, the keys follow the usual convention, for example
-`QDB_REPLICATION_LOCATIONS` and
+A name holds lowercase letters, digits and underscores, at most 63 characters,
+and cannot be `default` or `none`. `default` and every named location must
+point to different places. As environment variables, the keys are
+`QDB_REPLICATION_LOCATIONS` and, for example,
 `QDB_REPLICATION_LOCATION_ARCHIVE_OBJECT_STORE`.
 
-Every node of a cluster must configure the same locations, at the same place:
-the same store type, bucket or container, root, region, endpoint and
-`account_name`. Only the credentials may differ. A replica whose configuration
-does not match what the primary uses keeps following, but cannot be promoted.
+Which nodes need the configuration:
 
-To add a destination, configure it on every node first, then point tables at
-it. To remove one, move every table out of it with
-[`SET REPLICATION`](/docs/query/sql/alter-table-set-replication/), and remove
-it from the configuration only after the WAL cleaner has reclaimed what those
-tables left there, see [WAL cleanup](#wal-cleanup). Until then the cluster
-still uses the location, and a replica that does not configure it cannot be
-promoted.
+- **Replicas** need only `replication.object.store`. They never read a named
+  location, so they need neither its address nor its credentials.
+- **Nodes that may be promoted** should declare the same named locations as
+  the primary, at the same place: the same store type, bucket or container,
+  root, region, endpoint and `account_name`. Credentials and other parameters
+  may differ. A promoted node that lacks a location, or has it at another
+  place, still becomes primary, but does not upload to that location until its
+  configuration is fixed, see [Failover](#failover).
+
+The settings are reloadable with
+[`reload_config()`](/docs/query/functions/meta/#reload_config). A reload can
+add a location, remove one that no table uses, and fix the address of a
+location that a promoted node reports as `CONFIG_MISMATCH`. A reload that would
+remove or move a location that tables still replicate to or follow is refused
+as a whole, and the node keeps its previous configuration.
+
+A cluster that uses named locations needs object stores with conditional
+writes, such as Amazon S3, Azure Blob Storage and Google Cloud Storage. The
+primary checks `default` when it starts uploading to it, and each named
+location the first time a table uses it. A primary whose `default` store
+ignores conditional writes replicates to `default` only, and refuses named
+locations. `fs::` locations suit a single node, an edge node, and testing.
 
 ## Choose where a table replicates
 
 Name the destinations when you create a table or a materialized view:
 
-```questdb-sql title="Choose destinations at creation"
+```questdb-sql title="Destinations at creation"
+-- default only, as before
 CREATE TABLE quotes (ts TIMESTAMP, symbol SYMBOL, bid DOUBLE, ask DOUBLE)
-    TIMESTAMP(ts) PARTITION BY DAY;                -- goes to default
+    TIMESTAMP(ts) PARTITION BY DAY;
 
+-- high availability, plus a copy in archive
 CREATE TABLE trades (ts TIMESTAMP, symbol SYMBOL, price DOUBLE)
     TIMESTAMP(ts) PARTITION BY DAY
     REPLICATE TO (default, archive);
 
+-- archive only, without high availability
 CREATE TABLE audit_log (ts TIMESTAMP, principal SYMBOL, action VARCHAR)
     TIMESTAMP(ts) PARTITION BY MONTH
-    REPLICATE TO (archive);
+    REPLICATE TO (archive) WITHOUT HA;
 
+-- stays on the primary
 CREATE TABLE scratch (ts TIMESTAMP, value DOUBLE)
     TIMESTAMP(ts) PARTITION BY DAY
-    REPLICATE TO NONE;                             -- does not replicate
+    REPLICATE TO NONE;
 ```
+
+On a node with `replication.object.store`, a set that names locations but
+leaves out `default` must end in `WITHOUT HA`. Such a table has no high
+availability: replicas do not follow it, and it becomes read-only when another
+node is promoted, see
+[Tables without high availability](#tables-without-high-availability).
+Requiring `WITHOUT HA` makes that a deliberate choice rather than the result of
+a forgotten `default`. On a node without `replication.object.store`, such as
+an edge node, `WITHOUT HA` is optional.
 
 A table created without `REPLICATE TO` takes the destinations in
 [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto),
 which defaults to `default`. This includes the tables that QWP and ILP create
-automatically, which have nowhere to say `REPLICATE TO`. The destination set is
-fixed when the table is created: changing the property affects only tables
-created afterwards.
+on first write, and tables converted to WAL with
+[`SET TYPE WAL`](/docs/query/sql/alter-table-set-type/). The property applies
+when a table is created: changing it later does not move existing tables.
 
-What can replicate:
+What has a destination set:
 
-- Only WAL tables and materialized views have a destination set.
-  `REPLICATE TO` on a non-WAL table is an error. A table converted to WAL with
-  [`SET TYPE WAL`](/docs/query/sql/alter-table-set-type/) takes its set from
-  `replication.new.tables.replicate.to`, as a new table does.
-- A materialized view has its own set, independent of its base table's. A view
-  that replicates over a base table that does not cannot refresh after a
-  failover, and QuestDB logs an advisory when you create such a combination.
-- System tables, views and live views always replicate to `default`, and their
-  destinations cannot be changed. The rows of `sys.view_audit` never replicate.
-- On a node without `replication.object.store`, `default` in a set has no
-  effect. Tables replicate only to the named locations their set lists.
+- WAL tables and materialized views. Each materialized view has its own set,
+  independent of its base table's. A view in `default` over a base table
+  without `default` cannot refresh after a failover, because the base table is
+  then frozen or missing. QuestDB logs an advisory when a view replicates while
+  its base table replicates nowhere, but checks no other combination.
+- Not non-WAL tables, which never replicate. `REPLICATE TO` on one is an
+  error.
+- WAL system tables, views and live views always replicate to `default`, and
+  their destinations cannot be changed. The rows of `sys.view_audit` never
+  replicate.
 
 The [`replicate_to`](/docs/query/functions/meta/#replication-destinations)
 column of `tables()` shows each table's set, and
-[`SHOW CREATE TABLE`](/docs/query/sql/show/#show-create-table) prints it as a
+[`SHOW CREATE TABLE`](/docs/query/sql/show/#replication-clause) prints it as a
 `REPLICATE TO` clause.
 
 ## Change a table's destinations
 
 [`ALTER TABLE SET REPLICATION`](/docs/query/sql/alter-table-set-replication/)
-gives a table its new, complete destination set:
+gives a table a new, complete destination set:
 
-```questdb-sql title="Move trades from default to archive"
-ALTER TABLE trades SET REPLICATION TO (archive);
+```questdb-sql title="Add an archive copy"
+ALTER TABLE trades SET REPLICATION TO (default, archive);
 ```
 
 The change commits as a transaction of the table, so every node applies it at
-the same point in the table's history. Data keeps arriving during the change,
-and readers follow the table without a gap:
+the same point in the table's history. Writes continue while the table joins
+and leaves destinations in the background.
 
-- **Joining.** A destination the table joins first receives a starting point:
-  the primary takes a backup of the table and writes it to the destination's
-  `backup/`, or to `backup.object.store` for `default`. Then it uploads the
-  WAL after that backup. This uploads a full copy of the table's data.
-- **Leaving.** A destination the table leaves keeps receiving until every
-  destination in the new set has its starting point and has caught up. Then it
-  stops, and the WAL cleaner later reclaims the table's WAL and backups there.
+**Joining.** A destination needs a starting point before it can take WAL,
+otherwise a reader would find only the tail of the table. The primary backs
+the table up into the destination, to its `backup/` folder or to
+`backup.object.store` for `default`, and then uploads the WAL that follows that
+backup. Joining therefore uploads one full copy of the table. A table that
+leaves a destination and joins it again starts over in a new directory there.
 
-The table keeps uploading to its existing destinations during both, so
-replicas switch to the new destinations without interruption. A table that
-leaves a destination and joins it again is seeded again, into a new directory.
+Joining needs `backup.enabled=true` on the primary, and for `default` also
+`backup.object.store`. Without them the statement still commits, but the
+starting point cannot be written: the primary retries, and
+`questdb_replication_seeding_failed_tables` counts the table.
 
-The first time any table uses a destination, the primary takes over that
-destination's write token. If it cannot, because the location is unreachable
-or holds another database's data, the statement fails and the table keeps its
+**Leaving.** What happens depends on the destination the table leaves:
+
+| Change                                     | What happens                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `(default, archive)` to `(default)`        | `archive` receives the transactions up to the change, then stops                                              |
+| `(default)` to `(archive) WITHOUT HA`      | `default` keeps receiving until `archive` has its starting point and has caught up, so `archive` has no gap. Then `default` stops, and replicas keep the table as a [frozen table](#tables-without-high-availability) |
+| `(default)` to `NONE`                      | `default` receives the transactions up to the change, then stops. Replicas keep a frozen table                |
+
+The WAL cleaner later removes what the table left in the destination, after a
+retention period during which [`RESTORE TABLE`](/docs/query/sql/restore-table/)
+can still bring it back, see [WAL cleanup](#wal-cleanup).
+
+The first time any table uses a named location, the primary checks that the
+location can be reached, supports conditional writes, and holds no other
+database's data. If it does not, the statement fails and the table keeps its
 set.
 
-Joining and leaving run in the background. Their progress is in the server log
-and in the `questdb_replication_seeding_failed_tables` and
-`questdb_replication_leaving_directories` metrics, see
-[Monitoring](#monitoring).
+## Named destinations follow default
 
-## Tables that stop replicating
+For a table that replicates to both `default` and a named location, the named
+location never gets ahead of `default`: the primary uploads a transaction to
+it only after `default` holds it. Whatever a named location holds is
+therefore also in `default`, and an old primary cut off from `default` cannot
+write anything to the named location that the new primary does not have.
 
-A table with an empty destination set, created with `REPLICATE TO NONE` or
-changed with `SET REPLICATION TO NONE`, does not replicate. It has no high
-availability.
+When a named location cannot be reached, its uploads pause and retry, and the
+primary keeps its local WAL for it. Writes, `default` and failover are not
+affected. To keep a long outage from filling the primary's disk, the primary
+caps the local WAL it keeps for one named location on behalf of the tables
+that also replicate to `default`, at
+[`replication.destination.max.local.wal.bytes`](/docs/configuration/database-replication/#replicationdestinationmaxlocalwalbytes),
+10 GiB by default:
 
-On the primary, the table stays writable. On replicas, a table that used to
-replicate becomes a **frozen table**: it keeps the data it had when it left
-its last destination, read-only and no longer updated. A frozen table still
-follows the primary's renames and drops, but not its schema changes. In
-`tables()` on a replica, a frozen table has a `NULL` `replicate_to`. A table
-that never replicated does not exist on replicas at all.
+1. Past the cap, the location turns `LAGGING_RELEASED`. For those tables, the
+   primary stops keeping local WAL for the location, because `default` already
+   holds that WAL.
+2. Once the location can be reached again, it turns `CATCHING_UP`. The primary
+   copies each table's missing WAL from `default` into it. If `default` has
+   already cleaned that WAL up, the table joins the location again with a new
+   starting point.
+3. When every table has caught up, the location is `ACTIVE` again.
 
-- To free space on one replica, drop its frozen copy with `DROP TABLE`, or
-  `DROP MATERIALIZED VIEW` for a frozen materialized view. This drops only that
-  node's copy and needs the same permission as on a primary.
-- When a frozen table's node is promoted, the table becomes writable again and
-  continues from its own copy. Whatever the old primary wrote after the table
-  left its destinations is not on the new primary, including transactions that
-  were acknowledged as replicated before it left.
-- A demoted primary keeps its tables that never replicated as frozen tables.
-  If the new primary creates a table of the same name, the replicated table
-  wins: the frozen table is renamed to `<name>_frozen_<txn>`, and the
-  `questdb_replication_renamed_frozen_tables` metric counts it until you drop
-  or rename it.
-- When the table later joins a destination again, it is seeded again, and
-  replicas replace their frozen copy with the new starting point.
+Tables without `default`, created `WITHOUT HA` or on an edge node, have no
+other copy to fall back on. The cap does not count them: the primary keeps
+their local WAL for as long as the location stays unreachable, and the
+location stays `ACTIVE` meanwhile. Watch the disk, the location's
+`pending_wal_bytes` in
+[`replication_locations()`](/docs/query/functions/meta/#replication_locations),
+and `questdb_replication_up_failing_tables`, see [Monitoring](#monitoring).
 
-## Failover with several destinations
+If another writer takes over a named location, the primary stops uploading to
+that location only, reports it as `FENCED`, logs a critical error, and keeps
+serving. The location stays `FENCED` until this node restarts or changes role,
+and the tables without `default` keep their local WAL meanwhile. Stop the
+other writer, then restart the node or switch roles. Losing `default` still
+stops the primary, as before.
 
-A cluster still has one primary, which writes every destination in use. The
-cluster's destinations in use are recorded in `default`. A promotion with
-[`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/) checks each of them
-before it changes anything, and is refused, with the node staying a replica,
-when one of them:
+## Failover
 
-- is not configured on this node, or is configured at another place
-- cannot be reached
-- holds transactions this node has not applied yet
+High availability works as before, with `default` as its only store:
 
-Then the node takes over every destination's write token, applies what the old
-primary uploaded last, and opens for writes. There is no option to skip a
-destination: a write counts as replicated as soon as any one destination of its
-table has it, so a destination that is skipped could hold acknowledged writes
-that would be lost.
-
-:::warning
-
-While any destination in use is unreachable, the cluster cannot fail over. A
-destination that holds tables that need high availability must be as reliable
-as `default`.
-
-:::
-
-A primary accepts writes only while it holds the write token of every
-destination in use. A primary that finds another node took over any of them
-stops uploading to all of them and exits with status `0`, so a supervisor that
-restarts only on failure leaves it stopped.
-
-Demotion with `SWITCH ROLE TO REPLICA` uploads what each table owes its
-destinations before the node becomes a replica. A destination that is still
-receiving its starting point is not waited for when the table's data is in its
-other destinations: the new primary continues the seeding.
-
-The [Durable ACK](/docs/connect/clients/connect-string/#durable-ack) `replicated`
-tier is reached when a transaction is uploaded to any one destination of its
-table. A QWP connection granted that tier cannot write to a table that does not
-replicate: the server refuses the rows with
-`cannot acknowledge a write as replicated to a table that replicates nowhere`,
-and the client halts.
+- **Replicas** follow `default` only. A table that does not replicate to
+  `default` is not on the replicas.
+- **Promotion** with [`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/)
+  checks and takes over `default` only, so an unreachable named location never
+  delays it. After the promotion, the new primary takes over each named
+  location in the background and fills any gap from `default`. A named
+  location that the promoted node does not declare, or declares at another
+  place, shows `CONFIG_MISMATCH` in `replication_locations()` and receives
+  nothing until a `reload_config()` fixes its address. Meanwhile the primary
+  keeps no local WAL for it, for the tables that also replicate to `default`.
+- **Demotion** with `SWITCH ROLE TO REPLICA` uploads what tables owe
+  `default`, and does not wait for named locations. It also waits for every
+  `SET REPLICATION` the tables have committed but not applied yet. A demotion
+  left waiting only on suspended tables is refused at once, and names the
+  remedies: `RESUME WAL`, `replication.disabled.tables`, or dropping the
+  tables.
+- **Durable ACK.** The
+  [`replicated`](/docs/connect/clients/connect-string/#durable-ack) tier is
+  reached once a transaction is in `default`. A QWP connection granted that
+  tier cannot write to a table without `default`: the server refuses the rows
+  with `cannot acknowledge a write as replicated to a table that replicates
+  nowhere`, and the client halts.
+- **Cold storage** uploads a partition once `default` holds it, and does not
+  wait for named locations.
 
 [`replication.disabled.tables`](/docs/configuration/database-replication/#replicationdisabledtables)
 keeps its meaning: listed tables are not uploaded or downloaded on that node,
 and promotion and demotion do not wait for them.
 
+## Tables without high availability
+
+A table created with `REPLICATE TO NONE` or `REPLICATE TO (...) WITHOUT HA`,
+or moved there with `SET REPLICATION`, has no high availability. Its data
+lives on the primary, and for `WITHOUT HA` also in its named locations.
+
+- **On the primary** the table stays writable, also across restarts of the
+  same node.
+- **On replicas** a table that never replicated to `default` does not exist. A
+  table that leaves `default` is kept as a **frozen table**: a read-only
+  snapshot of the table as it was when it left. It does not follow later
+  writes, schema changes, renames or drops.
+- **After a failover, or after the primary is demoted and promoted again**,
+  such tables are frozen on the new primary as well, including the old
+  primary's own tables. This keeps two nodes from writing different histories
+  of one table. Writes, schema changes and `SET REPLICATION` fail with
+  `table is frozen read-only after leaving replication; drop it or copy via CREATE TABLE ... AS (SELECT ...)`.
+
+A frozen table can be queried and dropped, and on a primary also renamed.
+Dropping it drops only that node's copy. To write to its data again, copy it
+into a new table:
+
+```questdb-sql title="Make a writable copy of a frozen table"
+CREATE TABLE scratch_copy AS (SELECT * FROM scratch);
+```
+
+A table can return to `default` with `SET REPLICATION` only while its original
+primary still holds the primary role. Replicas then replace their frozen copy
+with the table's new starting point and follow it again.
+
+When the primary creates a replicated table with the name of a frozen table on
+a replica, the replicated table wins: the replica renames its frozen table to
+`<name>_frozen_<txn>`, and the `questdb_replication_renamed_frozen_tables`
+metric counts it until you drop or rename it.
+
+After a failover, the new primary marks the named-location directories of the
+old primary's `WITHOUT HA` tables as left. Their data stays there for the
+[retention period](#wal-cleanup), so `RESTORE TABLE` can still copy them.
+
 ## Backups
 
 Each table is backed up to every location in its destination set: to
 `backup.object.store` for `default`, and to the `backup/` folder of a named
-location. System tables and tables that do not replicate are backed up to
-`backup.object.store`. A [remote table](#follow-a-table-another-database-writes)
-backs up only its definition, to `backup.object.store`.
+location. Tables that do not replicate, system tables, and remote tables with
+their data are backed up to `backup.object.store`.
 
-| Table     | Destination set     | `backup.object.store` | `backup/` of archive |
-| --------- | ------------------- | --------------------- | -------------------- |
-| trades    | `default, archive`  | data                  | data                 |
-| audit_log | `archive`           |                       | data                 |
-| quotes    | `default`           | data                  |                      |
-| scratch   | empty               | data                  |                      |
+| Table          | Destination set          | `backup.object.store` | `backup/` of archive |
+| -------------- | ------------------------ | --------------------- | -------------------- |
+| `trades`       | `default, archive`       | data                  | data                 |
+| `audit_log`    | `archive` `WITHOUT HA`   |                       | data                 |
+| `quotes`       | `default`                | data                  |                      |
+| `scratch`      | empty                    | data                  |                      |
+| `edge1_sensor` | remote table             | data                  |                      |
 
 `BACKUP DATABASE` takes one checkpoint and writes each table to its locations.
 Each location is incremental on its own, and a failure in one does not affect
 the others. [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table) backs up only
-the tables it names. On a node without `backup.object.store`, the tables that
-belong there are skipped, and [`backups()`](/docs/query/sql/backup/#monitoring-backups)
-reports them in a `backup skipped` row. With `backup.enabled=true`, the node
-needs either `backup.object.store` or a named location to keep backups.
+the tables it names, which gives them a newer restore point.
+[`backups()`](/docs/query/sql/backup/#monitoring-backups) has one row per
+backup and location.
 
-Retention is counted per location and per table: each table keeps at least its
-latest [`backup.cleanup.keep.latest.n`](/docs/operations/backup/#backup-retention)
-backups in each location. The latest database backup is always kept, so a
-full-node restore always has a starting point.
+A node without `backup.object.store`, such as an edge node, keeps its backups
+in its named locations. The tables that belong in `backup.object.store` are
+skipped, and `backups()` lists them in a `backup skipped` row. Each table's
+storage policy is recorded in its backup, so a full-node restore of such a
+node brings the policies back.
+
+Retention is counted per location and per table: each table keeps at least
+its latest [`backup.cleanup.keep.latest.n`](/docs/operations/backup/#backup-retention)
+backups in each location. The latest database backup, and the latest one
+taken by the primary, are always kept, so a full-node restore always has a
+starting point.
 
 ## WAL cleanup
 
 The primary runs one [WAL cleaner](/docs/high-availability/wal-cleanup/) per
-destination, with the `replication.primary.cleaner.*` settings applied to each.
-The cleaner of `default` uses the backups in `backup.object.store` and the
-checkpoint history, as before. The cleaner of a named destination uses only the
-backups in its own `backup/`, so the destination stays self-contained.
+destination, with the `replication.primary.cleaner.*` settings applied to
+each. The cleaner of `default` uses the backups in `backup.object.store` and
+the checkpoint history, as before. The cleaner of a named location uses only
+the backups in its own `backup/`, so the location stays self-contained. Both
+compute a cleanup boundary per table.
 
 :::warning
 
 A destination without backups is never cleaned up, and its WAL grows forever.
-Schedule backups on every node that writes a named destination.
+Schedule backups on every node that writes a named location.
 
 :::
 
+The cleaner keeps the WAL that each backup instance, normally one per node,
+needs to restore from its latest backups. A node that stopped taking backups,
+for example a replica that was scaled down, would hold that WAL forever:
+
+- After [`replication.primary.cleaner.backup.instance.stale.ttl`](/docs/configuration/database-replication/#replicationprimarycleanerbackupinstancestalettl),
+  14 days by default, the cleaner ignores that instance for a table, as long
+  as another instance has a full window of newer backups of the table. Its
+  backups stay where they are.
+- [`BACKUP FORGET INSTANCE`](/docs/query/sql/backup/#backup-forget-instance)
+  ignores the instance at once, and lets backup cleanup delete its backups.
+
+The `cleaner_blocking_instance` column of `replication_locations()` names an
+instance that has taken no backup for half that TTL and still holds the
+cleanup back.
+
 After a table is dropped or leaves a destination, its WAL and backups there
-are kept until each backup instance that takes part in that destination's
-cleanup has taken
+are kept until every backup instance of that destination has taken
 [`replication.primary.cleaner.backup.window.count`](/docs/configuration/database-replication/#replicationprimarycleanerbackupwindowcount)
-more backups and the
-[cooloff](/docs/configuration/database-replication/#replicationprimarycleanerdroppedtablecooloff)
-has passed. Until then, `RESTORE TABLE` can bring the table back.
+backups after the drop plus the
+[cooloff](/docs/configuration/database-replication/#replicationprimarycleanerdroppedtablecooloff).
+A dropped table also waits for a newer database backup. Until then,
+`RESTORE TABLE` can bring the table back.
 
 ## Restore
 
 - [`RESTORE TABLE`](/docs/query/sql/restore-table/) restores one table, online,
-  from any destination into a new table, to its latest position, a transaction
-  or a point in time. This also brings back a table dropped by mistake.
-- A [full-node restore](/docs/operations/backup/#restore) reads the backups of
-  every location that holds this database's data. On a node with a
-  replication store, the restored node starts as a replica, after restarts
-  too, until `SWITCH ROLE TO PRIMARY` promotes it.
-- A [point-in-time recovery](/docs/operations/point-in-time-recovery/) must
-  name every named destination of the original database in its recovery file.
+  from any destination into a new table, at its latest position, a
+  transaction or a point in time. This also brings back a table dropped by
+  mistake. Views, materialized views and remote tables are not restored:
+  create them again.
+- A [full-node restore](/docs/operations/backup/#restoring-with-replication-destinations)
+  reads the backups of every location that holds this database's data.
+- A [point-in-time recovery](/docs/operations/point-in-time-recovery/#named-replication-destinations)
+  replays `default` and every named destination of the original database.
 
 ## Follow a table another database writes
 
 A [remote table](/docs/query/sql/create-remote-table/) is a local, read-only
-table that keeps following one table in a source: a location another QuestDB
-writes. For example, an edge node writes its `sensor` table to a bucket of the
-central cluster, and the central cluster queries it as `edge1_sensor`.
+table that follows one table of another QuestDB. A typical use: edge nodes
+each write their tables to a bucket, and a central cluster follows them,
+keeps a longer history than the edges do, and queries them together.
 
-```conf title="Edge node: no replicas, every new table goes to central"
+The edge node has no replicas and no `default`. It declares the central bucket
+as a named location and sends its tables there:
+
+```conf title="Edge node"
 replication.role=primary
 replication.locations=central
-replication.location.central.object.store=s3::bucket=central;root=edges/edge1/
+replication.location.central.object.store=s3::bucket=central;root=edges/edge1/;
 replication.new.tables.replicate.to=central
 backup.enabled=true
 ```
 
-The edge has no `replication.object.store`. Its tables go to `central` from
-their first transaction, scheduled backups go to `central`'s `backup/`, and a
-table that must stay local is created with `REPLICATE TO NONE`. Without
-`backup.object.store`, the edge's system tables, such as its users and
-permissions, are in no backup.
+Its tables go to `central` from their first transaction, and its scheduled
+backups go to `central`'s `backup/`, where the central cluster can seed from
+them. Without `backup.object.store`, the edge's system tables, such as its
+users and permissions, are in no backup.
 
-```conf title="Central cluster: the same place, declared as a location"
+The central cluster declares the same place as a location, on its primary and
+on the nodes that may be promoted, and follows the edge's table:
+
+```conf title="Central cluster"
 replication.locations=edge1
-replication.location.edge1.object.store=s3::bucket=central;root=edges/edge1/
+replication.location.edge1.object.store=s3::bucket=central;root=edges/edge1/;
 ```
 
-```questdb-sql title="Central cluster: follow the edge's table"
+```questdb-sql title="Central cluster"
 CREATE REMOTE TABLE edge1_sensor FROM edge1 TABLE 'sensor'
-    STORAGE POLICY(TO PARQUET 7d, DROP LOCAL 90d);
+    STORAGE POLICY(TO PARQUET 7d, TO REMOTE 30d, DROP LOCAL 90d);
 ```
 
-The same place is a destination for the edge and a source for the central
-cluster. A location is never both on one node. Every node of the central
-cluster must configure the source, because each node reads it itself.
+Only the central primary reads `edge1`. It writes what it reads into
+`edge1_sensor`, an ordinary WAL table of the central cluster, which replicates
+to the central replicas through `default` and is backed up with its data. The
+central cluster therefore keeps the edge's data under its own storage policy,
+even when the edge keeps only 7 days, and its replicas need no access to the
+edge's bucket. One place is a destination
+for the writer and a source for the reader, never both on one node.
 
 ## Monitoring
 
-`tables()` has three columns for this feature, see
-[Replication destinations](/docs/query/functions/meta/#replication-destinations):
-`replicate_to`, `remote_source` and `remote_table`.
-[`backups()`](/docs/query/sql/backup/#monitoring-backups) has a row per
-backup and location.
+[`replication_locations()`](/docs/query/functions/meta/#replication_locations)
+shows each location with its role, its status, and the local WAL the primary
+keeps for it:
 
-Alert on these metrics when they stay above zero. See
-[Replication metrics](/docs/operations/logging-metrics/#replication-metrics)
-for the full list.
+| Status             | Meaning                                                                                                 | Action                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `ACTIVE`           | The primary uploads to the location. Uploads may still be failing and retrying, see below              | None, unless the metrics below say otherwise                               |
+| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries      | Restore access. Watch `pending_wal_bytes`                                 |
+| `LAGGING_RELEASED` | The local WAL cap was reached. The location lags until it can be reached again                          | Restore access. The location then catches up from `default`               |
+| `CATCHING_UP`      | The location is filling its gap from `default`                                                          | None                                                                       |
+| `FENCED`           | Another writer took the location over. Uploads to it stopped                                            | Stop the other writer, for example a second cluster configured with the same place, then restart this node or switch roles |
+| `CONFIG_MISMATCH`  | The cluster uses the location, but this node does not declare it, or declares it at another place      | Fix the address in `server.conf` and run `reload_config()`                |
+
+A location whose uploads start failing while the primary runs stays `ACTIVE`
+until the local WAL cap trips, and for tables without `default` it stays
+`ACTIVE` for the whole outage. Alert on
+`questdb_replication_up_failing_tables`, which carries a `destination` label,
+and on a growing `pending_wal_bytes`, as well as on a status other than
+`ACTIVE`.
+
+[`remote_tables()`](/docs/query/functions/meta/#remote_tables) shows each
+remote table's state, how far it lags behind its source, and why it is
+suspended. The `replicate_to`, `replication_state`, `remote_source` and
+`remote_table` columns of [`tables()`](/docs/query/functions/meta/#replication-destinations)
+describe each table. Alert on these metrics when they stay above zero, see
+[Replication metrics](/docs/operations/logging-metrics/#replication-metrics):
 
 | Metric                                                 | What it means                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `questdb_replication_up_failing_tables`                | Uploads to a destination are failing. Local WAL piles up until it can be reached again            |
-| `questdb_replication_down_unfollowable_destinations`   | Destinations in use that this replica does not configure, or configures at another place. It cannot be promoted |
+| `questdb_replication_up_failing_tables`                | Tables whose uploads to the destination keep failing. The destination cannot be reached           |
 | `questdb_replication_seeding_failed_tables`            | Tables that cannot get their starting point in a destination they joined                          |
 | `questdb_replication_leaving_directories`              | Destinations still receiving a table that left them, because its new destinations have not caught up. While it stays above zero, the table is uploaded twice |
 | `questdb_replication_unreadable_destinations_tables`   | Tables whose destination set cannot be read. They accept no writes and upload nothing             |
 | `questdb_replication_renamed_frozen_tables`            | Frozen tables renamed to `<name>_frozen_<txn>` to free their name                                 |
+| `questdb_replication_tables_waiting_for_table_id`      | Tables a replica cannot register because a local table has their table id. The replica cannot be promoted meanwhile |
+| `questdb_replication_seeding_remote_tables`            | Remote tables whose seed is pending or retrying                                                   |
+| `questdb_replication_suspended_remote_tables`          | Remote tables that stopped following their source                                                 |
+| `questdb_replication_remote_tables_lag_txn_max`        | The most source transactions any remote table has not taken yet                                   |
 | `questdb_replication_unreachable_remote_sources`       | Sources that cannot be read. Their remote tables are not updated                                  |
-| `questdb_replication_cleaner_participating_instances`  | Backup instances that take part in a destination's WAL cleanup. `0` means it has no backups and its WAL is never cleaned |
+| `questdb_replication_cleaner_participating_instances`  | Backup instances that take part in a destination's WAL cleanup. `0` means it has no backups, so its WAL is never cleaned |
 
 ## Permissions
 
-| Operation                                                         | Permission                                                     |
-| ----------------------------------------------------------------- | -------------------------------------------------------------- |
-| `REPLICATE TO` naming another set than the node's default for new tables, including `NONE` | `REPLICATION`                                                  |
-| `SET REPLICATION`                                                 | `REPLICATION`                                                  |
-| `CREATE REMOTE TABLE`                                             | `CREATE TABLE` and `REPLICATION`                               |
-| `RESTORE TABLE`                                                   | `RESTORE TABLE` and `CREATE TABLE`, plus `REPLICATION` when the restored table's set differs from the node's default for new tables |
-| `BACKUP TABLE`                                                    | `BACKUP TABLE` on each table                                   |
+| Operation                                                                                   | Permission                                                     |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `REPLICATE TO` with a set other than the one in `replication.new.tables.replicate.to`, including `NONE` | `REPLICATION`                                       |
+| `SET REPLICATION`                                                                           | `REPLICATION`                                                  |
+| `CREATE REMOTE TABLE`                                                                       | `CREATE TABLE` and `REPLICATION`                               |
+| `ALTER TABLE RESUME REMOTE`                                                                 | `RESUME WAL` on the table, and `REPLICATION`                   |
+| `RESTORE TABLE`                                                                             | `RESTORE TABLE` and `CREATE TABLE`, plus `REPLICATION` when the restored table's set differs from the one in `replication.new.tables.replicate.to` |
+| `BACKUP TABLE`                                                                              | `BACKUP TABLE` on each table                                   |
+| `BACKUP FORGET INSTANCE`                                                                    | `BACKUP DATABASE`                                              |
+| `replication_locations()`                                                                   | `REPLICATION`                                                  |
 
-`REPLICATION` decides where data goes, so it is a data egress control.
-`REPLICATION` and `RESTORE TABLE` are database permissions that the table-level
-`ALL` a table's creator receives does not include. An upgrade grants them to
-no one, so grant them explicitly to anyone who is not the built-in admin or a
-`DATABASE ADMIN`. A `REPLICATE TO` clause that names exactly the
-set the node gives new tables needs no `REPLICATION`, so a user without it can
-run what `SHOW CREATE TABLE` prints.
+`REPLICATION` decides where data goes and where it comes from, so it is a data
+egress control. `REPLICATION` and `RESTORE TABLE` are database permissions
+that the table-level `ALL` a table's creator receives does not include. An
+upgrade grants them to no one: grant them explicitly to anyone who is not the
+built-in admin or a `DATABASE ADMIN`. A `REPLICATE TO` clause that names
+exactly the set in `replication.new.tables.replicate.to` needs no
+`REPLICATION`, so a user without it can still run what `SHOW CREATE TABLE`
+prints for a table with that set.
 
 ## Upgrade and downgrade
 
-An upgraded cluster whose configuration is unchanged behaves as before, and
-old and new versions can run side by side during a rolling upgrade.
+An upgraded cluster whose configuration is unchanged behaves as before, writes
+nothing new to disk or to the replication store, and can run side by side with
+older versions during a rolling upgrade.
 
 - **Upgrade every node before you use the new features**: named locations,
   `replication.new.tables.replicate.to` set to anything but `default`,
   `REPLICATE TO` with any set but `(default)`, `SET REPLICATION`,
-  `CREATE REMOTE TABLE` and `RESTORE TABLE`. The first use marks the
-  replication store so that older versions refuse it: an older replica stops
-  following with an error saying the versions are not compatible, and resumes
-  once it is upgraded.
+  `CREATE REMOTE TABLE` and `RESTORE TABLE`. The first use marks `default` so
+  that older versions refuse it: an older replica stops following with an
+  error saying the versions are not compatible, and resumes once it is
+  upgraded.
 - **Do not run `BACKUP TABLE` while older nodes remain.** An older primary's
   WAL cleaner takes it for a database backup.
 - **`SHOW CREATE TABLE` prints `REPLICATE TO (default)`** for a table that
-  replicates to `default` on a node with replication configured. Older versions
-  cannot run that output.
-- **Node-local tables get new table ids.** On first start, the node's own
-  non-WAL tables, which never replicate, such as `sys.metrics`,
-  `sys.text_import_log`, `_query_trace` and the telemetry tables, take new
-  table ids. Their `pg_class.oid` changes once, they can no longer be converted
-  to WAL, and a storage policy set on one stops applying: the server log names
-  each such table, and `ALTER TABLE SET STORAGE POLICY` sets it again.
+  replicates to `default` on a node with replication configured. Older
+  versions cannot run that output.
+- **Node-local tables get new table ids** on the first start after you
+  configure named locations, change `replication.new.tables.replicate.to`, or
+  use any of the features above. The node's own non-WAL tables, which never
+  replicate, such as `sys.metrics`, `sys.text_import_log`, `_query_trace` and
+  the telemetry tables, move to ids of their own. Their `pg_class.oid` changes
+  once, and they can no longer be converted to WAL.
+
+A cluster that never used the new features downgrades in place. If it ran
+`BACKUP TABLE`, first take
+[`replication.primary.cleaner.backup.window.count`](/docs/configuration/database-replication/#replicationprimarycleanerbackupwindowcount)
+database backups on each node that ran it, so the older WAL cleaner finds
+enough of them.
 
 A cluster that used the new features cannot be downgraded in place. Downgrade
 it by restoring a downgrade backup into a cluster that runs the older version:
 
 1. Configure `backup.object.store` on the primary if it has none.
 2. Stop writes, then run `BACKUP DATABASE TO default` on the primary. It waits
-   until every table has applied its committed transactions and writes the data
-   of every table, remote tables included, to `backup.object.store`. It reports
-   an error that lists the tables it cannot include. Fix the cause and run it
-   again.
+   until every table has applied its committed transactions, and writes every
+   table with its data to `backup.object.store`, including tables without
+   `default` and remote tables. It fails if writes continue meanwhile, and
+   lists the tables it cannot include. It also fails while a table reads cold
+   storage data that another table holds, as a table that `RESTORE TABLE` made
+   from a table in cold storage does: copy such a table with
+   `CREATE TABLE AS (SELECT ...)` and drop it. Fix the cause and run it again.
 3. With the older version, restore that backup into an empty directory and
    check the data. In `_backup_restore`, select it with
    `backup.restore.timestamp` and the primary's `backup.instance.name`.
@@ -432,26 +577,27 @@ named locations are no longer used.
 
 ## Limitations
 
-- A cluster has one writable node. Different nodes cannot write different
-  destinations.
-- A table in several destinations multiplies upload bandwidth, request count
-  and backup storage.
-- Tables restored separately are not at one consistent moment.
-- A table with an empty destination set has no high availability, and a
-  full-node restore brings it back only to its latest backup.
-- A node without `replication.object.store` cannot run point-in-time
-  recovery, and cannot be demoted with `SWITCH ROLE TO REPLICA`. It can restore
-  tables with `RESTORE TABLE` and run a full-node restore.
+- A cluster has one primary, which writes every destination.
+- Only `default` provides high availability. A table that needs it and also a
+  copy in a named location is uploaded to both, which doubles its upload
+  traffic and storage.
+- After a long outage of a named location, a table whose WAL `default` has
+  already cleaned up joins the location again with a new starting point, a
+  full copy of the table.
+- Tables restored separately with `RESTORE TABLE` are not at one consistent
+  moment.
+- A node without `replication.object.store` has no replicas and no high
+  availability. It cannot be demoted with `SWITCH ROLE TO REPLICA`, and cannot
+  run point-in-time recovery. It can restore tables with `RESTORE TABLE` and
+  run a full-node restore.
 - For tables in [cold storage](/docs/concepts/cold-storage/), a destination is
   not self-contained: restoring from its backups also needs the cold storage
-  root. Such tables cannot be the source of a remote table.
-- A replica does not restore a starting-point backup that holds Delta cold
-  partitions. The table stays where it is, logs why, and retries.
-- An `fs::` location is compared between nodes by path only. Two machines that
-  mount different file systems at the same path look like the same location.
-- On an S3-compatible store that ignores `If-Match`, the list of destinations
-  in use is written without the condition that keeps two primaries from
-  changing it at once.
+  root. A replica does not restore a starting point that holds Delta cold
+  partitions: the table stays where it is, logs why, and retries.
+- A node's database directory holds a node id that tells a restart of the
+  same node from a failover. A copy of the volume made at the disk level keeps
+  that id: never start it next to the original node. Restore from a backup
+  instead, which does not carry the id.
 
 ## See also
 
@@ -461,7 +607,8 @@ named locations are no longer used.
 - [`ALTER TABLE SET REPLICATION`](/docs/query/sql/alter-table-set-replication/)
   and
   [`ALTER MATERIALIZED VIEW SET REPLICATION`](/docs/query/sql/alter-mat-view-set-replication/)
-- [`CREATE REMOTE TABLE`](/docs/query/sql/create-remote-table/)
+- [`CREATE REMOTE TABLE`](/docs/query/sql/create-remote-table/) and
+  [`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/)
 - [`RESTORE TABLE`](/docs/query/sql/restore-table/)
 - [`BACKUP`](/docs/query/sql/backup/)
 - [Replication configuration](/docs/configuration/database-replication/)

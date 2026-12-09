@@ -49,7 +49,7 @@ TABLE [IF NOT EXISTS] tableName
     [WITH tableParameter]
     [IN VOLUME 'alias']
     [OWNED BY ownerName]
-    [REPLICATE TO { ( destination [, destination ...] ) | NONE }];
+    [REPLICATE TO { ( destination [, destination ...] ) [WITHOUT HA] | NONE }];
 ```
 
 Inline indexes (including covering indexes with `INCLUDE`) are declared
@@ -72,7 +72,7 @@ TABLE [IF NOT EXISTS] tableName
     [WITH tableParameter]
     [IN VOLUME 'alias']
     [OWNED BY ownerName]
-    [REPLICATE TO { ( destination [, destination ...] ) | NONE }];
+    [REPLICATE TO { ( destination [, destination ...] ) [WITHOUT HA] | NONE }];
 ```
 
 `OWNED BY` and `REPLICATE TO` may come in either order.
@@ -879,20 +879,35 @@ or a location declared in
 [`replication.locations`](/docs/configuration/database-replication/#replicationlocations).
 `REPLICATE TO NONE` keeps the table out of replication.
 
-Without the clause, the table takes the destinations in
-[`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto),
-which defaults to `default`. Only WAL tables replicate: the clause is refused on
-non-WAL tables and system tables. A clause that names a set other than that
-default, including `NONE`, needs the `REPLICATION` permission.
+```questdb-sql title="High availability, plus a copy in archive"
+CREATE TABLE trades (
+  ts TIMESTAMP,
+  symbol SYMBOL,
+  price DOUBLE
+) TIMESTAMP(ts) PARTITION BY DAY
+REPLICATE TO (default, archive);
+```
 
-```questdb-sql
+Only `default` gives the table high availability. On a node with
+`replication.object.store`, a set that leaves out `default` must end in
+`WITHOUT HA`: replicas then do not follow the table, and it becomes read-only
+when another node is promoted. See
+[Tables without high availability](/docs/high-availability/replication-destinations/#tables-without-high-availability).
+
+```questdb-sql title="Archive only, without high availability"
 CREATE TABLE audit_log (
   ts TIMESTAMP,
   principal SYMBOL,
   action VARCHAR
 ) TIMESTAMP(ts) PARTITION BY MONTH
-REPLICATE TO (default, archive);
+REPLICATE TO (archive) WITHOUT HA;
 ```
+
+Without the clause, the table takes the destinations in
+[`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto),
+which defaults to `default`. Only WAL tables replicate: the clause is refused on
+non-WAL tables. A clause that names a set other than that default, including
+`NONE`, needs the `REPLICATION` permission.
 
 To change the destinations later, use
 [`ALTER TABLE SET REPLICATION`](/docs/query/sql/alter-table-set-replication/).

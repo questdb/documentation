@@ -159,9 +159,10 @@ server log is the reliable source.
 ### Named replication destinations
 
 When the original database also replicated to
-[named locations](/docs/high-availability/replication-destinations/), a
-table's transactions up to the target can be in any of them, so the recovery
-reads every destination the original database used:
+[named locations](/docs/high-availability/replication-destinations/), the
+history of a table that never replicated to `default`, or left it, is only in
+those locations. The recovery therefore reads every destination the original
+database used:
 
 - In `_recover_point_in_time`, add
   `replication.location.<name>.object.store` for each named destination of the

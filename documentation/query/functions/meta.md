@@ -683,6 +683,109 @@ Edit `server.conf` and run `reload_config`:
 SELECT reload_config();
 ```
 
+## remote_tables
+
+`remote_tables()` returns one row for each
+[remote table](/docs/query/sql/create-remote-table/) the current user can see,
+with its state and how far it lags behind its source. It is available in
+QuestDB Enterprise only.
+
+**Arguments:**
+
+- `remote_tables()` does not require arguments.
+
+**Return value:**
+
+| Column                  | Type      | Description                                                                                          |
+| ----------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
+| `table_name`            | STRING    | Name of the remote table                                                                             |
+| `source`                | STRING    | The location the table follows                                                                       |
+| `remote_table`          | STRING    | Name of the followed table, as given when the table was created or last resumed. A rename in the source does not change it |
+| `remote_dir`            | STRING    | Directory of the followed table in the source                                                        |
+| `state`                 | STRING    | See below                                                                                            |
+| `source_epoch`          | LONG      | How many times the table was bound to a source: `1` at creation, plus one for each `RESUME REMOTE` or new seed that changed the binding |
+| `last_source_txn`       | LONG      | Last source transaction the table took                                                               |
+| `applied_source_txn`    | LONG      | Last source transaction applied to the table's data on this node                                     |
+| `source_first_txn`      | LONG      | Oldest transaction the source still holds, from the last poll. `null` when not known on this node    |
+| `source_last_txn`       | LONG      | Newest transaction the source holds, from the last poll. `null` when not known on this node          |
+| `source_lag_txn`        | LONG      | Source transactions the table has not taken yet: `source_last_txn - last_source_txn`                 |
+| `last_poll_ts`          | TIMESTAMP | When the primary last read the source                                                                |
+| `last_source_commit_ts` | TIMESTAMP | Commit time, in the source, of the last source transaction the table took                            |
+| `gap_from_txn`          | LONG      | Last source transaction applied before the most recent gap, see [`RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/#gaps). `null` without a gap |
+| `gap_to_txn`            | LONG      | First source transaction applied after the gap                                                       |
+| `gap_from_ts`           | TIMESTAMP | Commit time of `gap_from_txn`                                                                        |
+| `gap_to_ts`             | TIMESTAMP | Commit time following resumed from; for `RESUME REMOTE ... FROM BACKUP`, the time of the backup      |
+| `symbol_diverged`       | BOOLEAN   | `true` once the table's `SYMBOL` keys no longer match the source's, so the primary maps the source's values to its own by value. A `RESUME REMOTE` or a new seed can set it |
+| `error_message`         | STRING    | Why the table is suspended, cannot reach its source, or cannot be seeded                             |
+
+`state` is one of:
+
+| State          | Meaning                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `FOLLOWING`    | The primary applies the source's transactions as they arrive                                             |
+| `SEEDING`      | The primary is giving the table its starting point                                                       |
+| `UNREACHABLE`  | The source cannot be read. The table keeps serving its data                                              |
+| `UNCONFIGURED` | This node does not declare the source location. Add it and run [`reload_config()`](#reload_config)        |
+| `SUSPENDED`    | The table stopped following. `error_message` says why, see [Changes on the source side](/docs/query/sql/create-remote-table/#changes-on-the-source-side) |
+| `REPLICA`      | This node is a replica: it receives the table through `default`, and only the primary reads the source   |
+
+**Examples:**
+
+```questdb-sql title="Remote tables that lag or stopped"
+SELECT table_name, source, state, source_lag_txn, error_message
+FROM remote_tables()
+WHERE state <> 'FOLLOWING' OR source_lag_txn > 1000;
+```
+
+## replication_locations
+
+`replication_locations()` returns one row for `default` on a node with
+`replication.object.store`, for each location declared in
+[`replication.locations`](/docs/configuration/database-replication/#replicationlocations),
+and for each location the cluster uses that this node does not declare, with
+its role and status. See
+[Replication destinations](/docs/high-availability/replication-destinations/#monitoring).
+It is available in QuestDB Enterprise only, and needs the `REPLICATION`
+permission. A replica refuses it.
+
+**Arguments:**
+
+- `replication_locations()` does not require arguments.
+
+**Return value:**
+
+| Column                      | Type   | Description                                                                                          |
+| --------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `name`                      | STRING | `default`, or the location's name                                                                    |
+| `role`                      | STRING | `ha` for `default`, `destination` when tables replicate to the location, `source` when remote tables follow it, `unused` otherwise |
+| `status`                    | STRING | See below                                                                                            |
+| `epoch`                     | LONG   | Primary epoch under which this node writes the location, when it writes it                           |
+| `sync_id`                   | LONG   | Version of the location's index that this node last wrote, when it writes it                         |
+| `tables_count`              | INT    | Tables that replicate to the location, or for a source, remote tables that follow it                 |
+| `pending_wal_bytes`         | LONG   | Local WAL the primary keeps because the location has not received it yet                             |
+| `cleaner_blocking_instance` | STRING | A backup instance that has taken no backup for half of `replication.primary.cleaner.backup.instance.stale.ttl` and still holds the location's WAL cleanup back |
+| `last_error`                | STRING | Why the location is `UNREACHABLE`, `LAGGING_RELEASED`, `FENCED` or `CONFIG_MISMATCH`                 |
+
+`status` is one of:
+
+| Status             | Meaning                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `ACTIVE`           | The primary uploads to the location. Uploads may still fail and be retried: watch `questdb_replication_up_failing_tables`. `default` is always `ACTIVE`: losing it stops the primary |
+| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries. Local WAL is kept for the location |
+| `LAGGING_RELEASED` | The local WAL kept for the location passed `replication.destination.max.local.wal.bytes`. The location catches up from `default` once it can be reached |
+| `CATCHING_UP`      | The location is filling its gap from `default`                                                  |
+| `FENCED`           | Another writer took the location over. Uploads to it stopped                                    |
+| `CONFIG_MISMATCH`  | The cluster uses the location, but this node does not declare it, or declares it at another place |
+
+**Examples:**
+
+```questdb-sql title="Destinations that need attention"
+SELECT name, status, pending_wal_bytes, last_error
+FROM replication_locations()
+WHERE role IN ('ha', 'destination')
+  AND (status <> 'ACTIVE' OR pending_wal_bytes > 1000000000);
+```
+
 ## resource_groups
 
 :::note
@@ -1366,25 +1469,32 @@ On primary instances, these columns will be `0` or `false`.
 
 ### Replication destinations
 
-These columns describe
+QuestDB Enterprise adds four columns that describe
 [replication destinations](/docs/high-availability/replication-destinations/)
-and [remote tables](/docs/query/sql/create-remote-table/), which are QuestDB
-Enterprise features. In QuestDB Open Source they are always `null`.
+and [remote tables](/docs/query/sql/create-remote-table/). QuestDB Open Source
+does not have them.
 
-| Column          | Type   | Description                                                                                                  |
-| --------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
-| `replicate_to`  | STRING | The table's destinations, comma-separated, such as `archive,default`. `null` when the table does not replicate |
-| `remote_source` | STRING | The location a remote table follows, or `null` for a table with data of its own                              |
-| `remote_table`  | STRING | The name of the table a remote table follows, as its source named it, or `null`                              |
+| Column              | Type   | Description                                                                                                  |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
+| `replicate_to`      | STRING | The table's destinations, comma-separated, such as `archive,default`. `null` when the table does not replicate |
+| `remote_source`     | STRING | The location a remote table follows, or `null` for a table with data of its own                              |
+| `remote_table`      | STRING | The name of the table a remote table follows, as given when it was created or last resumed, or `null`        |
+| `replication_state` | STRING | How the table replicates on this node, see below. `null` for non-WAL tables, `sys.view_audit`, and tables in `replication.disabled.tables` |
 
-Views, live views and system tables other than `sys.view_audit` show
-`default`. Non-WAL tables, remote tables, tables with an empty destination set
-and, on a replica,
-[frozen tables](/docs/high-availability/replication-destinations/#tables-that-stop-replicating)
-show `null`.
+`replication_state` is one of:
+
+| Value     | Meaning                                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| `ACTIVE`  | The table replicates to its destinations. A remote table is always `ACTIVE`: see `remote_tables()` for its state |
+| `SEEDING` | The table is getting its starting point in a destination it joined                                             |
+| `LOCAL`   | The table replicates nowhere                                                                                   |
+| `FROZEN`  | The table is a read-only [frozen table](/docs/high-availability/replication-destinations/#tables-without-high-availability) on this node |
+
+Views, live views and WAL system tables other than `sys.view_audit` replicate
+to `default`.
 
 ```questdb-sql title="Tables that do not replicate"
-SELECT table_name
+SELECT table_name, replication_state
 FROM tables()
 WHERE walEnabled AND replicate_to IS NULL AND remote_source IS NULL;
 ```

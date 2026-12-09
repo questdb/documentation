@@ -3,16 +3,16 @@ title: CREATE REMOTE TABLE
 sidebar_label: CREATE REMOTE TABLE
 description:
   CREATE REMOTE TABLE SQL keyword reference documentation. Creates a read-only
-  QuestDB Enterprise table that keeps following a table another QuestDB
-  writes to an object store.
+  QuestDB Enterprise table that follows a table another QuestDB writes to an
+  object store, and keeps its own history of it.
 ---
 
-Creates a remote table: a local, read-only table that keeps following one table
-that another QuestDB writes to an object store. Use it to query, on a central
-cluster, the tables that edge nodes replicate to a shared bucket, without
-copying them by hand. The remote table takes its schema from the source table
-and applies its transactions as a replica would, and this cluster decides on
-its own how long to keep the data.
+Creates a remote table: a local, read-only table that follows one table that
+another QuestDB writes to an object store. Use it on a central cluster to
+query the tables that edge nodes send to a shared bucket, without copying
+them by hand. The remote table takes its schema from the source table, applies
+the source's new transactions as they arrive, and keeps the data for as long
+as this cluster decides, independent of how long the source keeps it.
 
 :::note
 
@@ -25,114 +25,153 @@ Remote tables are available in **QuestDB Enterprise** only.
 ```questdb-sql
 CREATE REMOTE TABLE [IF NOT EXISTS] tableName
     FROM source TABLE 'sourceTable'
-    [STORAGE POLICY ( policyStage [, policyStage ...] )];
+    [STORAGE POLICY ( policyStage [, policyStage ...] )]
+    [OWNED BY ownerName];
 ```
 
 - `tableName` is the local name. It can differ from the source table's name.
-- `source` is a location declared in
+- `source` is a named location declared in
   [`replication.locations`](/docs/configuration/database-replication/#replicationlocations)
-  that another QuestDB writes. Declaring it is all the configuration a source
-  needs.
-- `sourceTable` is the name of the table in the source, as a string. When the
-  name matches more than one table directory, for example because a table was
-  dropped and created again, the statement fails and lists the directories.
-  Name the directory instead, as `'sensor~12'`.
-- `policyStage` is `TO PARQUET duration` or `DROP LOCAL duration`, see
-  [Storage policy](#storage-policy).
+  that another QuestDB writes, see
+  [Follow a table another database writes](/docs/high-availability/replication-destinations/#follow-a-table-another-database-writes).
+  Declaring it is all the configuration a source needs.
+- `sourceTable` is the name of the table in the source, as a string. If the
+  source holds two tables with that name, the statement fails and lists their
+  directories: name the directory instead, such as `'sensor~12'`.
+- `policyStage` is a [storage policy](/docs/concepts/storage-policy/) stage:
+  `TO PARQUET`, `TO REMOTE`, `DROP LOCAL` or `DROP REMOTE`, each with a
+  duration.
+- [`OWNED BY`](/docs/query/sql/create-table/#owned-by) works as for
+  `CREATE TABLE`. `STORAGE POLICY` and `OWNED BY` may come in either order.
 
-A remote table cannot list columns: the columns, designated timestamp,
+A remote table cannot list columns: its columns, designated timestamp,
 partitioning and deduplication keys come from the source table.
 
 ## Description
 
 The statement reads the source table's definition, creates the table, and
-returns. Seeding then runs in the background: the table is restored from the
-source's latest backup and the WAL after it, and from then on it follows the
-source's new transactions. Until seeding completes, a query on the table fails
-with an error that says it is being seeded.
+returns. The primary then seeds the table in the background. When the source
+still holds the table's WAL from its creation, the primary replays it from the
+start. Otherwise it copies the source's latest backup of the table and
+continues with the WAL after it. From then on, it applies the source's new
+transactions as they arrive.
+
+Until the first data arrives, a query on the primary fails with an error that
+says the table is being seeded, rather than returning an empty result.
 
 The statement fails when:
 
 - `source` is `default`, is not a declared location, or is listed in
   [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto).
-  A location is a destination or a source on a node, never both
+  A location is either a destination or a source on a node, never both
 - the source holds this database's own data
-- the source table cannot be read, does not exist, or is a view or a
-  materialized view
+- the source table does not exist, cannot be read, is a view or a
+  materialized view, or is itself a remote table. Follow the table it follows
+  instead
+- the source no longer holds the table's WAL from its creation and has no
+  backup of it to start from, or the backup holds cold storage partitions
 - the node is a replica
+
+### What the table follows
+
+The primary applies the source's transactions to the remote table in order,
+and merges consecutive inserts into fewer local transactions, of up to 64
+source transactions or 100,000 rows each:
+
+- **Replayed**: inserted rows, schema changes such as adding, dropping,
+  renaming or retyping a column, deduplication changes, `TRUNCATE`, and
+  `UPDATE` statements without a `FROM` clause or a subquery.
+- **Ignored**: renaming the source table, partition operations such as
+  `DROP PARTITION`, storage policies, TTL, cold storage moves, and
+  `SET REPLICATION`. The remote table keeps its own name and partitions.
+- **Suspends the table**: an `UPDATE` with a `FROM` clause or a subquery, and
+  the other cases in
+  [Changes on the source side](#changes-on-the-source-side).
 
 ### Read-only
 
-Only the follow process writes to a remote table. `INSERT`, `UPDATE`,
-`TRUNCATE`, schema changes and writes over ILP, QWP and PostgreSQL wire are
-refused. `RENAME TABLE` is refused as well, because a remote table's
-transaction numbers match its source's one to one. To change the local name,
-drop the table and create it again.
+Only the primary's follow process writes to a remote table. `INSERT`,
+`UPDATE`, `TRUNCATE`, `REBASE WAL` and writes over ILP, QWP and PostgreSQL
+wire fail with `remote table is read-only, it follows its source`. Schema
+changes and partition operations fail with
+`cannot alter a remote table, it follows its source`.
 
-Allowed are queries, `DROP TABLE`, a storage policy of this cluster's own, and
-use as the base table of a materialized view. To get a writable copy, use
+Allowed are queries, `DROP TABLE`, `RENAME TABLE`, a storage policy of this
+cluster's own, `RESUME WAL`, [`RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/),
+and use as the base table of a materialized view. To get a writable copy, use
 `CREATE TABLE copy AS (SELECT * FROM remoteTable)`.
 
 ### Storage policy
 
-The source's retention does not carry over: a storage policy lives in the
-writer's own system tables, and `DROP LOCAL` deletes partitions only on the
-writer. Without a storage policy, a remote table keeps all the data it
-receives, so it can keep data longer than its source does.
+The source's retention does not carry over: a storage policy belongs to the
+writer, and partitions the writer drops stay in the remote table. Without a
+storage policy, a remote table keeps all the data it receives, so it can keep
+data longer than its source does.
 
 Set a policy in the statement, or later with
 [`ALTER TABLE SET STORAGE POLICY`](/docs/query/sql/alter-table-set-storage-policy/).
-Each node converts and drops partitions locally, which keeps the transaction
-numbers aligned with the source. Only `TO PARQUET` and `DROP LOCAL` are
-accepted: `TO REMOTE` and `DROP REMOTE` are refused.
+Every stage is accepted, [cold storage](/docs/concepts/cold-storage/) included,
+with the same rules as for any table partitioned like the source table.
 
 ### In a replicated cluster
 
-The primary replicates only the remote table's definition, through `default`,
-never its data. Each node seeds from the source and follows it on its own, so
-**every node of the cluster must configure the source location**. A node that
-does not, or that cannot read the source, fails queries on the table with an
-error that says why instead of returning an empty result. A remote table's data
-never enters this cluster's own destinations, and a problem with a source does
-not affect failover.
+Only the primary reads the source. It writes what it reads into the remote
+table, an ordinary WAL table of this cluster, which replicates to the replicas
+through `default` like any other table. The source is read once, whatever the
+number of replicas, and the replicas need neither the source's address nor
+its credentials. Declare the source on the nodes that may be promoted: a new
+primary continues following from the last source transaction the old one
+applied. On a new primary that does not declare the source, the table keeps
+its data and stays queryable, and
+[`remote_tables()`](/docs/query/functions/meta/#remote_tables) shows it as
+`UNCONFIGURED` until a [`reload_config()`](/docs/query/functions/meta/#reload_config)
+adds the location.
 
-A backup holds only the remote table's definition, in `backup.object.store`.
-After a full-node restore the table is created again and seeds from its source.
-To keep a snapshot of its data, copy it into an ordinary table and back that
-table up.
+A remote table is backed up with its data to `backup.object.store`, so a
+full-node restore brings back everything the table held, also data its source
+no longer has, and the table then continues following. `BACKUP TABLE` of a
+remote table needs `backup.object.store`.
 
 ### Changes on the source side
 
-| Source side                                            | Remote table                                                                                                           |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Schema change                                          | Applied                                                                                                                |
-| Table renamed                                          | Not affected. It follows the table, not the name                                                                      |
-| Table dropped, or left the source location             | Applies what the source holds, then is suspended. It keeps its data and stays queryable                                |
-| Table rebased with `REBASE WAL`                        | Suspended                                                                                                              |
-| Source now holds another database                      | Suspended                                                                                                              |
-| Source temporarily unreachable                         | Keeps serving its data, and catches up when the source is back                                                         |
-| Source cleaned up WAL the table had not reached yet    | Seeds again from the source's latest backup. Suspended instead when the table holds partitions older than that backup, which a new seed would lose |
-| Source table starts using cold storage                 | Suspended                                                                                                              |
-| Writer runs a newer version with a WAL event this one does not know | Suspended until this cluster is upgraded and restarted                                                   |
+| Source side                                            | Remote table                                                                                       | To continue                                                         |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Schema change                                          | Applied                                                                                            | Nothing to do                                                       |
+| Table renamed                                          | Not affected. It follows the table, not the name. `remote_table` in `remote_tables()` and `SHOW CREATE TABLE` keep the name the table was created or last resumed with | Nothing to do                                                       |
+| Source unreachable for a while                         | Keeps serving its data, and catches up once the source is back                                     | Restore access before the source cleans up WAL the table still needs |
+| Source cleaned up WAL the table had not reached yet    | Seeds again from the source's latest backup. Suspended instead when the table holds older partitions than that backup, which a new seed would lose | [`RESUME REMOTE ... FROM BACKUP`](/docs/query/sql/alter-table-resume-remote/) keeps the older partitions |
+| Table dropped, or left the source location             | Applies what the source still holds, then is suspended. It keeps its data and stays queryable      | `RESUME REMOTE` to the table's successor with `AT`, `FROM LATEST` or `FROM BACKUP`, or drop the remote table |
+| Table rebased with `REBASE WAL`                        | Suspended                                                                                          | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
+| Source now holds another database                      | Suspended. Data from another database never mixes in                                               | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
+| Source holds fewer transactions than the table has     | Suspended                                                                                          | Find out why the source went back, then `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP` |
+| A source WAL segment is malformed                      | Suspended. Other tables are not affected                                                           | Repair the source, then `RESUME WAL`. Or skip the segment with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| `UPDATE` with a `FROM` clause or a subquery            | Suspended                                                                                          | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| Writer runs a newer version with a WAL event this one does not know | Suspended                                                                             | Upgrade this cluster                                                |
 
-The reason for a suspension is in [`wal_tables()`](/docs/query/functions/meta/#wal_tables).
-[`ALTER TABLE RESUME WAL`](/docs/query/sql/alter-table-resume-wal/) checks the
-source again and continues when the table is still there in its original
-directory and the source still holds the same database. Otherwise, drop the
-remote table and create it again, after copying any data you want to keep with
-`CREATE TABLE ... AS (SELECT ...)`.
+The reason for a suspension is in
+[`remote_tables()`](/docs/query/functions/meta/#remote_tables) and
+[`wal_tables()`](/docs/query/functions/meta/#wal_tables).
+[`ALTER TABLE RESUME WAL`](/docs/query/sql/alter-table-resume-wal/) continues
+from where the table stopped, when its source still holds the table in the
+same directory and the same database. `RESUME WAL FROM TXN` is refused on a
+remote table, because it would skip source transactions.
+[`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/)
+binds the table to the source table again, keeping the data the remote table
+already holds.
 
-A new seed replaces the table's data as a whole, so materialized views and live
-views over the table are invalidated, as after `REBASE WAL`.
+A new seed replaces the table's data, so materialized views and live views
+over the table are invalidated, as after `REBASE WAL`.
 
 ### Limits
 
-- The source table must be an ordinary WAL table without cold storage.
 - The source must be a named location of the writer. A writer's `default`
-  cannot be a source, because its backups are elsewhere and its WAL cleanup
-  depends on the writer's local checkpoints.
+  cannot serve as a source, because its backups are elsewhere and its WAL
+  cleanup depends on the writer's local checkpoints.
+- A source table whose backups hold cold storage partitions cannot be seeded
+  from them.
 - New tables in a source do not appear locally on their own. Create each
-  remote table explicitly.
+  remote table explicitly. To query several of them together, combine them
+  with `UNION ALL`.
 
 ### Permissions
 
@@ -143,19 +182,19 @@ from.
 ## Examples
 
 Follow the `sensor` table that an edge node writes to the location `edge1`,
-and keep 90 days of it locally:
+move data older than a week to Parquet and older than 30 days to cold storage,
+and keep 90 days locally:
 
 ```questdb-sql
 CREATE REMOTE TABLE edge1_sensor FROM edge1 TABLE 'sensor'
-    STORAGE POLICY(TO PARQUET 7d, DROP LOCAL 90d);
+    STORAGE POLICY(TO PARQUET 7d, TO REMOTE 30d, DROP LOCAL 90d);
 ```
 
-Check where each remote table comes from:
+Check how far each remote table lags behind its source:
 
 ```questdb-sql
-SELECT table_name, remote_source, remote_table
-FROM tables()
-WHERE remote_source IS NOT NULL;
+SELECT table_name, source, state, source_lag_txn, error_message
+FROM remote_tables();
 ```
 
 `SHOW CREATE TABLE` prints the statement that creates the table again, without
@@ -167,11 +206,12 @@ SHOW CREATE TABLE edge1_sensor;
 
 ```text
 CREATE REMOTE TABLE 'edge1_sensor' FROM edge1 TABLE 'sensor'
-STORAGE POLICY(TO PARQUET 1 WEEK, DROP LOCAL 90 DAYS);
+STORAGE POLICY(TO PARQUET 1 WEEK, TO REMOTE 30 DAYS, DROP LOCAL 90 DAYS);
 ```
 
 ## See also
 
 - [Replication destinations](/docs/high-availability/replication-destinations/#follow-a-table-another-database-writes)
+- [`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/)
 - [`RESTORE TABLE`](/docs/query/sql/restore-table/): a one-time copy of a source table
 - [Storage policy](/docs/concepts/storage-policy/)

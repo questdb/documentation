@@ -22,12 +22,14 @@ Replication destinations are available in **QuestDB Enterprise** only.
 
 ```questdb-sql
 ALTER MATERIALIZED VIEW viewName SET REPLICATION TO
-    { ( destination [, destination ...] ) | NONE };
+    { ( destination [, destination ...] ) [WITHOUT HA] | NONE };
 ```
 
 `destination` is `default` or a location declared in
 [`replication.locations`](/docs/configuration/database-replication/#replicationlocations).
-The statement gives the new complete set. `NONE` stops replicating the view.
+The statement gives the new complete set. `WITHOUT HA` is required when the
+set leaves out `default` on a node with `replication.object.store`, and `NONE`
+stops replicating the view.
 
 ## Description
 
@@ -36,9 +38,10 @@ same as for
 [`ALTER TABLE SET REPLICATION`](/docs/query/sql/alter-table-set-replication/#description).
 The statement needs the `REPLICATION` permission.
 
-A view that replicates over a base table that does not cannot refresh on the
-node that takes over after a failover. QuestDB logs an advisory when the
-statement creates that combination, but runs it.
+A view that replicates to `default` over a base table that does not cannot
+refresh on the node that takes over after a failover. QuestDB runs the
+statement, and logs an advisory when the view replicates while its base table
+replicates nowhere.
 
 ## Example
 

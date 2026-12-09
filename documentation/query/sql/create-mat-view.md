@@ -26,7 +26,7 @@ AS
         [ TTL n timeUnit ] ]
   [ EXPIRE ROWS expirePolicy [ CLEANUP EVERY duration ] ]
   [ OWNED BY ownerName ]
-  [ REPLICATE TO ( ( destination [, destination ...] ) | NONE ) ]
+  [ REPLICATE TO { ( destination [, destination ...] ) [ WITHOUT HA ] | NONE } ]
 }
 ```
 
@@ -61,7 +61,7 @@ Where:
 | `TTL` | Retention period for view data |
 | `EXPIRE ROWS` | Row-level retention for passthrough views (see below) |
 | `OWNED BY` | Gives the creator's permissions to another user, group, or service account (Enterprise) |
-| `REPLICATE TO` | The object stores the view replicates to, independent of its base table's. Without it, the view takes the destinations in [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto). See [Replication destinations](/docs/high-availability/replication-destinations/) (Enterprise) |
+| `REPLICATE TO` | The object stores the view replicates to, independent of its base table's, with the same rules as in [`CREATE TABLE`](/docs/query/sql/create-table/#replicate-to). Without it, the view takes the destinations in [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto). See [Replication destinations](/docs/high-availability/replication-destinations/) (Enterprise) |
 
 ## Rules and defaults
 

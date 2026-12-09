@@ -47,8 +47,10 @@ needs the `SWITCH ROLE` permission.
   switch; 4.0.0 added the `SWITCH ROLE` permission and the refusal of a demote
   that would abandon un-uploaded transactions.
 - Both nodes configured for [replication](/docs/high-availability/setup/) with
-  the same `replication.object.store`, and the same named locations when tables
-  use [replication destinations](/docs/high-availability/replication-destinations/).
+  the same `replication.object.store`. When tables use
+  [replication destinations](/docs/high-availability/replication-destinations/),
+  the node to promote also declares the same named locations, or it does not
+  upload to them until its configuration is fixed.
 - The replica caught up. On the primary, the
   `questdb_replication_pending_upload_txn` metric reads `0`; on the replica, no
   table is suspended and the WAL lag is nil.
@@ -135,12 +137,16 @@ Once the old primary is repaired, start it with `replication.role=replica`. It
 rejoins as a replica; any transactions it committed but never uploaded are
 superseded by the new primary's stream.
 
-When tables replicate to
-[several destinations](/docs/high-availability/replication-destinations/#failover-with-several-destinations),
-the promotion checks every destination in use and is refused while any of them
-is unreachable, missing from this node's configuration, or holds transactions
-the replica has not applied. A destination that holds tables that need high
-availability must therefore be as reliable as `default`.
+When tables also replicate to
+[named locations](/docs/high-availability/replication-destinations/#failover),
+the switch still checks and takes over `default` only: an unreachable or
+misconfigured named location never delays or refuses it. The new primary takes
+over the named locations in the background, and fills their gaps from
+`default`. Tables without `default` lose their writer: a table that left
+`default` is a read-only
+[frozen table](/docs/high-availability/replication-destinations/#tables-without-high-availability)
+on the new primary, and a table that never replicated to `default` is not there
+at all.
 
 ## Choosing the timeout
 
