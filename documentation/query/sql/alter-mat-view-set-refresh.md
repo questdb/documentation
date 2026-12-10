@@ -85,11 +85,10 @@ ALTER MATERIALIZED VIEW trades_hourly SET REFRESH MANUAL;
 ### PERIOD and REFRESH LIMIT
 
 On a view with a
-[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/), a `PERIOD`
-refreshed by a timer, which is any strategy apart from `MANUAL`, requires a limit
-that covers the period's `LENGTH` plus its `DELAY`, plus the daylight saving time
-step of its `TIME ZONE`. A shorter limit fails, with the error pointing at
-`PERIOD`:
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/) and any
+refresh strategy apart from `MANUAL`, a `PERIOD` requires a limit that covers
+the period's `LENGTH`, its `DELAY`, and the daylight saving step of its
+`TIME ZONE`. A shorter limit fails, with the error pointing at `PERIOD`:
 
 ```questdb-sql title="Refused: the view's 1-hour limit cannot cover a 1-day period"
 -- trades_daily has REFRESH LIMIT 1 HOUR
@@ -100,7 +99,8 @@ ALTER MATERIALIZED VIEW trades_daily SET REFRESH EVERY 1h PERIOD (LENGTH 1d DELA
 REFRESH LIMIT must cover PERIOD LENGTH plus DELAY for a materialized view that refreshes on a period timer [refreshLimitHours=1, minRefreshLimitHours=26]
 ```
 
-Set a longer limit first, or use `MANUAL`. See
+Set a longer limit first, or use `MANUAL`. A limit that only just passes the
+check can still lose data, so leave a generous margin. See
 [Limits on period views](/docs/query/sql/alter-mat-view-set-refresh-limit/#limits-on-period-views).
 
 ## Permissions (Enterprise)

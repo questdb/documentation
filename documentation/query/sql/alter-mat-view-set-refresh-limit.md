@@ -101,16 +101,16 @@ how far a backfill can go. See
 ## Limits on period views
 
 On a view with a [`REFRESH PERIOD`](/docs/query/sql/create-mat-view/#period-clause)
-that a period timer refreshes, which is any refresh strategy apart from
-`MANUAL`, the limit must cover the period's `LENGTH` plus its `DELAY`. With a
-`TIME ZONE` that observes daylight saving time, the limit must also cover the
-zone's daylight saving step, which is one hour in most cases. A limit in months
-or years always covers the period.
+and any refresh strategy apart from `MANUAL`, the limit must cover the period's
+`LENGTH` plus its `DELAY`. With a `TIME ZONE` that observes daylight saving
+time, the limit must also cover the zone's daylight saving step, usually one
+hour. A limit in months or years always covers the period.
 
-Without this rule, the view could miss data. QuestDB refreshes each period
-`DELAY` after the period ends: with `LENGTH 1d DELAY 2h`, it refreshes May 1 at
-02:00 on May 2. At that point, a 1-day limit reaches back only to about 02:00 on
-May 1, so the view can end up without the first two hours of May 1.
+QuestDB refuses a shorter limit because the view could then miss data. QuestDB
+refreshes each period `DELAY` after the period ends: with `LENGTH 1d DELAY 2h`,
+it refreshes May 1 at 02:00 on May 2. At that point, a 1-day limit reaches back
+only to about 02:00 on May 1, so the view can end up without the first two hours
+of May 1.
 
 ```questdb-sql title="A daily period view in Berlin"
 CREATE MATERIALIZED VIEW trades_berlin
@@ -120,13 +120,27 @@ SELECT timestamp, symbol, avg(price) AS avg_price FROM trades SAMPLE BY 1h;
 -- Fails: needs 24h + 2h + 1h for daylight saving time = 27 hours
 ALTER MATERIALIZED VIEW trades_berlin SET REFRESH LIMIT 1 DAY;
 
--- Succeeds
+-- Passes the check, but leaves no margin
 ALTER MATERIALIZED VIEW trades_berlin SET REFRESH LIMIT 27 HOURS;
+
+-- Passes the check, with a margin
+ALTER MATERIALIZED VIEW trades_berlin SET REFRESH LIMIT 2 DAYS;
 ```
 
 ```text title="Error"
 REFRESH LIMIT must cover PERIOD LENGTH plus DELAY plus 1 hour for daylight saving time in the TIME ZONE for a materialized view that refreshes on a period timer [refreshLimitHours=24, minRefreshLimitHours=27]
 ```
+
+:::warning The minimum limit is not a safe limit
+
+The check is a hard minimum: it refuses only limits that are too short in every
+case. A limit at or just above the minimum can still lose data. When refreshes fall behind, for
+example during a long refresh of the same view while new rows keep arriving,
+the oldest buckets of a just-completed period can already be older than the
+limit, and refresh skips them for good. Leave a generous margin over the
+minimum, such as an extra day.
+
+:::
 
 The rule applies to this statement and to
 [`ALTER MATERIALIZED VIEW SET REFRESH`](/docs/query/sql/alter-mat-view-set-refresh/)
