@@ -32,9 +32,10 @@ For a tuning guide, see the
 
 The most local WAL the primary keeps for one named location that has not
 received it yet, for example while the location cannot be reached, counting
-only the tables that also replicate to `default`. Past the cap, the location
-turns `LAGGING_RELEASED`, and the primary stops keeping that WAL for it. Once
-the location can be reached again, it catches up from `default`. Tables
+only the tables that also replicate to `default`. Past the cap, the primary
+stops keeping that WAL for the location, which turns `LAGGING_RELEASED`, or
+stays `UNREACHABLE` if the primary never started uploading to it. Once the
+location can be reached again, it catches up from `default`. Tables
 without `default` keep their local WAL whatever the cap, and a node without
 `replication.object.store` applies no cap. `0` disables the cap. See
 [Named destinations follow default](/docs/high-availability/replication-destinations/#named-destinations-follow-default).

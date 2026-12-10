@@ -41,15 +41,17 @@ The last clause sets where following starts:
 | Clause           | Following starts                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | none             | Right after the last source transaction the table applied                                              |
-| `AT 'timestamp'` | At the first source transaction committed at or after this time. This is the commit time, not a timestamp in the rows |
+| `AT 'timestamp'` | At the first source transaction committed at or after this time. This is the commit time, not a timestamp in the rows. A time before the oldest transaction the source still holds starts at that transaction, and a time after its last one works as `FROM LATEST` |
 | `FROM LATEST`    | After the source table's last transaction. Earlier transactions are skipped                            |
-| `FROM BACKUP`    | With the source's latest backup of the table, followed by the WAL after it                             |
+| `FROM BACKUP`    | With the source's latest backup of the table that its WAL continues, followed by the WAL after it      |
 
 ## Description
 
 The statement checks the source table and records the new binding as a
 transaction of the remote table, which replicates to the replicas like every
 other change. The primary then follows the source from the new starting point.
+A resume while the table is being seeded cancels that seed and takes its
+place.
 
 Without a clause, the statement continues exactly where the table stopped. It
 fails when that is not possible, and asks for `AT`, `FROM LATEST` or
@@ -64,33 +66,35 @@ fails when that is not possible, and asks for `AT`, `FROM LATEST` or
 ### FROM BACKUP
 
 `FROM BACKUP` fills a gap with the source's latest backup of the table, while
-keeping the remote table's older data. The remote table drops the partitions
+keeping the remote table's other data. The remote table drops the partitions
 that the backup holds, in one transaction, then copies the backup's rows in
-their place, in transactions of up to 100,000 rows. Every partition older than
-the backup stays as it is. When the remote table holds no partition older than
-the backup, it replaces the whole table. Following then continues with the WAL
-after the backup.
+their place, in transactions of up to 100,000 rows. Every partition the backup
+does not hold stays as it is. When the remote table holds no partition older
+than the backup, it replaces the whole table. Following then continues with
+the WAL after the backup.
 
 While the copy runs, queries see the dropped partitions empty, then filling.
 
 The statement returns once the copy is complete. It fails when the source has
-no backup of the table, or the backup holds cold storage partitions. Because
-it replaces data, materialized views and live views over the table are
-invalidated.
+no backup of the table that its WAL continues, with
+`cannot resume remote table from backup`, or when the backup holds cold
+storage partitions. Because it replaces data, materialized views and live
+views over the table are invalidated.
 
 ### Gaps
 
 `AT` and `FROM LATEST` can skip source transactions, and so can a backup that
-starts after the newest data of the remote table. Following a different source
-table always counts as a gap. The remote table then lacks the rows of the
-skipped transactions. The most recent gap is in
+starts after the newest data of the remote table. With `AT` or `FROM LATEST`,
+following a different source table always counts as a gap. The remote table
+then lacks the rows of the skipped transactions. The most recent gap is in
 [`remote_tables()`](/docs/query/functions/meta/#remote_tables):
 
 - `gap_from_txn` and `gap_from_ts`: the last source transaction the table
   applied before the gap, and its commit time
 - `gap_to_txn`: the first source transaction the table applied after the gap
-- `gap_to_ts`: the commit time following resumed from; for `FROM BACKUP`, the
-  time of the backup
+- `gap_to_ts`: for `AT`, the commit time of the first source transaction
+  applied after the gap; for `FROM LATEST`, the commit time of the source's
+  last transaction at the resume; for `FROM BACKUP`, the time of the backup
 
 A resume without a gap clears them.
 
@@ -103,14 +107,20 @@ overlaps.
 
 The source table must match the remote table in partitioning, in the name and
 type of the designated timestamp, and in the type of every column the two have
-in common. Columns that exist on only one side are allowed.
+in common. Columns that exist on only one side are allowed. A column that only
+the remote table has keeps its type: if the source later adds a column of that
+name with another type, the remote table is suspended as malformed.
 
 The values of `SYMBOL` columns stay correct across the change: after the
 remote table starts following a different source table, or skips
 transactions, it maps the source's symbols to its own by value. To build that
-mapping, a table with `SYMBOL` columns needs a backup of the source table when
-the source no longer holds the table's WAL from its first transaction. Without
-one, the statement fails and asks for a backup on the source.
+mapping, a table with `SYMBOL` columns needs a backup of the source table that
+is no later than the point following resumes from, and that the source's WAL
+continues. Only when the source still holds the table's WAL from its creation
+is no backup needed. Without such a backup, the statement fails with
+`cannot resume remote table with SYMBOL columns`. When the source has only
+backups after that transaction, as for an `AT` in the past, the error asks for
+a later `AT` or `FROM LATEST`. Otherwise it asks for a backup on the source.
 
 ### Where it runs
 

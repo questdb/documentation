@@ -67,8 +67,11 @@ The statement fails, and the table keeps its set, when:
 - the set leaves out `default` without `WITHOUT HA` on a node with
   `replication.object.store`: `cluster has HA replication (default); include
   'default' in SET REPLICATION TO or specify WITHOUT HA explicitly`
-- no table used the location yet, and it cannot be reached, does not support
-  conditional writes, or holds another database's data
+- the primary is not uploading to the location yet, and it cannot be reached,
+  does not support conditional writes, or holds another database's data
+- the location is `CONFIG_MISMATCH` in
+  [`replication_locations()`](/docs/query/functions/meta/#replication_locations):
+  this node does not declare it, or declares it at another place
 - the table is a frozen table on a node that took over the primary role
 - the node is a replica
 

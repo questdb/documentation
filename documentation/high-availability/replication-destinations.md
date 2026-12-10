@@ -211,10 +211,10 @@ The WAL cleaner later removes what the table left in the destination, after a
 retention period during which [`RESTORE TABLE`](/docs/query/sql/restore-table/)
 can still bring it back, see [WAL cleanup](#wal-cleanup).
 
-The first time any table uses a named location, the primary checks that the
-location can be reached, supports conditional writes, and holds no other
-database's data. If it does not, the statement fails and the table keeps its
-set.
+When a table joins a named location that the primary is not uploading to yet,
+such as one no table used before, the primary first checks that the location
+can be reached, supports conditional writes, and holds no other database's
+data. If it does not, the statement fails and the table keeps its set.
 
 ## Named destinations follow default
 
@@ -232,9 +232,10 @@ that also replicate to `default`, at
 [`replication.destination.max.local.wal.bytes`](/docs/configuration/database-replication/#replicationdestinationmaxlocalwalbytes),
 10 GiB by default:
 
-1. Past the cap, the location turns `LAGGING_RELEASED`. For those tables, the
-   primary stops keeping local WAL for the location, because `default` already
-   holds that WAL.
+1. Past the cap, the primary stops keeping those tables' local WAL for the
+   location, because `default` already holds it. A location that went down
+   while the primary was uploading to it turns `LAGGING_RELEASED`. One the
+   primary never started uploading to stays `UNREACHABLE`.
 2. Once the location can be reached again, it turns `CATCHING_UP`. The primary
    copies each table's missing WAL from `default` into it. If `default` has
    already cleaned that WAL up, the table joins the location again with a new
@@ -269,7 +270,8 @@ High availability works as before, with `default` as its only store:
   location that the promoted node does not declare, or declares at another
   place, shows `CONFIG_MISMATCH` in `replication_locations()` and receives
   nothing until a `reload_config()` fixes its address. Meanwhile the primary
-  keeps no local WAL for it, for the tables that also replicate to `default`.
+  keeps no local WAL for it, for the tables that also replicate to `default`,
+  and a statement that would add a table to it fails.
 - **Demotion** with `SWITCH ROLE TO REPLICA` uploads what tables owe
   `default`, and does not wait for named locations. It also waits for every
   `SET REPLICATION` the tables have committed but not applied yet. A demotion
@@ -304,12 +306,14 @@ lives on the primary, and for `WITHOUT HA` also in its named locations.
 - **After a failover, or after the primary is demoted and promoted again**,
   such tables are frozen on the new primary as well, including the old
   primary's own tables. This keeps two nodes from writing different histories
-  of one table. Writes, schema changes and `SET REPLICATION` fail with
+  of one table. Writes, schema changes, storage policy changes,
+  `SET REPLICATION` and `REFRESH MATERIALIZED VIEW` fail with
   `table is frozen read-only after leaving replication; drop it or copy via CREATE TABLE ... AS (SELECT ...)`.
 
 A frozen table can be queried and dropped, and on a primary also renamed.
-Dropping it drops only that node's copy. To write to its data again, copy it
-into a new table:
+Dropping or renaming it changes only that node's copy. Its storage policy no
+longer runs, and a frozen materialized view no longer refreshes. To write to
+its data again, copy it into a new table:
 
 ```questdb-sql title="Make a writable copy of a frozen table"
 CREATE TABLE scratch_copy AS (SELECT * FROM scratch);
@@ -324,9 +328,12 @@ a replica, the replicated table wins: the replica renames its frozen table to
 `<name>_frozen_<txn>`, and the `questdb_replication_renamed_frozen_tables`
 metric counts it until you drop or rename it.
 
-After a failover, the new primary marks the named-location directories of the
-old primary's `WITHOUT HA` tables as left. Their data stays there for the
-[retention period](#wal-cleanup), so `RESTORE TABLE` can still copy them.
+After a failover, the new primary uploads nothing for the old primary's
+`WITHOUT HA` tables. In their named locations, the directory of a table that
+the new primary holds as a frozen table stays as it is. The directory of a
+table it does not have is marked as left by the WAL cleaner, and kept for the
+[retention period](#wal-cleanup). Either way, `RESTORE TABLE` can still copy
+the table from there.
 
 ## Backups
 
@@ -466,7 +473,7 @@ keeps for it:
 | Status             | Meaning                                                                                                 | Action                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `ACTIVE`           | The primary uploads to the location. Uploads may still be failing and retrying, see below              | None, unless the metrics below say otherwise                               |
-| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries      | Restore access. Watch `pending_wal_bytes`                                 |
+| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries. Past the local WAL cap, it keeps no local WAL for the location's tables that also replicate to `default` | Restore access. Watch `pending_wal_bytes`                                 |
 | `LAGGING_RELEASED` | The local WAL cap was reached. The location lags until it can be reached again                          | Restore access. The location then catches up from `default`               |
 | `CATCHING_UP`      | The location is filling its gap from `default`                                                          | None                                                                       |
 | `FENCED`           | Another writer took the location over. Uploads to it stopped                                            | Stop the other writer, for example a second cluster configured with the same place, then restart this node or switch roles |
@@ -498,7 +505,7 @@ describe each table. Alert on these metrics when they stay above zero, see
 | `questdb_replication_suspended_remote_tables`          | Remote tables that stopped following their source                                                 |
 | `questdb_replication_remote_tables_lag_txn_max`        | The most source transactions any remote table has not taken yet                                   |
 | `questdb_replication_unreachable_remote_sources`       | Sources that cannot be read. Their remote tables are not updated                                  |
-| `questdb_replication_cleaner_participating_instances`  | Backup instances that take part in a destination's WAL cleanup. `0` means it has no backups, so its WAL is never cleaned |
+| `questdb_replication_cleaner_participating_instances`  | Backup instances that take part in a destination's WAL cleanup. `0` while no instance has taken `replication.primary.cleaner.backup.window.count` backups there, and its WAL is not cleaned meanwhile |
 
 ## Permissions
 
@@ -511,7 +518,7 @@ describe each table. Alert on these metrics when they stay above zero, see
 | `RESTORE TABLE`                                                                             | `RESTORE TABLE` and `CREATE TABLE`, plus `REPLICATION` when the restored table's set differs from the one in `replication.new.tables.replicate.to` |
 | `BACKUP TABLE`                                                                              | `BACKUP TABLE` on each table                                   |
 | `BACKUP FORGET INSTANCE`                                                                    | `BACKUP DATABASE`                                              |
-| `replication_locations()`                                                                   | `REPLICATION`                                                  |
+| `replication_locations()`                                                                   | `REPLICATION` or `SYSTEM ADMIN`                                |
 
 `REPLICATION` decides where data goes and where it comes from, so it is a data
 egress control. `REPLICATION` and `RESTORE TABLE` are database permissions

@@ -12,8 +12,9 @@ Restores one table from a
 into a new table, online, without a restart and without touching other tables.
 Use it to bring back a table that was dropped by mistake, to look at a table as
 it was before a bad write, or to copy a table that another QuestDB writes. The
-restore takes the newest suitable backup of the table in that destination and
-replays the WAL after it, up to the position you ask for.
+restore starts from the backup of the table in that destination that is
+closest to the position you ask for, at or before it, and replays the WAL
+after it, up to that position.
 
 :::note
 
@@ -68,7 +69,7 @@ The statement returns once the table is restored and published under
 writes to one do not reach the other.
 
 The statement runs on a primary, or on a node without a replication role. A
-replica refuses it.
+replica or a read-only instance refuses it.
 
 ### Destinations of the new table
 
@@ -85,6 +86,10 @@ of its data. The statement fails, and asks you to name the destinations with
   `REPLICATE TO NONE`
 - the backup the restore starts from records a later change of destinations
   than the restored position
+
+It also fails when that set names a location that remote tables of this node
+follow:
+`replication location is the source of a remote table, it cannot also be a destination`.
 
 To restore a table only to look at it, use `REPLICATE TO NONE`, and give it
 destinations with
@@ -108,12 +113,17 @@ the default settings and daily backups. See
 In this cluster's own locations, a name finds the table of that name that
 exists now, when it replicates to `location`. When no table of that name
 exists, it finds a table of that name that was dropped or left `location`. The
-statement fails and lists the table directories, each with `(dropped at ...)`
-or `(left this location at ...)`, when:
+statement fails when:
 
-- a table of that name exists now but does not replicate to `location`
+- a table of that name exists now but does not replicate to `location`:
+  `table '<name>' does not replicate to '<location>'`, followed by the
+  directories of the tables of that name that were dropped or left it, if
+  any
 - several dropped tables had that name, or the table left the location and
-  joined it again
+  joined it again. The error lists their directories
+
+Each listed directory comes with `(dropped at ...)` or
+`(left this location at ...)`.
 
 To restore an earlier table while a table of the same name exists, name its
 directory.

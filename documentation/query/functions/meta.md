@@ -703,7 +703,7 @@ QuestDB Enterprise only.
 | `remote_table`          | STRING    | Name of the followed table, as given when the table was created or last resumed. A rename in the source does not change it |
 | `remote_dir`            | STRING    | Directory of the followed table in the source                                                        |
 | `state`                 | STRING    | See below                                                                                            |
-| `source_epoch`          | LONG      | How many times the table was bound to a source: `1` at creation, plus one for each `RESUME REMOTE` or new seed that changed the binding |
+| `source_epoch`          | LONG      | How many times the table was bound to a source: `1` at creation, plus one for each `RESUME REMOTE`, and for each new seed after which the table maps `SYMBOL` values by value |
 | `last_source_txn`       | LONG      | Last source transaction the table took                                                               |
 | `applied_source_txn`    | LONG      | Last source transaction applied to the table's data on this node                                     |
 | `source_first_txn`      | LONG      | Oldest transaction the source still holds, from the last poll. `null` when not known on this node    |
@@ -714,7 +714,7 @@ QuestDB Enterprise only.
 | `gap_from_txn`          | LONG      | Last source transaction applied before the most recent gap, see [`RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/#gaps). `null` without a gap |
 | `gap_to_txn`            | LONG      | First source transaction applied after the gap                                                       |
 | `gap_from_ts`           | TIMESTAMP | Commit time of `gap_from_txn`                                                                        |
-| `gap_to_ts`             | TIMESTAMP | Commit time following resumed from; for `RESUME REMOTE ... FROM BACKUP`, the time of the backup      |
+| `gap_to_ts`             | TIMESTAMP | Where following resumed: for `AT`, the commit time of `gap_to_txn`; for `FROM LATEST`, the commit time of the source's last transaction at the resume; for `FROM BACKUP`, the time of the backup |
 | `symbol_diverged`       | BOOLEAN   | `true` once the table's `SYMBOL` keys no longer match the source's, so the primary maps the source's values to its own by value. A `RESUME REMOTE` or a new seed can set it |
 | `error_message`         | STRING    | Why the table is suspended, cannot reach its source, or cannot be seeded                             |
 
@@ -727,7 +727,7 @@ QuestDB Enterprise only.
 | `UNREACHABLE`  | The source cannot be read. The table keeps serving its data                                              |
 | `UNCONFIGURED` | This node does not declare the source location. Add it and run [`reload_config()`](#reload_config)        |
 | `SUSPENDED`    | The table stopped following. `error_message` says why, see [Changes on the source side](/docs/query/sql/create-remote-table/#changes-on-the-source-side) |
-| `REPLICA`      | This node is a replica: it receives the table through `default`, and only the primary reads the source   |
+| `REPLICA`      | This node is a replica: it receives the table through `default`, and only the primary reads the source. A replica shows a table whose WAL apply is suspended as `SUSPENDED` |
 
 **Examples:**
 
@@ -745,8 +745,10 @@ WHERE state <> 'FOLLOWING' OR source_lag_txn > 1000;
 and for each location the cluster uses that this node does not declare, with
 its role and status. See
 [Replication destinations](/docs/high-availability/replication-destinations/#monitoring).
-It is available in QuestDB Enterprise only, and needs the `REPLICATION`
-permission. A replica refuses it.
+It is available in QuestDB Enterprise only, and needs the `REPLICATION` or
+the `SYSTEM ADMIN` permission. On a replica, which uploads nothing, it lists
+only `default` and the declared locations, each as `ACTIVE`, with the number
+of tables that use them.
 
 **Arguments:**
 
@@ -771,7 +773,7 @@ permission. A replica refuses it.
 | Status             | Meaning                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `ACTIVE`           | The primary uploads to the location. Uploads may still fail and be retried: watch `questdb_replication_up_failing_tables`. `default` is always `ACTIVE`: losing it stops the primary |
-| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries. Local WAL is kept for the location |
+| `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries. Local WAL is kept for the location, but past `replication.destination.max.local.wal.bytes` no longer for its tables that also replicate to `default` |
 | `LAGGING_RELEASED` | The local WAL kept for the location passed `replication.destination.max.local.wal.bytes`. The location catches up from `default` once it can be reached |
 | `CATCHING_UP`      | The location is filling its gap from `default`                                                  |
 | `FENCED`           | Another writer took the location over. Uploads to it stopped                                    |

@@ -60,30 +60,34 @@ one backup method, the cleaner simply ignores the source that has no history.
 
 ## Verifying cleanup is running
 
-Search the QuestDB logs for `wal::uploader::cleaner`. Each cleanup cycle logs a
-line like:
+Search the QuestDB logs for `wal::uploader::cleaner`. Each cleanup cycle logs,
+for each destination, the history it read and the start of the cleanup:
 
 ```
-prune requested [c=1, trigger=backup, instance=door-echo-yoyo, backup_ts=1771597937483926 (2026-02-20T14:32:17.483926Z), tables=42]
+backup history read [destination=default, participating_instances=2, stalest_instance=door-echo-yoyo, stalest_newest_backup=1771597937483926]
+prune requested [c=1, destination=default, instances=2]
 ```
 
 Key fields:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | Which source determined the boundary (`backup` or `checkpoint`). |
-| `instance` | The backup instance name whose entry set the boundary. |
-| `backup_ts` | Timestamp of the boundary entry. Data up to and including this entry is deleted. |
-| `tables` | Number of tables processed in this cycle. |
+| `destination` | The destination this cleaner works on: `default`, or a named location. |
+| `participating_instances` | Instances with at least N entries in the destination, which take part in the cleanup. |
+| `stalest_instance` | The participating instance whose newest entry is the oldest. |
+| `stalest_newest_backup` | That entry's timestamp, in epoch microseconds. While it stays the same across cycles, that instance holds the boundary back. |
+| `instances` | Instances in the history the cleanup uses. |
 
 If the cleaner does not have enough history to act, it logs:
 
 ```
-insufficient backup history, skipping WAL cleanup [backup_window_count=5, history={door-echo-yoyo:3, park-sugar-system:2}]
+insufficient backup history, skipping WAL cleanup [destination=default, backup_window_count=5, history={door-echo-yoyo:3, park-sugar-system:2}]
 ```
 
 This means no instance has reached the N-entry threshold yet. Check that
-backups or checkpoints are running successfully.
+backups or checkpoints are running successfully. The first time this happens
+for a destination, the cleaner also logs a critical
+`replication destination has no backups to clean its WAL by` message.
 
 You can find a node's backup instance name by running:
 
@@ -354,7 +358,7 @@ cleanup deletes its backups. See
 
 ### Cleanup boundary not advancing
 
-If the `backup_ts` in the cleaner log stays the same across cycles:
+If `stalest_newest_backup` in the cleaner log stays the same across cycles:
 
 - An instance may have stopped producing new backups or checkpoints. Check that
   all active nodes are backing up on schedule.

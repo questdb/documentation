@@ -74,9 +74,9 @@ Tells the WAL cleaner and backup cleanup to stop waiting for a backup
 instance that no longer takes backups, such as a replica that was scaled down.
 Without it, the
 [WAL cleaner](/docs/high-availability/wal-cleanup/) keeps the WAL that
-instance's backups need until
+instance's backups need, until
 [`replication.primary.cleaner.backup.instance.stale.ttl`](/docs/configuration/database-replication/#replicationprimarycleanerbackupinstancestalettl)
-expires.
+has passed and another instance has newer backups of the table.
 
 ```questdb-sql
 BACKUP FORGET INSTANCE 'replica-3';
@@ -90,11 +90,17 @@ the instance as forgotten, as of now, in that location:
 
 - The WAL cleaner no longer waits for the instance's backups taken before
   that time.
-- Backup cleanup deletes those backups.
+- Backup cleanup deletes those backups, and releases their hold on
+  [cold storage](/docs/concepts/cold-storage/) objects, which cold storage can
+  then remove once nothing else refers to them.
+- A full-node restore no longer starts from them, or restores a table from
+  them, even before cleanup deletes them. Neither does a
+  [remote table](/docs/query/sql/create-remote-table/) that follows the
+  location.
 - If the instance takes a backup again later, it takes part again from that
   backup on.
 
-The statement is refused on a replica.
+The statement is refused on a replica and on a read-only instance.
 
 ### BACKUP ABORT
 

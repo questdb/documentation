@@ -56,36 +56,41 @@ start. Otherwise it copies the source's latest backup of the table and
 continues with the WAL after it. From then on, it applies the source's new
 transactions as they arrive.
 
-Until the first data arrives, a query on the primary fails with an error that
-says the table is being seeded, rather than returning an empty result.
+Until this first seed is complete, a query on the primary fails with an error
+that says the table is being seeded, rather than returning partial or empty
+results. During a later seed, queries keep running while the seed replaces
+the data.
 
 The statement fails when:
 
 - `source` is `default`, is not a declared location, or is listed in
-  [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto).
-  A location is either a destination or a source on a node, never both
+  [`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto)
+- `source` is a destination this primary uploads to:
+  `replication location is a destination, it cannot also be a source`. A
+  location is either a destination or a source on a node, never both
 - the source holds this database's own data
 - the source table does not exist, cannot be read, is a view or a
   materialized view, or is itself a remote table. Follow the table it follows
   instead
 - the source no longer holds the table's WAL from its creation and has no
   backup of it to start from, or the backup holds cold storage partitions
+- `IF NOT EXISTS` is given, and a table of that name exists that is not a
+  remote table
 - the node is a replica
 
 ### What the table follows
 
 The primary applies the source's transactions to the remote table in order,
-and merges consecutive inserts into fewer local transactions, of up to 64
-source transactions or 100,000 rows each:
+and merges consecutive inserts into fewer local transactions:
 
 - **Replayed**: inserted rows, schema changes such as adding, dropping,
-  renaming or retyping a column, deduplication changes, `TRUNCATE`, and
-  `UPDATE` statements without a `FROM` clause or a subquery.
-- **Ignored**: renaming the source table, partition operations such as
+  renaming or retyping a column, index and symbol capacity changes,
+  deduplication changes, `SQUASH PARTITIONS`, `TRUNCATE`, and `UPDATE`
+  statements that read no other table.
+- **Ignored**: renaming the source table, other partition operations such as
   `DROP PARTITION`, storage policies, TTL, cold storage moves, and
   `SET REPLICATION`. The remote table keeps its own name and partitions.
-- **Suspends the table**: an `UPDATE` with a `FROM` clause or a subquery, and
-  the other cases in
+- **Suspends the table**: statements it cannot replay, see
   [Changes on the source side](#changes-on-the-source-side).
 
 ### Read-only
@@ -117,7 +122,9 @@ with the same rules as for any table partitioned like the source table.
 
 Only the primary reads the source. It writes what it reads into the remote
 table, an ordinary WAL table of this cluster, which replicates to the replicas
-through `default` like any other table. The source is read once, whatever the
+through `default`, whatever `replication.new.tables.replicate.to` says. A
+remote table takes no `REPLICATE TO` clause, and its destinations cannot be
+changed. The source is read once, whatever the
 number of replicas, and the replicas need neither the source's address nor
 its credentials. Declare the source on the nodes that may be promoted: a new
 primary continues following from the last source transaction the old one
@@ -138,14 +145,15 @@ remote table needs `backup.object.store`.
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Schema change                                          | Applied                                                                                            | Nothing to do                                                       |
 | Table renamed                                          | Not affected. It follows the table, not the name. `remote_table` in `remote_tables()` and `SHOW CREATE TABLE` keep the name the table was created or last resumed with | Nothing to do                                                       |
-| Source unreachable for a while                         | Keeps serving its data, and catches up once the source is back                                     | Restore access before the source cleans up WAL the table still needs |
-| Source cleaned up WAL the table had not reached yet    | Seeds again from the source's latest backup. Suspended instead when the table holds older partitions than that backup, which a new seed would lose | [`RESUME REMOTE ... FROM BACKUP`](/docs/query/sql/alter-table-resume-remote/) keeps the older partitions |
+| Source unreachable for a while, or its files cannot be read | Keeps serving its data, retries, and catches up once the source is back. `remote_tables()` shows it as `UNREACHABLE` | Restore access before the source cleans up WAL the table still needs |
+| Source cleaned up WAL the table had not reached yet    | Seeds again from the source's latest backup. Suspended instead when the table holds older partitions than that backup, which a new seed would lose, or when the backup holds cold storage partitions. Without a backup, it retries, and `error_message` in `remote_tables()` says why | [`RESUME REMOTE ... FROM BACKUP`](/docs/query/sql/alter-table-resume-remote/) keeps the older partitions. Without a backup, take one on the source |
 | Table dropped, or left the source location             | Applies what the source still holds, then is suspended. It keeps its data and stays queryable      | `RESUME REMOTE` to the table's successor with `AT`, `FROM LATEST` or `FROM BACKUP`, or drop the remote table |
 | Table rebased with `REBASE WAL`                        | Suspended                                                                                          | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
 | Source now holds another database                      | Suspended. Data from another database never mixes in                                               | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
 | Source holds fewer transactions than the table has     | Suspended                                                                                          | Find out why the source went back, then `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP` |
-| A source WAL segment is malformed                      | Suspended. Other tables are not affected                                                           | Repair the source, then `RESUME WAL`. Or skip the segment with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
-| `UPDATE` with a `FROM` clause or a subquery            | Suspended                                                                                          | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| A source WAL segment is malformed                      | Suspended: `a source WAL segment is malformed or corrupt`. Other tables are not affected            | Repair the source, then `RESUME WAL`. Or skip the segment with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| An `UPDATE` that reads another table, through `FROM`, a join or a subquery; `ATTACH PARTITION`; an `UPDATE` of a `SYMBOL` column while `symbol_diverged` is `true` | Suspended: `the source table executed a SQL statement that cannot be replayed on a remote table` | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| `ALTER COLUMN ... TYPE SYMBOL`                         | Suspended, with the same reason                                                                    | Create the remote table again: `RESUME REMOTE` refuses a column whose type differs from the source's |
 | Writer runs a newer version with a WAL event this one does not know | Suspended                                                                             | Upgrade this cluster                                                |
 
 The reason for a suspension is in
@@ -164,9 +172,10 @@ over the table are invalidated, as after `REBASE WAL`.
 
 ### Limits
 
-- The source must be a named location of the writer. A writer's `default`
-  cannot serve as a source, because its backups are elsewhere and its WAL
-  cleanup depends on the writer's local checkpoints.
+- Follow a named location of the writer rather than its `default`. The
+  writer keeps the backups of its `default` elsewhere, in
+  `backup.object.store`, and cleans up its WAL after its own checkpoints, so a
+  remote table that falls behind may find no starting point to seed from.
 - A source table whose backups hold cold storage partitions cannot be seeded
   from them.
 - New tables in a source do not appear locally on their own. Create each
