@@ -82,12 +82,33 @@ ALTER MATERIALIZED VIEW trades_hourly SET REFRESH MANUAL;
 | Pending refresh | Completes before new strategy takes effect |
 | Timer reset | `EVERY` schedule resets based on `START` time |
 
+### PERIOD and REFRESH LIMIT
+
+On a view with a
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/), a `PERIOD`
+refreshed by a timer, which is any strategy apart from `MANUAL`, requires a limit
+that covers the period's `LENGTH` plus its `DELAY`, plus the daylight saving time
+step of its `TIME ZONE`. A shorter limit fails, with the error pointing at
+`PERIOD`:
+
+```questdb-sql title="Refused: the view's 1-hour limit cannot cover a 1-day period"
+-- trades_daily has REFRESH LIMIT 1 HOUR
+ALTER MATERIALIZED VIEW trades_daily SET REFRESH EVERY 1h PERIOD (LENGTH 1d DELAY 2h);
+```
+
+```text title="Error"
+REFRESH LIMIT must cover PERIOD LENGTH plus DELAY for a materialized view that refreshes on a period timer [refreshLimitHours=1, minRefreshLimitHours=26]
+```
+
+Set a longer limit first, or use `MANUAL`. See
+[Limits on period views](/docs/query/sql/alter-mat-view-set-refresh-limit/#limits-on-period-views).
+
 ## Permissions (Enterprise)
 
-Changing refresh settings requires the `ALTER MATERIALIZED VIEW` permission:
+Changing refresh settings requires the `SET REFRESH TYPE` permission:
 
-```questdb-sql title="Grant alter permission"
-GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
+```questdb-sql title="Grant permission to change the refresh strategy"
+GRANT SET REFRESH TYPE ON trades_hourly TO user1;
 ```
 
 ## Errors
@@ -96,7 +117,8 @@ GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
 | ----- | ----- |
 | `materialized view does not exist` | View with specified name doesn't exist |
 | `invalid interval` | Timer interval is invalid or below minimum (`1m`) |
-| `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission (Enterprise) |
+| `REFRESH LIMIT must cover PERIOD LENGTH plus DELAY` | The view's `REFRESH LIMIT` is too short for the new `PERIOD`. See [PERIOD and REFRESH LIMIT](#period-and-refresh-limit) |
+| `permission denied` | Missing `SET REFRESH TYPE` permission (Enterprise) |
 
 ## See also
 

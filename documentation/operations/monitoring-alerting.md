@@ -147,12 +147,13 @@ detailed recovery procedures including corrupted segment handling.
 
 ### Detect invalid materialized views
 
-Materialized views become invalid when their base table is modified in
-incompatible ways: dropping referenced columns, dropping partitions, renaming
-the table, or running TRUNCATE/UPDATE operations. A view is also invalidated
-when its refresh keeps failing with an out-of-memory error, including a breach
-of the [refresh memory limit](/docs/configuration/cairo-engine/#memory-limits),
-after the deferred retries are exhausted.
+Materialized views become invalid when refresh can no longer run their query,
+for example after the base table drops or renames a column that the query
+reads, or when the base table itself is dropped or renamed. A view is also
+invalidated when its refresh keeps failing with an out-of-memory error,
+including a breach of the
+[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits), after
+the deferred retries are exhausted.
 
 **Detection:**
 
@@ -164,17 +165,20 @@ WHERE view_status = 'invalid';
 
 **Resolution:**
 
-Perform a full refresh to rebuild the view. If `invalidation_reason` reports a
-memory limit breach, raise the
-[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits) first,
-because the full refresh runs under the same limit:
+Fix the cause first. If the view's query no longer compiles, replace it with
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/). If
+`invalidation_reason` reports a memory limit breach, raise the
+[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits).
+Otherwise the view's next refresh breaches it again. Then recover the view,
+keeping its rows:
 
 ```questdb-sql
-REFRESH MATERIALIZED VIEW my_view FULL;
+REFRESH MATERIALIZED VIEW my_view RESUME;
 ```
 
-This deletes existing data and rebuilds from the base table. For large tables,
-this may take significant time.
+To rebuild the view from the base table instead, run
+`REFRESH MATERIALIZED VIEW my_view FULL`. For large tables, this may take
+significant time.
 
 See [Materialized view invalidation](/docs/concepts/materialized-views/#view-invalidation)
 for more details on causes and prevention.

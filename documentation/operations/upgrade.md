@@ -68,6 +68,66 @@ Replace `/path/to/questdb-data` with the path to your existing data directory.
 3. Replace the old binary with the new one.
 4. Start QuestDB, pointing to the same root directory.
 
+## Materialized view changes in QuestDB 10.3.0 and QuestDB Enterprise 4.3.0 {#materialized-view-changes}
+
+These versions keep materialized views valid through most base table changes,
+let you change a view in place, and let you
+[backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
+views that have a `REFRESH LIMIT`. Check the following before upgrading:
+
+- **Stricter view queries.** `CREATE MATERIALIZED VIEW` and
+  `ALTER MATERIALIZED VIEW ... AS` require aliases on computed columns,
+  constants, and repeated column names, parentheses on zero-argument functions
+  such as `count()`, and a `SAMPLE BY` over the base table's designated
+  timestamp. Existing views keep refreshing. Scripts that create views need the
+  new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
+- **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
+  `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and
+  adding, dropping, or renaming columns that a view does not read keep the view
+  valid. The view keeps the rows it computed from removed base rows. See
+  [Base table changes](/docs/concepts/materialized-views/#base-table-changes).
+- **Later invalidation.** A view whose query reads a base column that is
+  dropped or renamed becomes invalid at its next refresh, not at the `ALTER`.
+- **Bare function names.** A view created on an earlier version that calls a
+  zero-argument function without parentheses, such as `count`, becomes invalid
+  if its base table gains a column of that name. Rewrite such queries with
+  `ALTER MATERIALIZED VIEW ... AS`, using `count()`.
+- **Failing refresh statements.** `REFRESH ... INCREMENTAL` and
+  `REFRESH ... RANGE` fail on an invalid view instead of doing nothing. Use
+  [`REFRESH ... RESUME`](/docs/query/sql/refresh-mat-view/#resume) or
+  `REFRESH ... FULL`.
+- **`REFRESH LIMIT`.** The limit counts back from the base table's newest row
+  instead of the current time, and `REFRESH ... FULL` keeps the rows older than
+  the limit. Period views refuse a limit shorter than their `PERIOD`, see
+  [Limits on period views](/docs/query/sql/alter-mat-view-set-refresh-limit/#limits-on-period-views).
+  Set
+  [`cairo.mat.view.refresh.limit.wall.clock.enabled=true`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
+  to keep the earlier behavior.
+- **More columns in `materialized_views()`.** It returns four new columns
+  after the existing ones: `backfill_max_ts`, `last_refresh_error`,
+  `unmapped_view_columns`, and `ignored_query_columns`.
+- **No downgrade after view column changes.** Do not go back to an earlier
+  version once a view has gone through `ADD COLUMN`, `DROP COLUMN`, or an
+  `ALTER ... AS` that changes the query's columns, or was created with a
+  [column list](/docs/query/sql/create-mat-view/#column-list) that differs from
+  its query's columns. Earlier versions copy each query column into the view
+  column at the same position, and such a view's columns no longer line up with
+  its query's columns. After a downgrade, the view's refreshes either fail,
+  which leaves the view invalid until you drop and recreate it or upgrade
+  again, or write values into the wrong columns while the view still reports
+  itself valid. Earlier versions also reject the column list that
+  `SHOW CREATE MATERIALIZED VIEW` prints for such a view.
+
+On QuestDB Enterprise with replication, upgrade every replica before the primary
+runs `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
+earlier versions cannot apply what these statements write to the view's WAL.
+
+QuestDB Enterprise 4.3.0 adds two permissions,
+[`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
+On upgrade, every principal that holds `DROP MATERIALIZED VIEW` receives
+`ALTER MATERIALIZED VIEW` at the same level, with the same `GRANT` option.
+Grant `INSERT INTO MATERIALIZED VIEW` to principals that backfill views.
+
 ## QuestDB Enterprise
 
 :::tip QuestDB Enterprise BYOC

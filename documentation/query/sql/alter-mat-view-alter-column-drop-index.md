@@ -45,10 +45,10 @@ ALTER MATERIALIZED VIEW trades_hourly
 
 ## Permissions (Enterprise)
 
-Dropping an index requires the `ALTER MATERIALIZED VIEW` permission:
+Dropping an index requires the `DROP INDEX` permission on the view:
 
-```questdb-sql title="Grant alter permission"
-GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
+```questdb-sql title="Grant drop index permission"
+GRANT DROP INDEX ON trades_hourly TO user1;
 ```
 
 ## Errors
@@ -58,7 +58,7 @@ GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
 | `materialized view does not exist` | View with specified name doesn't exist |
 | `column does not exist` | Column not found in the view |
 | `index does not exist` | Column is not indexed |
-| `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission (Enterprise) |
+| `permission denied` | Missing `DROP INDEX` permission (Enterprise) |
 
 ## See also
 

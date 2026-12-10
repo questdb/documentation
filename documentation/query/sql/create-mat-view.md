@@ -13,6 +13,7 @@ incrementally as new data arrives. For conceptual overview, see
 
 ```
 CREATE MATERIALIZED VIEW [ IF NOT EXISTS ] viewName
+[ ( columnName typeDef [, columnName typeDef ...] ) ]
 [ WITH BASE baseTableName ]
 [ REFRESH ( IMMEDIATE | MANUAL | EVERY interval ) [ DEFERRED ]
            [ START timestamp ] [ TIME ZONE timezone ]
@@ -43,6 +44,9 @@ Where:
   copies rows from a single table
 - `expirePolicy`: `WHEN predicate | KEEP LATEST [ON timestamp] PARTITION BY cols | KEEP [N] (HIGHEST|LOWEST) ON col [PARTITION BY cols]`.
   This policy is meant for passthrough views (see below).
+- `columnName typeDef`: a column of the view, as in
+  [`CREATE TABLE`](/docs/query/sql/create-table/). See
+  [Column list](#column-list).
 
 ## Parameters
 
@@ -50,6 +54,7 @@ Where:
 | --------- | ----------- |
 | `viewName` | Name for the materialized view |
 | `IF NOT EXISTS` | Create only if view doesn't already exist |
+| Column list | The view's columns and their types. Without it, the view takes the columns of the query |
 | `WITH BASE` | Specify base table (required for JOINs) |
 | `REFRESH` | Refresh strategy (default: `IMMEDIATE`) |
 | `DEFERRED` | Skip initial refresh on creation |
@@ -64,13 +69,103 @@ Where:
 
 | Rule | Description |
 | ---- | ----------- |
-| Query must aggregate or be passthrough | Either `SAMPLE BY` / `GROUP BY` with a designated timestamp, or a [passthrough](/docs/concepts/materialized-views/#passthrough-views) query that copies rows one-for-one from a single table |
-| Passthrough columns fixed at creation | A passthrough view stores `SELECT *` expanded into the base table's current columns. A column added to the base table later does not reach the view; recreate the view to include it. See [Columns are fixed at creation](/docs/concepts/materialized-views/#columns-are-fixed-at-creation) |
+| Query must aggregate or be passthrough | Either `SAMPLE BY` / `GROUP BY` on the base table's designated timestamp, or a [passthrough](/docs/concepts/materialized-views/#passthrough-views) query that copies rows one-for-one from a single table |
+| Columns need names | Computed columns, constants, and repeated column names need an alias, and zero-argument functions need parentheses. See [Column names](#column-names) |
+| Columns set at creation | The view's columns come from the column list, or from the query's columns at creation. A column that the base table gains later does not reach the view until you add it with [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/). See [Columns after base table changes](/docs/concepts/materialized-views/#columns-are-fixed-at-creation) |
 | Default refresh | `IMMEDIATE` (refreshes after each base table transaction) |
 | WITH BASE required | Must specify when query contains JOINs |
 | PARTITION BY sizing | Should be larger than or equal to `SAMPLE BY` interval |
 | PERIOD requires SAMPLE BY | The `PERIOD` clause only works with `SAMPLE BY` queries |
 | EVERY minimum | Minimum timer interval is `1m` |
+
+### Column names
+
+Refresh writes each query column into the view column of the same name, so the
+query has to give every column a name:
+
+- A computed column, such as `avg(price)` or `price * amount`, needs an alias.
+- A constant, such as `1` or `'x'`, needs an alias.
+- A column name that appears twice needs an alias for one of them.
+- A select list takes at most one wildcard, such as `*` or `t.*`.
+- A zero-argument function needs parentheses, such as `count()`. A bare `count`
+  names a column.
+
+```questdb-sql title="Rejected: unnamed column"
+CREATE MATERIALIZED VIEW trades_hourly AS
+SELECT timestamp, symbol, avg(price) FROM trades SAMPLE BY 1h;
+```
+
+```text title="Error"
+column 'avg(price)' requires an explicit alias. Use: avg(price) AS your_column_name
+```
+
+`count` without parentheses fails with
+`count is not a column; write count() to call the function`.
+
+The query must also bucket the base table's designated timestamp, without
+transforming it. A `SAMPLE BY` over another timestamp column, for example
+through `TIMESTAMP(ts2)`, fails with
+`aggregating materialized view timestamp must bucket the base table designated timestamp without transformation`.
+Refresh recomputes the time ranges of the base table's designated timestamp, so
+such a view would miss rows.
+
+:::warning Breaking change in QuestDB 10.3.0 and QuestDB Enterprise 4.3.0
+
+Earlier versions accepted unnamed columns, zero-argument functions without
+parentheses, and a `SAMPLE BY` over a timestamp other than the base table's
+designated timestamp.
+
+Materialized views that already use them keep refreshing after the upgrade, but
+recreating one requires the rules above. `SHOW CREATE MATERIALIZED VIEW` adds the
+aliases and parentheses that such a view's query needs to replay.
+To use [`ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/) or
+[`DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/) on such a view,
+first give its columns names with
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/#views-from-earlier-versions).
+
+:::
+
+### Column list
+
+List the view's columns and their types after the view name, as in
+`CREATE TABLE`. The view gets exactly these columns, in this order, instead of
+the columns of the query:
+
+```questdb-sql title="View with a column list"
+CREATE MATERIALIZED VIEW trades_hourly (
+  timestamp TIMESTAMP,
+  symbol SYMBOL CAPACITY 1024 INDEX,
+  avg_price FLOAT,
+  volume DOUBLE,
+  note VARCHAR
+) AS (
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume,
+    count() AS trade_count
+  FROM trades
+  SAMPLE BY 1h
+) PARTITION BY DAY;
+```
+
+Refresh fills each listed column from the query column of the same name,
+converting its type as `INSERT INTO ... SELECT` would. Here the view stores
+`avg_price` as `FLOAT`, `note` holds `NULL` because the query does not produce
+it, and refresh ignores the query's `trade_count` column. `unmapped_view_columns`
+and `ignored_query_columns` in
+[`materialized_views()`](/docs/query/functions/meta/#materialized_views) list
+such columns.
+
+The list:
+
+- Must include the query's designated timestamp column, with its name.
+- Must give each column a type that its query column is convertible to.
+  Otherwise `CREATE` fails with `inconvertible types`.
+- Takes the column options of `CREATE TABLE`, such as `SYMBOL` capacity, `CACHE`,
+  and `INDEX`, apart from Parquet column settings.
+- Is not a list of new names for the query's columns by position, as in
+  PostgreSQL. Each entry maps to the query column of the same name.
+
+[`SHOW CREATE MATERIALIZED VIEW`](/docs/query/sql/show/#show-create-materialized-view)
+prints a column list for views whose columns differ from those of their query.
 
 ### LIMIT and window function restrictions
 
@@ -522,7 +617,9 @@ Creating and managing materialized views requires specific permissions.
 | `CREATE MATERIALIZED VIEW` | Database (global) | Creating a materialized view |
 | `SELECT` | Table/Column (base table) | All columns referenced in the view query |
 | `DROP MATERIALIZED VIEW` | Materialized view | Dropping the view |
-| `REFRESH MATERIALIZED VIEW` | Materialized view | Manually refreshing the view |
+| `REFRESH MATERIALIZED VIEW` | Materialized view | Manually refreshing the view, and `REFRESH ... RESUME` |
+| `ALTER MATERIALIZED VIEW` | Materialized view | Replacing the view's query with [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) |
+| `INSERT` and `INSERT INTO MATERIALIZED VIEW` | Materialized view | [Backfilling](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit) rows into the view |
 
 A materialized view over an [audited view](/docs/security/audited-views/) is
 not audited: its refreshes and its reads record nothing. A principal who can
@@ -532,8 +629,8 @@ audit trail's reach, so grant `CREATE MATERIALIZED VIEW` with that in mind.
 ### Owner permissions
 
 When you create a materialized view, you automatically receive all permissions on
-it (including `DROP MATERIALIZED VIEW` and `REFRESH MATERIALIZED VIEW`) with the
-`GRANT` option.
+it (including `DROP MATERIALIZED VIEW`, `REFRESH MATERIALIZED VIEW`, and
+`ALTER MATERIALIZED VIEW`) with the `GRANT` option.
 
 ### OWNED BY clause
 
@@ -579,6 +676,11 @@ GRANT DROP MATERIALIZED VIEW ON trades_hourly TO user1;
 | `materialized view already exists` | View exists and `IF NOT EXISTS` not specified |
 | `base table does not exist` | Referenced table doesn't exist |
 | `query is not supported` | Query doesn't meet constraints (missing SAMPLE BY, uses FILL, etc.) |
+| `column '<expr>' requires an explicit alias` | A computed column, constant, or repeated column name has no alias. See [Column names](#column-names) |
+| `<name> is not a column; write <name>() to call the function` | A zero-argument function is written without parentheses |
+| `aggregating materialized view timestamp must bucket the base table designated timestamp without transformation` | The query buckets another timestamp than the base table's designated timestamp |
+| `column list must include the designated timestamp column` | The [column list](#column-list) lacks the query's designated timestamp |
+| `inconvertible types: <query type> -> <view type>` | A query column isn't convertible to the type of its column in the [column list](#column-list) |
 | `catalogue function from view <view> cannot be used in materialized view: <function>` | A regular view the query reads calls a [catalogue function](#catalogue-functions). A `SHOW` statement reports `catalogue statement from view` |
 | `catalogue function cannot be used in materialized view without SYSTEM ADMIN: <function>` | The query calls a catalogue function and the creator lacks `SYSTEM ADMIN` (Enterprise). A `SHOW` statement reports `catalogue statement` |
 | `administrative function cannot be used in materialized view: <function>` | The query calls an Enterprise administrative function, such as `active_permissions()` or `backups()` |
@@ -591,6 +693,8 @@ GRANT DROP MATERIALIZED VIEW ON trades_hourly TO user1;
 - [Row expiry concept](/docs/concepts/expire-rows/)
 - [REFRESH MATERIALIZED VIEW](/docs/query/sql/refresh-mat-view/)
 - [DROP MATERIALIZED VIEW](/docs/query/sql/drop-mat-view/)
+- [ALTER MATERIALIZED VIEW AS](/docs/query/sql/alter-mat-view-as/)
+- [ALTER MATERIALIZED VIEW ADD COLUMN](/docs/query/sql/alter-mat-view-add-column/)
 - [ALTER MATERIALIZED VIEW SET REFRESH](/docs/query/sql/alter-mat-view-set-refresh/)
 - [ALTER MATERIALIZED VIEW SET TTL](/docs/query/sql/alter-mat-view-set-ttl/)
 - [ALTER MATERIALIZED VIEW SET EXPIRE](/docs/query/sql/alter-mat-view-set-expire/)

@@ -298,44 +298,51 @@ clause:
   lookup on the view costs the same as on the base table. An aggregating view
   never inherits an index, because its rows are not base rows.
 
-### Columns are fixed at creation
+### Columns after base table changes {#columns-are-fixed-at-creation}
 
-A passthrough view's columns are set when you create it. If the query uses
-`SELECT *`, QuestDB expands the `*` into the base table's columns at that moment
-and stores the query with that column list. The `view_sql` column of
-[`materialized_views()`](/docs/query/functions/meta/#materialized_views) and the
-output of `SHOW CREATE MATERIALIZED VIEW` both show the expanded query:
+A passthrough view's columns are set when you create it, from the columns its
+query produces at that moment. Like any materialized view, it
+[maps query columns to view columns by name](#how-refresh-maps-columns), so a
+`SELECT *` view follows later base-table column changes like this:
 
-```questdb-sql title="SELECT * is stored as a column list"
+- A column that the base table gains, through `ALTER TABLE ... ADD COLUMN` or a
+  new field in InfluxDB Line Protocol (ILP) ingestion, does not appear in the
+  view. Refresh ignores it, and
+  [`materialized_views()`](/docs/query/functions/meta/#materialized_views) lists
+  it in `ignored_query_columns`.
+- A column that the base table drops or renames holds `NULL` in the rows that
+  refresh writes from then on, and `unmapped_view_columns` lists it.
+
+The view stays valid in both cases. To include a new base-table column, add it
+to the view. The `SELECT *` query already produces it, so refresh fills it from
+then on:
+
+```questdb-sql title="Include a column that the base table gained"
 CREATE MATERIALIZED VIEW trades_copy AS (SELECT * FROM trades);
 
-SELECT view_sql FROM materialized_views() WHERE view_name = 'trades_copy';
+-- later
+ALTER TABLE trades ADD COLUMN venue SYMBOL;
+ALTER MATERIALIZED VIEW trades_copy ADD COLUMN venue SYMBOL;
 ```
 
-| view_sql                                                  |
-| --------------------------------------------------------- |
-| SELECT symbol, side, price, amount, timestamp FROM trades |
+Rows that the view already holds keep `NULL` in the new column. To fill them,
+run a [`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range) over their
+time range. Rows whose base rows are gone stay `NULL`. See
+[Changing a materialized view](#changing-a-materialized-view).
 
-A column that the base table gains later, through `ALTER TABLE ... ADD COLUMN`
-or a new field in InfluxDB Line Protocol (ILP) ingestion, does not appear in the
-view. The view keeps refreshing the columns it was created with and stays valid.
+A query that lists its columns by name, instead of `SELECT *`, becomes invalid
+at its next refresh when the base table drops or renames one of them. See
+[View invalidation](#view-invalidation).
 
-:::note Limitation: new base-table columns do not reach the view
+:::note Views created before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0
 
-To include a column added after the view was created, drop the view and create
-it again. The new view fills itself from the rows the base table holds at that
-point, so rows that a [TTL](/docs/concepts/ttl/) on the base table has already
-removed do not come back. Include any `EXPIRE ROWS` policy in the new `CREATE`
-statement, because dropping the view drops its policy too.
-
-A [SQL view](/docs/concepts/views/) behaves differently: it runs its query each
-time you read it, so its `SELECT *` includes columns added later.
+Earlier versions stored a passthrough view's `SELECT *` expanded into the base
+table's columns at creation. For such views, the `view_sql` column of
+`materialized_views()` shows a column list, and the views behave like views
+whose query lists its columns. From QuestDB 10.3.0 and QuestDB Enterprise 4.3.0,
+a view stores `SELECT *` as written.
 
 :::
-
-Dropping or renaming a base-table column that the view reads invalidates the
-view, as it does for any materialized view. See
-[View invalidation](#view-invalidation).
 
 ### Which queries are passthrough
 
@@ -420,6 +427,10 @@ This allows specifying:
 - `PARTITION BY`: Partitioning scheme
 - `TTL`: Data retention policy
 
+You can also list the view's columns and their types after the view name, as in
+`CREATE TABLE`. Refresh fills them from the query columns of the same names. See
+[Column list](/docs/query/sql/create-mat-view/#column-list).
+
 ### Naming conventions
 
 We recommend naming views with reference to the base table, purpose, and sample
@@ -450,6 +461,18 @@ not summarise data; the rules below are for aggregating views.)
 
 Keep queries simple. Move complex transformations to queries that run on the
 materialized view.
+
+The query of any materialized view, aggregating or passthrough, also has to name
+its columns, because [refresh maps them to view columns by name](#how-refresh-maps-columns):
+
+- Give every computed column, constant, and repeated column name an alias, such
+  as `avg(price) AS avg_price`.
+- Write zero-argument functions with parentheses, such as `count()`.
+- Bucket the base table's designated timestamp. QuestDB rejects a `SAMPLE BY`
+  over another timestamp column.
+
+See [Column names](/docs/query/sql/create-mat-view/#column-names) for the
+errors these rules give.
 
 ### Refresh strategies
 
@@ -700,19 +723,65 @@ FROM materialized_views();
 When `refresh_base_table_txn` equals `base_table_txn`, the view is fully
 up-to-date.
 
+### Base table changes
+
+A view stays valid through most base table changes. Refresh decides whether a
+change breaks the view: the view becomes invalid only when refresh can no longer
+run its query, or can no longer write a query column into its view column.
+
+- **Column types.** `ALTER TABLE ... ALTER COLUMN ... TYPE` keeps the view
+  valid. Refresh converts the query column to the view column's type, as
+  `INSERT INTO ... SELECT` does.
+- **Other columns.** Adding, dropping, or renaming a base column that the view's
+  query does not read keeps the view valid.
+- **Changed rows.** `UPDATE` and `ATTACH PARTITION` keep the view valid. Refresh
+  recomputes the time ranges they change.
+- **Removed rows.** `DROP PARTITION`, `DETACH PARTITION`, `TRUNCATE`, and the
+  base table's [TTL](/docs/concepts/ttl/) keep the view valid, and the view
+  keeps the rows it computed from the removed data. See
+  [Removed base rows](#removed-base-rows).
+- **Parent views.** A failed refresh or a `REFRESH ... FULL` of a materialized
+  view keeps the materialized views built on it valid.
+
+#### Removed base rows
+
+The view keeps the rows it computed from base table rows that are gone.
+Incremental refreshes and `REFRESH ... RANGE` recompute only the buckets that
+overlap a partition the base table still holds, so they leave such rows in
+place. To remove them from the view too, use
+[`ALTER MATERIALIZED VIEW DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/)
+or the view's own [TTL](#ttl-time-to-live).
+
+A [`REFRESH ... FULL`](/docs/query/sql/refresh-mat-view/#full) rebuilds the
+view from the rows that the base table holds now, so it removes such rows. It
+keeps the rows older than the view's
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/) boundary.
+
+To keep such rows, refresh commits separately on each side of a removed base
+partition whose time range still holds view rows. A refresh across many such
+gaps can run up to about 100 times slower than across gaps that hold no view
+rows. On a view with a `REFRESH LIMIT`, refresh commits separately at every
+base partition gap.
+
 ### View invalidation
 
-Materialized views become invalid when their base table schema or data is
-modified in incompatible ways:
+A view becomes invalid when refresh cannot continue:
 
-- Dropping columns referenced by the view
-- Dropping partitions
-- Renaming the base table
-- `TRUNCATE` or `UPDATE` operations
-
-Two more things can invalidate a view. These come from the refresh side, not from
-a base-table change:
-
+- **The query stops working.** The base table drops or renames a column that
+  the view's query reads, or a query column is no longer convertible to the
+  type of its view column. The view becomes invalid at its next refresh, not at
+  the base table change.
+- **The base table goes away.** The base table is dropped or renamed.
+- **The base table is replaced.**
+  [`ALTER MATERIALIZED VIEW ... WITH BASE`](/docs/query/sql/alter-mat-view-as/#move-the-view-to-another-base-table)
+  moves the view to another base table.
+- **A name changes meaning.** Before QuestDB 10.3.0 and QuestDB Enterprise
+  4.3.0, a view's query could call a zero-argument function without
+  parentheses, such as `count` instead of `count()`. If the base table gains a
+  column of that name, the name switches from the function to the column, so the
+  view becomes invalid. Rewrite the query with
+  [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/), using
+  `count()`.
 - **Out-of-memory failures.** A refresh that fails with an out-of-memory error,
   including going over the
   [refresh memory limit](/docs/configuration/cairo-engine/#memory-limits), is
@@ -730,10 +799,14 @@ a base-table change:
   status until it next refreshes, and a refresh already running finishes with the
   data it started from. The policy does not go back and remove rows the dependent
   already stored, so the dependent keeps serving them.
+- **Changes the view cannot record.** The view's WAL is suspended and
+  [`cairo.wal.apply.suspended.write.denied`](/docs/configuration/wal/#cairowalapplysuspendedwritedenied)
+  is `true`, so the WAL rejects writes. A base table `UPDATE` or
+  `ATTACH PARTITION` in that state invalidates the view once its WAL resumes.
 
-In every case, invalidation sticks: undoing the base-table change, freeing
-memory, or dropping the source policy does not make the view valid again on its
-own.
+An invalid view keeps serving the rows it has, and stays invalid until you
+recover it: undoing the base table change, freeing memory, or dropping the source
+policy does not make the view valid again on its own.
 
 Check for invalid views:
 
@@ -743,23 +816,259 @@ FROM materialized_views()
 WHERE view_status = 'invalid';
 ```
 
+`REFRESH ... INCREMENTAL` and `REFRESH ... RANGE` fail on an invalid view.
+
 ### Refreshing an invalid view
 
-Bring an invalid view back with a full refresh. Fix the cause first, because a
-full refresh runs the same query under the same conditions: if
-`invalidation_reason` reports a memory limit breach, raise
-[`cairo.mat.view.refresh.memory.limit.bytes`](/docs/configuration/cairo-engine/#memory-limits);
-if it reports an `EXPIRE ROWS` conflict, drop the policy on the source view. A
-full refresh that still hits the conflict fails before it touches the view's
-contents, but a failure later in the rebuild leaves the view empty.
+Fix the cause first. For example, replace a query that no longer compiles with
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/#fix-a-view-that-no-longer-refreshes),
+raise
+[`cairo.mat.view.refresh.memory.limit.bytes`](/docs/configuration/cairo-engine/#memory-limits)
+if `invalidation_reason` reports a memory limit breach, or drop the policy on the
+source view if it reports an `EXPIRE ROWS` conflict. Then recover the view with
+one of these statements:
 
-```questdb-sql
-REFRESH MATERIALIZED VIEW view_name FULL;
+| Statement | View rows | Use when |
+| --------- | --------- | -------- |
+| [`REFRESH ... RESUME`](/docs/query/sql/refresh-mat-view/#resume) | Kept. The next refresh recomputes the base table changes made while the view was invalid | Most cases |
+| `REFRESH ... RESUME SKIP BACKLOG` | Kept. Refresh skips the base table changes made while the view was invalid. Recompute the time ranges you need with `REFRESH ... RANGE` | `RESUME` reports that the backlog is lost, for example after a `WITH BASE` move to another base table |
+| [`REFRESH ... FULL`](/docs/query/sql/refresh-mat-view/#full) | Rebuilt from the base table, apart from rows older than the `REFRESH LIMIT` boundary | You want to rebuild the view |
+
+```questdb-sql title="Recover an invalid view, keeping its rows"
+REFRESH MATERIALIZED VIEW trades_hourly RESUME;
 ```
 
-This deletes existing data and rebuilds from the base table. For large tables,
-this may take significant time. Cancel with
+While a view is invalid, QuestDB records the time ranges in which its base
+table changes, so that `RESUME` can recompute them. These time ranges are the
+view's backlog. Recording them costs a view WAL transaction every 15 seconds
+while the base table changes, plus one for each base `UPDATE` or
+`ATTACH PARTITION`. It also holds back the purge of up to about 15 seconds of
+the base table's WAL. Drop invalid views that you no longer need.
+
+A full refresh can take significant time on large tables. Cancel it with
 [`CANCEL QUERY`](/docs/query/sql/cancel-query/) if needed.
+
+## Changing a materialized view
+
+You can change a view's columns and query in place. The view keeps its rows,
+refresh settings, partitioning, `TTL`, `EXPIRE ROWS` policy, indexes, and grants:
+
+| Statement | Change |
+| --------- | ------ |
+| [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/) | Add a view column |
+| [`ALTER MATERIALIZED VIEW DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/) | Remove a view column |
+| [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) | Replace the query, or move the view to another base table with `WITH BASE` |
+| [`ALTER MATERIALIZED VIEW DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/) | Remove view rows by time range |
+
+A changed query applies to the buckets that refresh computes from then on. To
+recompute rows that the view already holds, run a
+[`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range) over their time
+range.
+
+The recompute covers only the rows that the base table still holds. Rows whose
+base rows are gone, for example through a base table TTL, keep their current
+values.
+
+### How refresh maps columns
+
+Refresh writes each query column into the view column of the same name, in any
+order, converting its type as `INSERT INTO ... SELECT` would:
+
+- A view column that the query does not produce holds `NULL` in the rows that
+  refresh writes.
+- A query column that the view lacks is ignored.
+
+`materialized_views()` lists both kinds:
+
+```questdb-sql title="Check the column mapping"
+SELECT view_name, unmapped_view_columns, ignored_query_columns
+FROM materialized_views();
+```
+
+| view_name     | unmapped_view_columns | ignored_query_columns |
+| ------------- | --------------------- | --------------------- |
+| trades_hourly | max_price             |                       |
+
+Two kinds of views copy query columns by position instead:
+
+- Views created before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0 from a
+  query with unnamed columns, such as `avg(price)`. Name their columns with
+  [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/#views-from-earlier-versions)
+  before you add or drop view columns.
+- Views whose query reads a column with a name longer than
+  [`cairo.sql.column.alias.generated.max.size`](/docs/configuration/cairo-engine/#cairosqlcolumnaliasgeneratedmaxsize)
+  without an alias. Changing that setting can switch such a view between the two
+  ways of copying.
+
+### Add a column
+
+Add the column, then change the query to produce it:
+
+```questdb-sql title="Add a column to an hourly view"
+ALTER MATERIALIZED VIEW trades_hourly ADD COLUMN max_price DOUBLE;
+
+ALTER MATERIALIZED VIEW trades_hourly AS (
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume,
+    max(price) AS max_price
+  FROM trades
+  SAMPLE BY 1h
+);
+```
+
+Add the column before you change the query: until the view has the column,
+refresh ignores the query column.
+
+### Remove a column
+
+Drop the column, then remove it from the query so that refresh stops computing
+it:
+
+```questdb-sql title="Remove a column"
+ALTER MATERIALIZED VIEW trades_hourly DROP COLUMN max_price;
+
+ALTER MATERIALIZED VIEW trades_hourly AS (
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume
+  FROM trades
+  SAMPLE BY 1h
+);
+```
+
+### Rename a column
+
+You can't rename a view column in place. Add a column with the new name, change
+the query to produce it, then drop the old column:
+
+```questdb-sql title="Rename volume to total_volume"
+ALTER MATERIALIZED VIEW trades_hourly ADD COLUMN total_volume DOUBLE;
+
+ALTER MATERIALIZED VIEW trades_hourly AS (
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS total_volume
+  FROM trades
+  SAMPLE BY 1h
+);
+
+ALTER MATERIALIZED VIEW trades_hourly DROP COLUMN volume;
+```
+
+The new column holds `NULL` in the rows that the view held before the change.
+Recompute them with `REFRESH ... RANGE`. Rows whose base rows are gone stay
+`NULL`. To change a column's type, follow the same steps with a new column of
+the new type.
+
+## Backfill past the `REFRESH LIMIT`
+
+Refresh never recomputes the buckets of a view that are older than its
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/) boundary.
+You can write rows into those buckets directly, with `INSERT`,
+[InfluxDB Line Protocol (ILP)](/docs/connect/compatibility/ilp/overview/), QWP, or
+CSV import through `/imp`. Refresh keeps them. Use this to load history that the
+base table no longer holds, or never held, such as aggregates exported from
+another system.
+
+Only views with a `REFRESH LIMIT` accept writes. Other views refuse them with
+`cannot modify materialized view`.
+
+`backfill_max_ts` in
+[`materialized_views()`](/docs/query/functions/meta/#materialized_views) tells
+how far a backfill can go. A view accepts rows with timestamps before it:
+
+```questdb-sql title="Backfill a view with a REFRESH LIMIT"
+ALTER MATERIALIZED VIEW trades_hourly SET REFRESH LIMIT 1 DAY;
+
+SELECT backfill_max_ts FROM materialized_views()
+WHERE view_name = 'trades_hourly';
+```
+
+| backfill_max_ts             |
+| --------------------------- |
+| 2025-06-09T10:00:00.000000Z |
+
+```questdb-sql
+INSERT INTO trades_hourly (timestamp, symbol, avg_price, volume) VALUES
+  ('2024-01-01T00:00:00Z', 'BTC-USDT', 42000.5, 12.3),
+  ('2024-01-01T01:00:00Z', 'BTC-USDT', 42110.0, 8.1);
+```
+
+### Rules for backfill
+
+- **Whole commits.** A commit with a row at or after `backfill_max_ts` fails
+  whole and writes nothing, with
+  `backfill row falls in or past the managed zone of materialized view`.
+  CSV import through `/imp` stops at the first such batch, and keeps the batches
+  it committed before. Over ILP on TCP, the server cannot report the error: it
+  drops the whole batch and only logs the error. Use ILP over HTTP or QWP, which
+  report it.
+- **No new columns.** ILP and QWP do not add columns to a view. A field that the
+  view lacks fails the write. Add the column first with
+  [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/).
+- **Rows are appended.** A backfilled row does not replace a row that the view
+  already has for the same bucket and key. To replace rows, drop their
+  partitions first with
+  [`ALTER MATERIALIZED VIEW DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/).
+- **No `COPY`.** SQL `COPY` does not import into materialized views.
+
+### Where the boundary is
+
+The `REFRESH LIMIT` counts back from the timestamp of the base table's newest
+row, or from the current time if that is earlier, so the boundary moves forward
+as new rows arrive. `backfill_max_ts` is that boundary rounded down to the start
+of its bucket, with these exceptions:
+
+- It does not pass the boundary that the last refresh committed, so on a
+  `MANUAL` or timer view it moves forward only when the view refreshes.
+- While a refresh runs, it does not pass the lower end of the time range that
+  refresh replaces. A backfill refused for that reason succeeds once the refresh
+  finishes.
+- On a view with a [`REFRESH PERIOD`](#period-refresh), it does not pass the end
+  of the last period that a refresh computed, nor the start of the current
+  period. Backfill into a newer period waits until a refresh computes that
+  period.
+
+Check `backfill_max_ts` right before a backfill, since it can move between two
+reads.
+
+### What keeps and what replaces backfilled rows
+
+- Incremental refreshes and
+  [`REFRESH ... FULL`](/docs/query/sql/refresh-mat-view/#full) keep rows older
+  than the boundary.
+- [`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range) recomputes the
+  buckets of its range that overlap a partition of the base table, and replaces
+  backfilled rows there.
+- A longer `REFRESH LIMIT` moves the boundary back. Refresh can then replace
+  backfilled rows in the buckets that the limit covers again.
+- Removing the limit with `SET REFRESH LIMIT 0h`, then running
+  `REFRESH ... FULL`, rebuilds every bucket and removes all backfilled rows.
+- `DROP PARTITION` and the view's [TTL](#ttl-time-to-live) remove them like any
+  other rows.
+
+Two timing cases can still change which rows a refresh replaces:
+
+- Adding a `REFRESH LIMIT` does not affect a refresh that is already running.
+  That refresh can replace rows that you backfill while it runs. Wait for it to
+  finish before you backfill into a view whose limit you just added.
+- If a backfill commit fails after QuestDB checked it, for example on a disk
+  error, refreshes keep the buckets up to that commit's newest row frozen until
+  the server restarts. This only matters if the boundary moves back meanwhile,
+  for example when the base table drops its newest partition.
+
+### Turn backfill off
+
+Set
+[`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
+to `true` to restore the behavior of versions before QuestDB 10.3.0 and QuestDB
+Enterprise 4.3.0: views refuse writes, the `REFRESH LIMIT` counts back from the
+current time, and `REFRESH ... FULL` rebuilds every bucket. `backfill_max_ts` is
+then `NULL`.
+
+### Permissions (Enterprise)
+
+A backfill requires the `INSERT` and `INSERT INTO MATERIALIZED VIEW` permissions
+on the view:
+
+```questdb-sql
+GRANT INSERT, INSERT INTO MATERIALIZED VIEW ON trades_hourly TO loader;
+```
 
 ## Advanced: LATEST ON optimization
 
@@ -822,9 +1131,12 @@ rows.
 
 Materialized view queries:
 
-- Must either aggregate with `SAMPLE BY` / `GROUP BY` on a designated timestamp
-  column, or be a [passthrough](#passthrough-views) projection over a single
-  table
+- Must either aggregate with `SAMPLE BY` / `GROUP BY` on the base table's
+  designated timestamp, or be a [passthrough](#passthrough-views) projection
+  over a single table
+- Must name every column: computed columns, constants, and repeated column
+  names need an alias, and zero-argument functions need parentheses, such as
+  `count()` (see [Column names](/docs/query/sql/create-mat-view/#column-names))
 - Must not use `LIMIT` or window functions on the base table (see
   [Which queries are passthrough](#which-queries-are-passthrough))
 - Must not use `FROM-TO`, `FILL`, or `ALIGN TO FIRST OBSERVATION`
@@ -973,6 +1285,11 @@ Replication of the base table is independent of materialized view maintenance.
 Promoting a replica to primary may trigger a full materialized view refresh if
 the replica's view was not fully up-to-date.
 
+Upgrade replicas before the primary runs `ALTER MATERIALIZED VIEW ... AS` or
+`ALTER MATERIALIZED VIEW DROP PARTITION`: versions before QuestDB Enterprise
+4.3.0 cannot apply what these statements write to the view's WAL. See
+[Upgrade QuestDB](/docs/operations/upgrade/#materialized-view-changes).
+
 ## Related documentation
 
 - **Related Concepts**
@@ -988,7 +1305,15 @@ the replica's view was not fully up-to-date.
   - [`DROP MATERIALIZED VIEW`](/docs/query/sql/drop-mat-view/): Remove a
     materialized view
   - [`REFRESH MATERIALIZED VIEW`](/docs/query/sql/refresh-mat-view/):
-    Manually refresh a materialized view
+    Manually refresh a materialized view, or recover an invalid one
+  - [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/):
+    Adds a column to a materialized view
+  - [`ALTER MATERIALIZED VIEW AS`](/docs/query/sql/alter-mat-view-as/):
+    Replaces the query of a materialized view, or moves it to another base table
+  - [`ALTER MATERIALIZED VIEW DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/):
+    Removes a column from a materialized view
+  - [`ALTER MATERIALIZED VIEW DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/):
+    Drops partitions of a materialized view
   - [`ALTER MATERIALIZED VIEW ADD INDEX`](/docs/query/sql/alter-mat-view-alter-column-add-index/):
     Adds an index to a materialized view
   - [`ALTER MATERIALIZED VIEW DROP INDEX`](/docs/query/sql/alter-mat-view-alter-column-drop-index/):
