@@ -56,12 +56,9 @@ DROP PARTITION WHERE timestamp < '2025-01-01';
 | Aspect            | Description                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------- |
 | View status       | Unchanged                                                                                                      |
-| Refresh position  | Unchanged. Later incremental refreshes do not recompute the dropped rows, unless new base rows land in their time range |
+| Incremental refresh | Does not recompute the dropped rows, unless new base rows land in their time range                         |
 | Recompute         | [`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range) over the dropped range recomputes it from the rows the base table holds |
 | Dependent views   | Materialized views and [live views](/docs/concepts/live-views/) built on this view stay valid                  |
-
-The statement goes through the view's [WAL](/docs/concepts/write-ahead-log/):
-it drops the partitions that the view has when the WAL applies the statement.
 
 ## Permissions (Enterprise)
 

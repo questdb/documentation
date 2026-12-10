@@ -148,14 +148,11 @@ when it sets a `PERIOD` on a view with a limit. It also applies when
 `cairo.mat.view.refresh.limit.wall.clock.enabled` is `true`. A `MANUAL` period
 view takes any limit.
 
-QuestDB checks the rule against the view's definition after its earlier
-`ALTER` statements have applied. Two statements run back to back, one changing
-the limit and the other the period, can still leave a shorter limit, as can a
-view set up before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0. Such a view can
-miss data. Backfill into it refuses rows in a period that no refresh has
-computed. Run
-[`wait_wal_table()`](/docs/query/functions/meta/#wait_wal_table) on the view
-between the two statements to have the second one checked against the first.
+If you change the limit and the period in two statements run back to back, the
+second may be checked against the old definition and accept a limit that is too
+short. Run [`wait_wal_table()`](/docs/query/functions/meta/#wait_wal_table) on
+the view between them. Views set up before QuestDB 10.3.0 and QuestDB Enterprise
+4.3.0 can also have a limit below the minimum.
 
 ## Time units
 

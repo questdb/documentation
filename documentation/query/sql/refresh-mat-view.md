@@ -154,18 +154,16 @@ While a view is invalid, QuestDB records the time ranges in which its base table
 changes. These time ranges are the view's backlog.
 
 **What happens:**
-1. QuestDB waits for the view's WAL to catch up.
-2. QuestDB compiles the view's query and checks that its columns map to the
+1. QuestDB compiles the view's query and checks that its columns map to the
    view's columns. If the query fails, `RESUME` fails and the view stays
    invalid.
-3. QuestDB makes the view valid, keeping its rows and its refresh position.
-4. The next refresh recomputes the view's backlog. An `IMMEDIATE` view refreshes
+2. QuestDB makes the view valid, keeping its rows.
+3. The next refresh recomputes the view's backlog. An `IMMEDIATE` view refreshes
    right away.
 
 `RESUME` does nothing on a valid view. When `RESUME` returns, the view is valid,
-and `INCREMENTAL` and `RANGE` refreshes accept it. The `view_status` column of
-`materialized_views()` shows `valid` once the view's WAL applies the change,
-usually right away.
+and `INCREMENTAL` and `RANGE` refreshes accept it. `materialized_views()` can
+still show the view as `invalid` for a moment after `RESUME` returns.
 
 If QuestDB cannot keep track of the backlog, the backlog is lost, and `RESUME`
 fails and names the cause:
@@ -185,7 +183,7 @@ QuestDB loses the backlog in cases such as these:
   Enterprise 4.3.0.
 
 `RESUME SKIP BACKLOG` makes the view valid without recomputing the backlog: the
-view refreshes from the base table's latest transaction. Recompute the time
+view then picks up only the base table's changes from now on. Recompute the time
 range of the gap with `RANGE`:
 
 ```questdb-sql title="Resume without the backlog"

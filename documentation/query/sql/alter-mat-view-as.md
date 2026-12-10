@@ -92,20 +92,15 @@ those.
 
 ## When the new query takes effect
 
-The statement checks the new query, then writes the new definition to the
-view's [WAL](/docs/concepts/write-ahead-log/) and returns. The view switches to
-the new query once its WAL applies that entry, usually right away.
+The new query takes effect shortly after the statement returns, usually right
+away. Refreshes and further `ALTER` statements on the view wait until it does,
+up to the query timeout.
 
-Until then, statements that depend on the view's definition wait for it, up to
-the query timeout: `REFRESH MATERIALIZED VIEW`, and further
-`ALTER MATERIALIZED VIEW ... AS`, `ADD COLUMN`, and `DROP COLUMN` statements.
-Automatic refreshes wait as well.
-
-If the view's WAL is suspended before it applies the entry, the `ALTER`
-statements and `REFRESH ... RANGE` fail and name the cause, while `FULL` and
-`INCREMENTAL` refreshes wait. Run
-[`ALTER MATERIALIZED VIEW RESUME WAL`](/docs/query/sql/alter-mat-view-resume-wal/)
-to let the entry apply.
+If the view's [WAL](/docs/concepts/write-ahead-log/) is suspended, the change
+waits too. Until you run
+[`ALTER MATERIALIZED VIEW RESUME WAL`](/docs/query/sql/alter-mat-view-resume-wal/),
+`ALTER` statements and `REFRESH ... RANGE` on the view fail, and other refreshes
+wait.
 
 ## Fix a view that no longer refreshes
 
@@ -143,10 +138,9 @@ ALTER MATERIALIZED VIEW trades_hourly WITH BASE trades_v2 AS (
 ```
 
 The view keeps its rows but becomes invalid, with the reason
-`base table changed`: its refresh position belongs to the old base table.
-Recover it with `RESUME SKIP BACKLOG`, which starts refreshing from the new base
-table's latest transaction, then recompute the time range you need with
-`REFRESH ... RANGE`:
+`base table changed`. Recover it with `RESUME SKIP BACKLOG`, which makes the
+view pick up only the new base table's changes from now on, then recompute the
+time range you need with `REFRESH ... RANGE`:
 
 ```questdb-sql title="Start refreshing from the new base table"
 REFRESH MATERIALIZED VIEW trades_hourly RESUME SKIP BACKLOG;

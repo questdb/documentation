@@ -757,11 +757,11 @@ view from the rows that the base table holds now, so it removes such rows. It
 keeps the rows older than the view's
 [`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/) boundary.
 
-To keep such rows, refresh commits separately on each side of a removed base
-partition whose time range still holds view rows. A refresh across many such
-gaps can run up to about 100 times slower than across gaps that hold no view
-rows. On a view with a `REFRESH LIMIT`, refresh commits separately at every
-base partition gap.
+Keeping these rows slows down the refresh. A refresh whose range spans many
+removed base partitions that still have view rows can run up to about 100 times
+slower. On a view with a `REFRESH LIMIT`, every gap between base partitions adds
+this cost. To avoid it, drop the matching view partitions, or give the view a
+TTL.
 
 ### View invalidation
 
@@ -840,10 +840,9 @@ REFRESH MATERIALIZED VIEW trades_hourly RESUME;
 
 While a view is invalid, QuestDB records the time ranges in which its base
 table changes, so that `RESUME` can recompute them. These time ranges are the
-view's backlog. Recording them costs a view WAL transaction every 15 seconds
-while the base table changes, plus one for each base `UPDATE` or
-`ATTACH PARTITION`. It also holds back the purge of up to about 15 seconds of
-the base table's WAL. Drop invalid views that you no longer need.
+view's backlog. Recording the backlog adds a small write to the view every 15
+seconds while the base table changes. Drop invalid views that you no longer
+need.
 
 A full refresh can take significant time on large tables. Cancel it with
 [`CANCEL QUERY`](/docs/query/sql/cancel-query/) if needed.
@@ -1042,15 +1041,9 @@ reads.
 - `DROP PARTITION` and the view's [TTL](#ttl-time-to-live) remove them like any
   other rows.
 
-Two timing cases can still change which rows a refresh replaces:
-
-- Adding a `REFRESH LIMIT` does not affect a refresh that is already running.
-  That refresh can replace rows that you backfill while it runs. Wait for it to
-  finish before you backfill into a view whose limit you just added.
-- If a backfill commit fails after QuestDB checked it, for example on a disk
-  error, refreshes keep the buckets up to that commit's newest row frozen until
-  the server restarts. This only matters if the boundary moves back meanwhile,
-  for example when the base table drops its newest partition.
+Adding a `REFRESH LIMIT` does not affect a refresh that is already running.
+That refresh can replace rows that you backfill while it runs. Wait for it to
+finish before you backfill into a view whose limit you just added.
 
 ### Turn backfill off
 
@@ -1286,8 +1279,8 @@ Promoting a replica to primary may trigger a full materialized view refresh if
 the replica's view was not fully up-to-date.
 
 Upgrade replicas before the primary runs `ALTER MATERIALIZED VIEW ... AS` or
-`ALTER MATERIALIZED VIEW DROP PARTITION`: versions before QuestDB Enterprise
-4.3.0 cannot apply what these statements write to the view's WAL. See
+`ALTER MATERIALIZED VIEW DROP PARTITION`: replicas on versions before QuestDB
+Enterprise 4.3.0 cannot replicate these statements. See
 [Upgrade QuestDB](/docs/operations/upgrade/#materialized-view-changes).
 
 ## Related documentation

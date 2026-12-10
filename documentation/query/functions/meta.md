@@ -449,9 +449,9 @@ Returns a `table` including the following information:
 - `refresh_gap_threshold_ts_units` - if two time ranges to refresh are closer
   than this, the refresh job handles them together instead of committing twice.
   `0` turns this off
-- `timers_registered` - number of timers registered for the view, such as its
-  `EVERY` or `PERIOD` timer and the timer that tracks the base table changes the
-  view has not refreshed yet
+- `timers_registered` - number of timers that schedule refreshes of the view.
+  `0` is normal for an `IMMEDIATE` view without a `PERIOD`. On any other view,
+  `0` means nothing schedules its refreshes
 - `expire_clause` - the view's
   [`EXPIRE ROWS`](/docs/concepts/expire-rows/) policy in its canonical form, or
   `NULL` if the view has no policy
@@ -467,8 +467,8 @@ Returns a `table` including the following information:
   [`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
   is `true`
 - `last_refresh_error` - error of the last `REFRESH ... RANGE` that failed, which
-  leaves the view valid. `NULL` once a later `REFRESH ... RANGE` succeeds. Kept in
-  memory only, so it resets on restart
+  leaves the view valid. `NULL` once a later `REFRESH ... RANGE` succeeds.
+  Resets on restart
 - `unmapped_view_columns` - comma-separated view columns that the view's query
   does not produce, which hold `NULL` in the rows that refresh writes. See
   [How refresh maps columns](/docs/concepts/materialized-views/#how-refresh-maps-columns)
@@ -476,9 +476,8 @@ Returns a `table` including the following information:
   view lacks, which refresh ignores
 
 `unmapped_view_columns` and `ignored_query_columns` are empty when there are no
-such columns. They are `NULL` when the view's query has not compiled since the
-server started, for example before the view's first refresh, or when its last
-compile failed.
+such columns. They are `NULL` after a restart until the view next refreshes,
+and while the view's query no longer compiles.
 
 **Examples:**
 

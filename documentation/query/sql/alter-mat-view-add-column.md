@@ -71,9 +71,9 @@ the view once you add it with `ADD COLUMN`. See
 | View status       | Unchanged. A view that is invalid stays invalid                                                                                                              |
 | Monitoring        | `unmapped_view_columns` in [`materialized_views()`](/docs/query/functions/meta/#materialized_views) lists the view columns that the query does not produce |
 
-The statement does not run the view's query. If the query no longer compiles,
-for example because the base table lost a column, the statement skips the type
-check, so that you can add the column that the fixed query will produce.
+You can add a column even when the view's query no longer compiles, for
+example because the base table lost a column. QuestDB then skips the type check,
+so you can add the column that your fixed query will produce.
 
 ## Permissions (Enterprise)
 

@@ -120,7 +120,7 @@ views that have a `REFRESH LIMIT`. Check the following before upgrading:
 
 On QuestDB Enterprise with replication, upgrade every replica before the primary
 runs `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
-earlier versions cannot apply what these statements write to the view's WAL.
+replicas on earlier versions cannot replicate these statements.
 
 QuestDB Enterprise 4.3.0 adds two permissions,
 [`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
