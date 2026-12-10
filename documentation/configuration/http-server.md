@@ -330,7 +330,7 @@ QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced these checks on the
 main and [minimal HTTP server](/docs/configuration/http-min-server/). Neither
 replaces authentication or network access controls. Before upgrading from an
 earlier release, see
-[Upgrading to QuestDB 10.3.0](/docs/operations/upgrade/#upgrading-to-questdb-1030).
+[Upgrading to 10.3.0](/docs/operations/upgrade/#upgrading-to-1030).
 
 To change either allowlist:
 

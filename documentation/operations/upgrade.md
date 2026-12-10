@@ -21,7 +21,7 @@ If this is your first time setting up QuestDB, see the
 1. **Read the [release notes](https://questdb.com/release-notes/).** QuestDB is
    generally backwards compatible, but breaking changes do occur and are
    documented in the release notes. The sections below for each release, such
-   as [Upgrading to QuestDB 10.3.0](#upgrading-to-questdb-1030), list what to
+   as [Upgrading to 10.3.0](#upgrading-to-1030), list what to
    prepare before you start the new version.
 
 2. **Back up your data.** On first startup, the new version may automatically
@@ -68,7 +68,9 @@ your original command with the new image tag and any required settings.
 3. Replace the old binary with the new one.
 4. Start QuestDB, pointing to the same root directory.
 
-## Upgrading to QuestDB 10.3.0
+## QuestDB Open Source
+
+### Upgrading to 10.3.0
 
 QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced the
 [HTTP host and browser checks](/docs/configuration/http-server/#security).
@@ -187,7 +189,7 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 
 QuestDB Enterprise 4.2.2 introduced the same HTTP host and browser checks as
 QuestDB 10.3.0. Before upgrading, review
-[Upgrading to QuestDB 10.3.0](#upgrading-to-questdb-1030). With access control
+[Upgrading to 10.3.0](#upgrading-to-1030). With access control
 enabled, the default, the host-name check does not apply, but the browser
 check does.
 
