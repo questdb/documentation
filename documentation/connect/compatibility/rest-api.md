@@ -34,12 +34,11 @@ The [Web Console](/docs/getting-started/web-console/overview/) is the official W
 
 ## Browser requests and reverse proxies
 
-QuestDB Enterprise 4.2.2 introduced the
-[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins).
-QuestDB Open Source 10.2.0 does not have this check; it is planned for 10.3.0.
-The check uses `Sec-Fetch-Site` and `Origin` to identify API requests from
-other websites. By default it rejects those requests even when they carry
-valid credentials. It does not replace authentication.
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins)
+uses `Sec-Fetch-Site` and `Origin` to identify API requests from other
+websites. By default it rejects those requests even when they carry valid
+credentials. It does not replace authentication.
 
 For a trusted web application on another origin, list its origin in
 [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins).

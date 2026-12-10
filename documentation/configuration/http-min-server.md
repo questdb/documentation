@@ -17,14 +17,22 @@ section for the health check and lifecycle endpoints, and
 the switch endpoint. TLS for this port is configured with the `http.min.tls.*`
 settings on the [TLS](/docs/configuration/tls/) page.
 
-On [releases with the HTTP request checks](/docs/operations/upgrade/#http-security-changes),
-this port shares the main HTTP server's
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/configuration/http-server/#security) also
+apply to this port. It has no allowlists of its own and uses the main HTTP
+server's
 [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts) and
 [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins)
-settings. Without HTTP authentication, a probe, Prometheus scrape, or lifecycle
-client using a name such as `questdb.monitoring` receives `403 Forbidden`
-unless the name is allowed. The fully qualified
-`questdb.monitoring.svc.cluster.local` name is accepted by default.
+settings.
+
+When HTTP authentication is disabled, QuestDB checks the host name in the URL
+each client connects to, including health probes, Prometheus scrapes, and
+lifecycle calls. By default, it accepts IP addresses, names without dots such
+as `questdb`, and names ending in `.localhost`, `.local`, `.internal`,
+`.home.arpa`, or `.test`. In Kubernetes, the fully qualified service name
+`questdb.monitoring.svc.cluster.local` ends in `.local` and works without
+configuration. A client that connects to the short form `questdb.monitoring`
+receives `403 Forbidden` unless that name is listed in `http.allowed.hosts`.
 
 ## http.health.check.authentication.required
 

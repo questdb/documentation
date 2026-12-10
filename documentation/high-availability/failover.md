@@ -372,6 +372,15 @@ The `400` messages name the problem: `role required and must be one of
 0 strands committed-but-not-uploaded WAL`, `timeout_ms must not exceed 600000
 ms`, `unknown field: …`.
 
+From QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/connect/compatibility/rest-api/#http-request-rejections)
+run before this endpoint and can also return `403 Forbidden`, with a
+plain-text reason instead of the JSON body above. With access control
+disabled, a request to a host name such as `primary.example.com` gets
+`host name rejected` unless that name is listed in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+Valid credentials do not bypass the browser check.
+
 A coordinator drives a switch as follows:
 
 1. `GET /lifecycle` on the target node. Do not act on a stale read, and treat

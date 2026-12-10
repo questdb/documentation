@@ -20,7 +20,9 @@ If this is your first time setting up QuestDB, see the
 
 1. **Read the [release notes](https://questdb.com/release-notes/).** QuestDB is
    generally backwards compatible, but breaking changes do occur and are
-   documented in the release notes.
+   documented in the release notes. The sections below for each release, such
+   as [Upgrading to QuestDB 10.3.0](#upgrading-to-questdb-1030), list what to
+   prepare before you start the new version.
 
 2. **Back up your data.** On first startup, the new version may automatically
    migrate internal metadata. Once this happens, rolling back to the previous
@@ -34,15 +36,46 @@ If this is your first time setting up QuestDB, see the
    `cairo.commit.mode.adaptive.downgrade=true` to unlock the database. See
    [Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
 
-## HTTP security changes
+## Upgrade steps
 
-QuestDB Enterprise 4.2.2 introduced the HTTP browser and host checks. The
-first planned QuestDB Open Source release with these checks is 10.3.0. They
-apply on both the main HTTP port and the minimal HTTP port used for health
-checks, metrics, and lifecycle operations.
+### Docker
 
-When upgrading to a release with these checks for the first time, have any
-required settings in place before starting each upgraded server:
+Change the image tag to your target release in the existing deployment
+definition. Keep the same data volume, configuration and secret mounts,
+environment variables, network, and published port bindings (including host
+IP addresses). Apply any required allowlist changes before recreating the
+container. The data volume alone does not preserve settings passed to Docker.
+
+For a Compose service named `questdb`, update its `image:` tag, then run
+these commands from the same Compose project with the same environment files:
+
+```shell
+docker compose pull questdb
+docker compose up -d --no-deps questdb
+```
+
+If you use `docker run` directly, pull the target image and make sure you can
+reproduce the original run options before removing the old container. Stop
+and remove the container without deleting the volume, then recreate it using
+your original command with the new image tag and any required settings.
+
+### Binaries
+
+1. Stop the running QuestDB process.
+2. Download the new binary from the
+   [GitHub releases page](https://github.com/questdb/questdb/releases) (or
+   build from source).
+3. Replace the old binary with the new one.
+4. Start QuestDB, pointing to the same root directory.
+
+## Upgrading to QuestDB 10.3.0
+
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced the
+[HTTP host and browser checks](/docs/configuration/http-server/#security).
+They apply on both the main HTTP port and the minimal HTTP port used for
+health checks, metrics, and lifecycle operations. When upgrading from an
+earlier release, have any required settings in place before starting each
+upgraded server:
 
 - **Web applications on another origin.** Requests now get `403 Forbidden`,
   even with valid credentials, unless the application's origin is listed in
@@ -64,9 +97,9 @@ required settings in place before starting each upgraded server:
   `Origin` to match, QuestDB rejects the link if `Sec-Fetch-Site` reaches it
   with the value `same-site` or `cross-site`, even if the referring origin is
   listed. Modern browsers send this header to HTTPS and localhost URLs;
-  preserve it at the proxy. For a known, trusted read-only export, use your own bookmark. Do not
-  open unverified API URLs directly, since SQL requests can change data.
-  Links to Web Console static pages still work.
+  preserve it at the proxy. For a known, trusted read-only export, use your
+  own bookmark. Do not open unverified API URLs directly, since SQL requests
+  can change data. Links to Web Console static pages still work.
 - **Web Console behind a reverse proxy.** Preserve the browser's `Host`,
   including its port, so same-origin CSV imports and settings saves keep
   working. Without HTTP authentication, list forwarded names not accepted by
@@ -111,38 +144,6 @@ for the error messages and corrective actions, and
 [Browser requests and reverse proxies](/docs/connect/compatibility/rest-api/#browser-requests-and-reverse-proxies)
 for the protection limits over plain HTTP.
 
-## Upgrade steps
-
-### Docker
-
-Change the image tag to your target release in the existing deployment
-definition. Keep the same data volume, configuration and secret mounts,
-environment variables, network, and published port bindings (including host
-IP addresses). Apply any required allowlist changes before recreating the
-container. The data volume alone does not preserve settings passed to Docker.
-
-For a Compose service named `questdb`, update its `image:` tag, then run
-these commands from the same Compose project with the same environment files:
-
-```shell
-docker compose pull questdb
-docker compose up -d --no-deps questdb
-```
-
-If you use `docker run` directly, pull the target image and make sure you can
-reproduce the original run options before removing the old container. Stop
-and remove the container without deleting the volume, then recreate it using
-your original command with the new image tag and any required settings.
-
-### Binaries
-
-1. Stop the running QuestDB process.
-2. Download the new binary from the
-   [GitHub releases page](https://github.com/questdb/questdb/releases) (or
-   build from source).
-3. Replace the old binary with the new one.
-4. Start QuestDB, pointing to the same root directory.
-
 ## QuestDB Enterprise
 
 :::tip QuestDB Enterprise BYOC
@@ -181,6 +182,14 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 3.3.x, need an explicit `GRANT SWITCH ROLE`. See
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
+
+### Upgrading to 4.2.2
+
+QuestDB Enterprise 4.2.2 introduced the same HTTP host and browser checks as
+QuestDB 10.3.0. Before upgrading, review
+[Upgrading to QuestDB 10.3.0](#upgrading-to-questdb-1030). With access control
+enabled, the default, the host-name check does not apply, but the browser
+check does.
 
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 

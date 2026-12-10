@@ -326,10 +326,11 @@ optimal value for most workloads.
 [`http.allowed.hosts`](#httpallowedhosts) and
 [`http.browser.allowed.origins`](#httpbrowserallowedorigins) protect against
 DNS rebinding and requests sent by other websites through a visitor's browser.
-QuestDB Enterprise 4.2.2 introduced these checks on the main and
-[minimal HTTP server](/docs/configuration/http-min-server/). They are planned
-for QuestDB Open Source 10.3.0. Neither replaces authentication or network
-access controls.
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced these checks on the
+main and [minimal HTTP server](/docs/configuration/http-min-server/). Neither
+replaces authentication or network access controls. Before upgrading from an
+earlier release, see
+[Upgrading to QuestDB 10.3.0](/docs/operations/upgrade/#upgrading-to-questdb-1030).
 
 To change either allowlist:
 
@@ -355,6 +356,8 @@ WHERE property_path IN ('http.allowed.hosts', 'http.browser.allowed.origins');
 - **Default**: `false`
 - **Reloadable**: no
 
+Available in QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 and later.
+
 Use `true` only when a trusted TLS-terminating proxy is the sole route to
 every enabled HTTP listener, including the minimal listener (port 9003 by
 default). The proxy must forward the browser's original `Host` header,
@@ -366,8 +369,11 @@ origin of `Host`, not its HTTP origin, as same-origin. This applies to QWP
 WebSocket upgrades and to the [HTTP browser check](#httpbrowserallowedorigins)
 when `Sec-Fetch-Site` is absent. The setting does not enable TLS.
 
-`qwp.browser.tls.termination.enabled` is a deprecated alias. If both names
-are set, `browser.tls.termination.enabled` takes precedence.
+This setting replaces
+[`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled),
+which earlier releases apply to QWP WebSocket upgrades only. The old name is
+a deprecated alias with the same effect. If both names are set,
+`browser.tls.termination.enabled` takes precedence.
 
 ### circuit.breaker.buffer.size
 
@@ -398,6 +404,8 @@ the HTTP connection is still open.
 
 - **Default**: `""` (empty)
 - **Reloadable**: yes
+
+Available in QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 and later.
 
 Comma-separated list of additional host names that QuestDB serves when HTTP
 authentication is disabled. The environment variable is
@@ -453,6 +461,8 @@ to the built-in accepted names; it cannot restrict access to only those listed.
 
 - **Default**: `""` (empty)
 - **Reloadable**: yes
+
+Available in QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 and later.
 
 Comma-separated list of trusted browser origins, besides QuestDB's own, that
 may call HTTP endpoints. The environment variable is
