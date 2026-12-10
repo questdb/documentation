@@ -71,7 +71,7 @@ Where:
 | ---- | ----------- |
 | Query must aggregate or be passthrough | Either `SAMPLE BY` / `GROUP BY` on the base table's designated timestamp, or a [passthrough](/docs/concepts/materialized-views/#passthrough-views) query that copies rows one-for-one from a single table |
 | Columns need names | Computed columns, constants, and repeated column names need an alias, and zero-argument functions need parentheses. See [Column names](#column-names) |
-| Columns fixed at creation | The view's columns come from the column list, or from the query's columns at creation. A column that the base table gains later does not reach the view until you add it with [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/). See [Columns are fixed at creation](/docs/concepts/materialized-views/#columns-are-fixed-at-creation) |
+| Columns set at creation | The view's columns come from the column list, or from the query's columns at creation. A column that the base table gains later does not reach the view until you add it with [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/). See [Columns after base table changes](/docs/concepts/materialized-views/#columns-are-fixed-at-creation) |
 | Default refresh | `IMMEDIATE` (refreshes after each base table transaction) |
 | WITH BASE required | Must specify when query contains JOINs |
 | PARTITION BY sizing | Should be larger than or equal to `SAMPLE BY` interval |
@@ -140,25 +140,25 @@ CREATE MATERIALIZED VIEW trades_hourly (
   note VARCHAR
 ) AS (
   SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume,
-    count() AS trades
+    count() AS trade_count
   FROM trades
   SAMPLE BY 1h
 ) PARTITION BY DAY;
 ```
 
 Refresh fills each listed column from the query column of the same name,
-converting its type as `INSERT INTO ... SELECT` would. Here `avg_price` is stored
-as `FLOAT`, `note` holds `NULL` because the query does not produce it, and the
-query's `trades` column is ignored. `unmapped_view_columns` and
-`ignored_query_columns` in
+converting its type as `INSERT INTO ... SELECT` would. Here the view stores
+`avg_price` as `FLOAT`, `note` holds `NULL` because the query does not produce
+it, and refresh ignores the query's `trade_count` column. `unmapped_view_columns`
+and `ignored_query_columns` in
 [`materialized_views()`](/docs/query/functions/meta/#materialized_views) list
 such columns.
 
 The list:
 
 - Must include the query's designated timestamp column, with its name.
-- Must name columns whose query column converts to the listed type. Otherwise
-  `CREATE` fails with `inconvertible types`.
+- Must give each column a type that its query column is convertible to.
+  Otherwise `CREATE` fails with `inconvertible types`.
 - Takes the column options of `CREATE TABLE`, such as `SYMBOL` capacity, `CACHE`,
   and `INDEX`, apart from Parquet column settings.
 - Is not a list of new names for the query's columns by position, as in
@@ -680,7 +680,7 @@ GRANT DROP MATERIALIZED VIEW ON trades_hourly TO user1;
 | `<name> is not a column; write <name>() to call the function` | A zero-argument function is written without parentheses |
 | `aggregating materialized view timestamp must bucket the base table designated timestamp without transformation` | The query buckets another timestamp than the base table's designated timestamp |
 | `column list must include the designated timestamp column` | The [column list](#column-list) lacks the query's designated timestamp |
-| `inconvertible types: <query type> -> <view type>` | A query column does not convert to the type of its column in the [column list](#column-list) |
+| `inconvertible types: <query type> -> <view type>` | A query column isn't convertible to the type of its column in the [column list](#column-list) |
 | `catalogue function from view <view> cannot be used in materialized view: <function>` | A regular view the query reads calls a [catalogue function](#catalogue-functions). A `SHOW` statement reports `catalogue statement from view` |
 | `catalogue function cannot be used in materialized view without SYSTEM ADMIN: <function>` | The query calls a catalogue function and the creator lacks `SYSTEM ADMIN` (Enterprise). A `SHOW` statement reports `catalogue statement` |
 | `administrative function cannot be used in materialized view: <function>` | The query calls an Enterprise administrative function, such as `active_permissions()` or `backups()` |

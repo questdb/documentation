@@ -168,9 +168,9 @@ WHERE view_status = 'invalid';
 Fix the cause first. If the view's query no longer compiles, replace it with
 [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/). If
 `invalidation_reason` reports a memory limit breach, raise the
-[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits), because
-the refresh runs under the same limit. Then make the view valid again, keeping
-its rows:
+[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits).
+Otherwise the view's next refresh breaches it again. Then recover the view,
+keeping its rows:
 
 ```questdb-sql
 REFRESH MATERIALIZED VIEW my_view RESUME;

@@ -81,10 +81,10 @@ views that have a `REFRESH LIMIT`. Check the following before upgrading:
   such as `count()`, and a `SAMPLE BY` over the base table's designated
   timestamp. Existing views keep refreshing. Scripts that create views need the
   new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
-- **Rows outlive base rows.** Base `TRUNCATE`, `DROP PARTITION`,
-  `DETACH PARTITION`, `UPDATE`, and dropping or renaming columns that a view
-  does not read no longer invalidate the view. The view keeps the rows it
-  computed from removed base rows. See
+- **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
+  `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and
+  adding, dropping, or renaming columns that a view does not read keep the view
+  valid. The view keeps the rows it computed from removed base rows. See
   [Base table changes](/docs/concepts/materialized-views/#base-table-changes).
 - **Later invalidation.** A view whose query reads a base column that is
   dropped or renamed becomes invalid at its next refresh, not at the `ALTER`.
@@ -108,9 +108,15 @@ views that have a `REFRESH LIMIT`. Check the following before upgrading:
   `unmapped_view_columns`, and `ignored_query_columns`.
 - **No downgrade after view column changes.** Do not go back to an earlier
   version once a view has gone through `ADD COLUMN`, `DROP COLUMN`, or an
-  `ALTER ... AS` that changes the query's columns: earlier versions copy query
-  columns into the view by position, not by name. `SHOW CREATE` output that
-  holds a view's column list does not replay on earlier versions.
+  `ALTER ... AS` that changes the query's columns, or was created with a
+  [column list](/docs/query/sql/create-mat-view/#column-list) that differs from
+  its query's columns. Earlier versions copy each query column into the view
+  column at the same position, and such a view's columns no longer line up with
+  its query's columns. After a downgrade, the view's refreshes either fail,
+  which leaves the view invalid until you drop and recreate it or upgrade
+  again, or write values into the wrong columns while the view still reports
+  itself valid. Earlier versions also reject the column list that
+  `SHOW CREATE MATERIALIZED VIEW` prints for such a view.
 
 On QuestDB Enterprise with replication, upgrade every replica before the primary
 runs `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:

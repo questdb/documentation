@@ -42,7 +42,8 @@ compute it:
 ALTER MATERIALIZED VIEW trades_hourly ADD COLUMN max_price DOUBLE;
 
 ALTER MATERIALIZED VIEW trades_hourly AS (
-  SELECT timestamp, symbol, avg(price) AS avg_price, max(price) AS max_price
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume,
+    max(price) AS max_price
   FROM trades
   SAMPLE BY 1h
 );
@@ -55,10 +56,10 @@ them as well, run a
 range.
 
 If the query already produces a column of the new column's name, the next
-refresh fills it, with no `ALTER ... AS` needed. A passthrough view that reads
-`SELECT *` is such a case: a column that the base table gains later reaches the
-view once you add it with `ADD COLUMN`. See
-[Columns are fixed at creation](/docs/concepts/materialized-views/#columns-are-fixed-at-creation).
+refresh fills it, with no `ALTER ... AS` needed. A passthrough view whose query
+is `SELECT *` is such a case: a column that the base table gains later reaches
+the view once you add it with `ADD COLUMN`. See
+[Columns after base table changes](/docs/concepts/materialized-views/#columns-are-fixed-at-creation).
 
 ## Behavior
 
@@ -66,7 +67,7 @@ view once you add it with `ADD COLUMN`. See
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Existing rows     | Hold `NULL` in the new column                                                                                                                               |
 | Columns per statement | One. Run one statement per column                                                                                                                       |
-| Type check        | When the query produces a column of the same name, its type must convert to the new column's type, as `INSERT INTO ... SELECT` converts it                  |
+| Type check        | When the query produces a column of the same name, its type must be convertible to the new column's type, as in `INSERT INTO ... SELECT`                    |
 | View status       | Unchanged. A view that is invalid stays invalid                                                                                                              |
 | Monitoring        | `unmapped_view_columns` in [`materialized_views()`](/docs/query/functions/meta/#materialized_views) lists the view columns that the query does not produce |
 
@@ -90,7 +91,7 @@ GRANT ADD COLUMN ON trades_hourly TO user1;
 | `materialized views accept one column per statement`                                                          | The statement lists more than one column                                                                                                      |
 | `column '<name>' already exists`                                                                              | The view already has a column of that name. Use `IF NOT EXISTS` to skip it                                                                   |
 | `column already exists with a different column type`                                                          | `IF NOT EXISTS` named a column that the view has with another type                                                                           |
-| `inconvertible types: <query type> -> <view type>`                                                            | The query produces a column of that name whose type does not convert to the new column's type                                                 |
+| `inconvertible types: <query type> -> <view type>`                                                            | The query produces a column of that name whose type isn't convertible to the new column's type                                                |
 | `materialized view SQL relies on generated column names, give its columns explicit names with ALTER MATERIALIZED VIEW ... AS first` | The view was created by an earlier version from a query with unnamed columns, such as `avg(price)`. Name them with `ALTER ... AS` first |
 | `permission denied`                                                                                           | Missing `ADD COLUMN` permission (Enterprise)                                                                                                  |
 

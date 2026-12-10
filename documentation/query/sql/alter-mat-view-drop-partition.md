@@ -10,11 +10,11 @@ keeps refreshing.
 
 :::caution
 
-QuestDB **cannot recover data from dropped partitions**. Refresh recomputes
-dropped rows only for the time ranges that the base table still holds, and only
-when a refresh covers them. Rows that you
-[backfilled](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
-into the view, or whose base rows are gone, do not come back.
+Once you drop their partition, rows whose base rows are gone and rows that you
+[inserted into the view directly](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
+are **lost for good**. Other dropped rows come back when a
+[`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range) recomputes their
+time range from the base table.
 
 :::
 
@@ -47,7 +47,7 @@ DROP PARTITION WHERE timestamp < '2025-01-01';
 - Remove old rows from a view on demand, without a [TTL](/docs/concepts/ttl/).
 - Remove rows that the base table no longer holds. The view keeps such rows when
   the base table drops partitions, truncates, or expires them by TTL. See
-  [View invalidation](/docs/concepts/materialized-views/#view-invalidation).
+  [Removed base rows](/docs/concepts/materialized-views/#removed-base-rows).
 - Clear a range of the view before you load it again by
   [backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit).
 
@@ -71,6 +71,14 @@ permission on the view:
 ```questdb-sql title="Grant drop partition permission"
 GRANT DROP PARTITION ON trades_hourly TO user1;
 ```
+
+## Errors
+
+| Error | Cause |
+| ----- | ----- |
+| `partition name missing` | `LIST` is not followed by a partition name |
+| `no partitions matched WHERE clause` | The `WHERE` clause matches no partition of the view |
+| `permission denied` | Missing `DROP PARTITION` permission (Enterprise) |
 
 ## See also
 

@@ -30,7 +30,6 @@ Where `timeUnit` is: `HOURS | DAYS | WEEKS | MONTHS | YEARS` (or shorthand:
 Set a refresh limit when:
 
 - You want to protect historical aggregations from late-arriving data
-- Base table receives out-of-order inserts with old timestamps
 - You need predictable refresh behavior for auditing
 - You want to [backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
   the view with history that the base table does not hold
@@ -105,24 +104,24 @@ On a view with a [`REFRESH PERIOD`](/docs/query/sql/create-mat-view/#period-clau
 that a period timer refreshes, which is any refresh strategy apart from
 `MANUAL`, the limit must cover the period's `LENGTH` plus its `DELAY`. With a
 `TIME ZONE` that observes daylight saving time, the limit must also cover the
-largest step back of the zone's clocks in the next two years: 1 hour for most
-such zones, 30 minutes for `Australia/Lord_Howe`, and 2 hours for
-`Antarctica/Troll`. QuestDB rounds the total up to whole hours. A limit in months
+zone's daylight saving step, which is one hour in most cases. A limit in months
 or years always covers the period.
 
-An incremental refresh skips buckets older than the limit, so a shorter limit
-would leave the older part of a just-completed period to the period refresh.
+Without this rule, the view could miss data. QuestDB refreshes each period
+`DELAY` after the period ends: with `LENGTH 1d DELAY 2h`, it refreshes May 1 at
+02:00 on May 2. At that point, a 1-day limit reaches back only to about 02:00 on
+May 1, so the view can end up without the first two hours of May 1.
 
 ```questdb-sql title="A daily period view in Berlin"
-CREATE MATERIALIZED VIEW trades_daily
+CREATE MATERIALIZED VIEW trades_berlin
 REFRESH PERIOD (LENGTH 1d TIME ZONE 'Europe/Berlin' DELAY 2h) AS
 SELECT timestamp, symbol, avg(price) AS avg_price FROM trades SAMPLE BY 1h;
 
 -- Fails: needs 24h + 2h + 1h for daylight saving time = 27 hours
-ALTER MATERIALIZED VIEW trades_daily SET REFRESH LIMIT 1 DAY;
+ALTER MATERIALIZED VIEW trades_berlin SET REFRESH LIMIT 1 DAY;
 
 -- Succeeds
-ALTER MATERIALIZED VIEW trades_daily SET REFRESH LIMIT 27 HOURS;
+ALTER MATERIALIZED VIEW trades_berlin SET REFRESH LIMIT 27 HOURS;
 ```
 
 ```text title="Error"
@@ -138,8 +137,9 @@ view takes any limit.
 QuestDB checks the rule against the view's definition after its earlier
 `ALTER` statements have applied. Two statements run back to back, one changing
 the limit and the other the period, can still leave a shorter limit, as can a
-view set up by an earlier version. Such a view keeps refreshing, and backfill
-into it stays safe. Run
+view set up before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0. Such a view can
+miss data. Backfill into it refuses rows in a period that no refresh has
+computed. Run
 [`wait_wal_table()`](/docs/query/functions/meta/#wait_wal_table) on the view
 between the two statements to have the second one checked against the first.
 

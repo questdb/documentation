@@ -1379,10 +1379,11 @@ workloads keep running. What happens next depends on the workload:
   retries. A user-requested `REFRESH ... RANGE FROM ... TO ...` fails without
   deferred retries and keeps the view valid, reporting the error in the
   `last_refresh_error` column of
-  [`materialized_views()`](/docs/query/functions/meta/#materialized_views). An
+  [`materialized_views()`](/docs/query/functions/meta/#materialized_views).
+  Before you recover an
   [invalid view](/docs/concepts/materialized-views/#refreshing-an-invalid-view)
-  is recovered with `REFRESH ... RESUME` or a full refresh, which run under the
-  same limit, so raise the limit first.
+  with `REFRESH ... RESUME` or a full refresh, raise the limit. Otherwise the
+  view's next refresh breaches it again.
 - A live view refresh invalidates the view immediately. The live view limit
   also counts the state a view retains between refreshes, so size it for the
   view's retained state plus the transient buffers of one refresh. Only a

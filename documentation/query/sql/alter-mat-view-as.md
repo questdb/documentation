@@ -47,41 +47,42 @@ range, or a [`REFRESH ... FULL`](/docs/query/sql/refresh-mat-view/#full).
 ## How the new query maps to the view
 
 The statement does not change the view's columns. Refresh writes each query
-column into the view column of the same name, in any order, converting its type
-as `INSERT INTO ... SELECT` would:
-
-- A view column that the new query does not produce holds `NULL` in the rows
-  that refresh writes.
-- A query column that the view lacks is ignored. Add it to the view first with
-  [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/).
-
-`unmapped_view_columns` and `ignored_query_columns` in
-[`materialized_views()`](/docs/query/functions/meta/#materialized_views) list
-both kinds. See
+column into the view column of the same name, as described in
+[How refresh maps columns](/docs/concepts/materialized-views/#how-refresh-maps-columns).
+A view column that the new query does not produce holds `NULL` in new rows, and
+refresh ignores a query column that the view lacks. To keep a new query column,
+add it to the view first with
+[`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/).
+See
 [Changing a materialized view](/docs/concepts/materialized-views/#changing-a-materialized-view)
 for workflows that combine `ADD COLUMN`, `ALTER ... AS`, and `DROP COLUMN`.
 
 ## Rules for the new query
 
-The new query follows the rules of
-[`CREATE MATERIALIZED VIEW`](/docs/query/sql/create-mat-view/#rules-and-defaults),
-including [explicit column names](/docs/query/sql/create-mat-view/#column-names).
-It also has to fit the view:
+The new query must meet the same
+[rules](/docs/query/sql/create-mat-view/#rules-and-defaults) as a
+`CREATE MATERIALIZED VIEW` query, including
+[explicit column names](/docs/query/sql/create-mat-view/#column-names). It must
+also match the view:
 
-- **Same kind of view.** An aggregating view takes an aggregating query, and a
-  [passthrough view](/docs/concepts/materialized-views/#passthrough-views) takes
+- **Same kind of view.** An aggregating view needs an aggregating query, and a
+  [passthrough view](/docs/concepts/materialized-views/#passthrough-views) needs
   a passthrough query.
-- **Same time buckets.** An aggregating query keeps the view's `SAMPLE BY`
+- **Same time buckets.** An aggregating query must keep the view's `SAMPLE BY`
   interval, time zone, and offset.
-- **Same designated timestamp.** The query produces the view's designated
+- **Same designated timestamp.** The query must produce the view's designated
   timestamp under its name and type, taken from the base table's designated
   timestamp.
-- **Every column converts.** Each query column converts to the view column of
-  its name.
-- **No accidental rename.** A query column that the view lacks cannot take the
-  place of a view column that the query stops producing. To keep the view
-  column, alias the query column to its name. To replace it, add the new column
-  with `ADD COLUMN` first.
+- **Every column is convertible.** Each query column must be convertible to
+  the type of the view column with the same name.
+- **No accidental renames.** QuestDB refuses a query that looks like it renames
+  a view column. For example, the view has `volume`, and the new query has
+  `sum(amount) AS total_volume` at the same position in its select list. Refresh
+  would ignore `total_volume`, since the view has no such column, and leave
+  `volume` `NULL` from then on. To keep the view column, give the query column
+  its name, as in `sum(amount) AS volume`. To rename the view column, add the
+  new column with `ADD COLUMN` first, as described in
+  [Rename a column](/docs/concepts/materialized-views/#rename-a-column).
 - **Reads its base table.** Without `WITH BASE`, the query must read the view's
   current base table, and that table must still exist.
 
@@ -110,11 +111,11 @@ to let the entry apply.
 
 When a base table change breaks the view's query, for example a dropped or
 renamed column, the view becomes invalid at its next refresh. Replace the query
-with one that works, then bring the view back with
+with one that works, then recover the view with
 [`REFRESH ... RESUME`](/docs/query/sql/refresh-mat-view/#resume), which keeps
 the view's rows:
 
-```questdb-sql title="Repair a view after a base column rename"
+```questdb-sql title="Fix a view after a base column rename"
 -- The base table renamed price to px
 ALTER MATERIALIZED VIEW trades_hourly AS (
   SELECT timestamp, symbol, avg(px) AS avg_price, sum(amount) AS volume
@@ -142,8 +143,8 @@ ALTER MATERIALIZED VIEW trades_hourly WITH BASE trades_v2 AS (
 ```
 
 The view keeps its rows but becomes invalid, with the reason
-`base table changed`: its refresh position belongs to the old base table. Bring
-it back with `RESUME SKIP BACKLOG`, which starts refreshing from the new base
+`base table changed`: its refresh position belongs to the old base table.
+Recover it with `RESUME SKIP BACKLOG`, which starts refreshing from the new base
 table's latest transaction, then recompute the time range you need with
 `REFRESH ... RANGE`:
 
@@ -155,16 +156,16 @@ REFRESH MATERIALIZED VIEW trades_hourly
 ```
 
 Use `WITH BASE` also when the view's base table was dropped or renamed: without
-it, the statement fails with `base table does not exist`. `WITH BASE` that names
-the current base table changes nothing about the base table.
+it, the statement fails with `base table does not exist`. A `WITH BASE` that
+names the current base table leaves the base table as it is.
 
-## Views from earlier versions
+## Views created before QuestDB 10.3.0 {#views-from-earlier-versions}
 
-Earlier versions accepted queries with unnamed columns, such as `avg(price)`,
-and gave the view's columns generated names, such as `avg`. Refresh copies such
-a query's columns into the view by position, not by name, and
-`ADD COLUMN` and `DROP COLUMN` refuse the view until its query names its
-columns.
+Before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0, materialized views accepted
+queries with unnamed columns, such as `avg(price)`, and gave the view's columns
+generated names, such as `avg`. Refresh copies such a query's columns into the
+view by position, not by name, and `ADD COLUMN` and `DROP COLUMN` refuse the
+view until its query names its columns.
 
 [`SHOW CREATE MATERIALIZED VIEW`](/docs/query/sql/show/#show-create-materialized-view)
 prints such a query with the aliases that the view's columns need. Run that
@@ -205,11 +206,12 @@ QuestDB Enterprise grants it to every principal that holds
 | `materialized view query must produce the view's designated timestamp as its designated timestamp` | The query renames, drops, or changes the type of the view's designated timestamp |
 | `materialized view without a sampling interval takes no SAMPLE BY or GROUP BY timestamp_floor()` | The view is a passthrough view and the query aggregates |
 | `non-aggregating materialized view takes only a non-aggregating query over its base table` | The view is a passthrough view and the query is not a passthrough query |
-| `inconvertible types: <query type> -> <view type>` | A query column does not convert to the view column of its name |
-| `materialized view column does not match the query column at the same position` | A query column that the view lacks takes the place of a view column that the query stops producing |
+| `inconvertible types: <query type> -> <view type>` | A query column isn't convertible to the type of the view column with the same name |
+| `materialized view column does not match the query column at the same position` | The query looks like it renames a view column. See [Rules for the new query](#rules-for-the-new-query) |
 | `materialized view query does not read its base table, name the new base table with WITH BASE` | The query reads another table than the view's base table |
 | `base table does not exist, name the new base table with WITH BASE` | The view's base table was dropped or renamed |
-| `materialized view WAL is suspended` | The view's WAL is suspended before an earlier `ALTER ... AS`. Resume it first |
+| `materialized view WAL is suspended` | The view's WAL was suspended before it applied an earlier `ALTER ... AS`. Run `ALTER MATERIALIZED VIEW ... RESUME WAL` first |
+| `materialized view full refresh is pending, retry later` | `WITH BASE` while a full refresh is queued for the view. Retry once the full refresh finishes |
 | `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission, or `SELECT` on a table the query reads (Enterprise) |
 
 ## See also

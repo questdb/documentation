@@ -526,14 +526,16 @@ its base. Recreate the live view after the rebuild, following the recovery steps
 in [Base table lifecycle](#base-table-lifecycle).
 
 Other changes to the materialized view follow the
-[base table lifecycle](#base-table-lifecycle) rules:
+[base table lifecycle](#base-table-lifecycle) rules.
 [`ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/),
-[`DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/), a
+[`DROP PARTITION`](/docs/query/sql/alter-mat-view-drop-partition/),
 [`RESUME`](/docs/query/sql/refresh-mat-view/#resume), and an
 [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) that
-replaces the view's query keep the live view active, while
+replaces the view's query keep the live view active. A
 [`DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/) of a column that
 the live view reads invalidates it.
+
+The live view's query has these restrictions:
 
 - **Single base table only.** No JOINs, subqueries, CTEs, or regular views in
   `FROM`.

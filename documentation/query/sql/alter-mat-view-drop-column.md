@@ -12,8 +12,12 @@ its other columns.
 
 `DROP COLUMN` deletes the column's data. To get it back, add the column again
 and recompute it with
-[`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range), which only
-works while the base table still holds the rows.
+[`REFRESH ... RANGE`](/docs/query/sql/refresh-mat-view/#range).
+
+The recompute covers only the rows that the base table still holds. Rows whose
+base rows are gone, for example through a base table TTL, keep `NULL` in the
+column. So do rows that you
+[inserted into the view directly](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit).
 
 :::
 
@@ -44,7 +48,7 @@ with [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/):
 
 ```questdb-sql title="Stop computing the dropped column"
 ALTER MATERIALIZED VIEW trades_hourly AS (
-  SELECT timestamp, symbol, avg(price) AS avg_price
+  SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume
   FROM trades
   SAMPLE BY 1h
 );
