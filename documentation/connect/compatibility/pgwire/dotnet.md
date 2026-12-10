@@ -29,9 +29,13 @@ C#, we recommend using Npgsql with connection pooling.
 
 :::tip
 
-For data ingestion, we recommend using QuestDB's first-party clients with the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/)
-instead of PGWire. PGWire should primarily be used for querying data in QuestDB. QuestDB provides an
-official [.NET client](https://questdb.com/docs/connect/clients/dotnet/) for data ingestion using ILP.
+For both ingestion and queries, use QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries) instead of
+PGWire. The official [.NET client](/docs/connect/clients/dotnet/) ingests data and streams SQL
+query results over the QuestDB Wire Protocol (QWP). Use PGWire when you need PostgreSQL compatibility: with tools and libraries that
+already speak the PostgreSQL protocol, with existing code written for Npgsql, or
+with QuestDB versions before 10.0 or QuestDB Enterprise versions before 4.0.0,
+which do not support QWP.
 
 :::
 
@@ -812,9 +816,9 @@ Npgsql provides a robust way to connect C# applications to QuestDB through the P
 the guidelines in this documentation, you can effectively query time-series data from QuestDB and integrate it with
 various .NET applications.
 
-For data ingestion, remember that QuestDB provides an
-official [.NET client](https://questdb.com/docs/connect/clients/dotnet/) that uses the InfluxDB Line Protocol (ILP) for
-high-throughput data insertion. For optimal performance, use this client for data ingestion and Npgsql for querying.
+For both ingestion and queries, we recommend QuestDB's
+official [.NET client](/docs/connect/clients/dotnet/), which uses the QuestDB Wire Protocol (QWP). Use Npgsql when
+you need PostgreSQL compatibility.
 
 QuestDB's SQL extensions for time-series data, such as `SAMPLE BY` and `LATEST ON`, provide powerful tools for analyzing
 time-series data that can be easily accessed through Npgsql.

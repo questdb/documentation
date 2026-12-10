@@ -14,6 +14,13 @@ learning useful information about your instance, including:
 - [Partition sizes on disk](#table_partitions)
 - Running SQL commands
 
+The [`SHOW`](/docs/query/sql/show/) statement covers metadata these functions
+do not: the DDL to recreate an object, server configuration, and Enterprise
+users, groups, service accounts, and permissions. Tables, columns, and
+partitions are available from both. See
+[SHOW and meta functions](/docs/query/sql/show/#show-and-meta-functions) for the
+full mapping.
+
 :::note
 
 In QuestDB Enterprise, the catalogue functions on this page, such as

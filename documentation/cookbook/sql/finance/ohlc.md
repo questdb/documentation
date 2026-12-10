@@ -53,8 +53,11 @@ CREATE MATERIALIZED VIEW 'fx_trades_ohlc_1m' WITH BASE 'fx_trades' REFRESH IMMED
 
 QuestDB automatically refreshes the view as new trades arrive. Queries against the view return instantly regardless of the underlying data volume.
 
+OHLC bars reduce tick data by time. To reduce it by price movement instead, keeping the real quotes where the price path turns, see [Find significant price moves with SDT](/docs/cookbook/sql/finance/significant-price-moves/).
+
 :::info Related documentation
 - [SAMPLE BY](/docs/query/sql/sample-by/)
+- [Find significant price moves with SDT](/docs/cookbook/sql/finance/significant-price-moves/)
 - [Materialized Views](/docs/concepts/materialized-views/)
 - [Demo data schema](/docs/cookbook/demo-data-schema/)
 :::

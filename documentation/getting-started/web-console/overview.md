@@ -23,6 +23,14 @@ all without installing anything.
 The Web Console is available at `http://[server-address]:9000`. When
 running locally, this is `http://localhost:9000`.
 
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, a server without HTTP
+authentication serves the Web Console at a custom host name, such as
+`questdb.example.com`, only if that name is listed in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+`localhost` and IP addresses work without configuration. If CSV imports or
+settings saves return `403 Forbidden` behind a proxy, see
+[Reverse proxies](/docs/connect/compatibility/rest-api/#reverse-proxies).
+
 ## Layout
 
 <Screenshot

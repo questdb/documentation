@@ -3,8 +3,8 @@ title: Kubernetes Operator releases
 description: Release history for the QuestDB Enterprise Kubernetes Operator.
 ---
 
-<!-- Generated from questdb/questdb-enterprise-operator v0.4.1 (717ea56dcd9a6cdd44c541bf81035f946709b417).
-     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.1 -->
+<!-- Generated from questdb/questdb-enterprise-operator v0.4.2 (ef7c53fa09959e64d5c492bad2fa908b025555f9).
+     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.2 -->
 # Changelog
 
 Notable changes to the QuestDB Enterprise Operator are documented here.
@@ -12,20 +12,20 @@ Notable changes to the QuestDB Enterprise Operator are documented here.
 <!-- generated latest operator artifacts: start -->
 ## Latest operator artifacts
 
-Latest stable release: **0.4.1**
+Latest stable release: **0.4.2**
 
 ### Operator images
 
 **AWS ECR**
 
 ```text
-695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.1
+695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.2
 ```
 
 **Non-AWS mirror**
 
 ```text
-registry.distribution.questdb.io/questdb-enterprise-operator:0.4.1
+registry.distribution.questdb.io/questdb-enterprise-operator:0.4.2
 ```
 
 Both references require the registry access supplied by QuestDB.
@@ -37,10 +37,28 @@ Both references require the registry access supplied by QuestDB.
 ```sh
 helm install questdb-operator oci://ghcr.io/questdb/charts/questdb-operator \
   --namespace questdb-operator-system --create-namespace \
-  --version 0.4.1
+  --version 0.4.2
 ```
 
 <!-- generated latest operator artifacts: end -->
+## [0.4.2]
+
+### Added
+
+- The operator now supports Google Kubernetes Engine (GKE) Standard. QuestDB
+  can use an existing Google Cloud Storage bucket for backups, restore,
+  replication, and cold storage. Workload Identity Federation gives the
+  database pods access without service-account keys. See the
+  [GKE guide](https://questdb.com/docs/enterprise-kubernetes-operator/getting-started/gcp/).
+- QuestDB Enterprise 4.2.1 is the tested image for this release. Upgrading the
+  operator does not change the database image in existing clusters.
+
+### Upgrade notes
+
+- If you manage CRDs separately (`crd.enable=false`), apply this release's CRDs
+  before creating a GCS object store. Existing S3 and Azure Blob configurations
+  do not need to change.
+
 ## [0.4.1] - 2026-11-30
 
 A patch release: one cold-storage fix, security updates, and Kubernetes 1.37

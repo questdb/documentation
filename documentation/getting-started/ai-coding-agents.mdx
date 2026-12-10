@@ -98,8 +98,8 @@ Claude Code: I'll query the QuestDB REST API to list your tables.
 The <a href="https://github.com/questdb/skills" target="_blank">QuestDB agent
 skill</a> is a skill for Claude Code and Codex. It embeds QuestDB-specific
 knowledge directly into the agent's context, covering SQL syntax, common
-mistakes, ingestion patterns, Grafana templates, and financial indicator
-recipes, so the agent can build complete data pipelines without searching the
+mistakes, ingestion and query patterns, Web Console dashboards, Grafana
+templates, and financial indicator recipes, so the agent can build complete data pipelines without searching the
 docs for every step. For topics not covered by the skill, the agent falls back
 to the online documentation automatically.
 
@@ -151,12 +151,15 @@ The folder must contain `SKILL.md` and the `references/` directory.
   `LATEST ON`, `ASOF JOIN`, window functions, and materialized views
 - **Common mistakes**: 50+ patterns to avoid when coming from PostgreSQL (e.g.,
   `time_bucket()` does not exist, use `SAMPLE BY` instead)
-- **Ingestion patterns**: Python templates for ILP ingestion, including array
-  support for order book data
-- **Grafana integration**: Dashboard deployment via API, datasource
-  configuration, and ready-to-use panel queries
-- **Financial indicators**: 20+ indicator recipes ready for Grafana panels
-- **Enterprise authentication**: REST and ILP token configuration, ACL setup
+- **Ingestion and query patterns**: templates for ingesting and querying with
+  the official clients over QWP, including array support for order book data
+- **Web Console dashboards**: notebooks and live dashboards built in the Web
+  Console through the [QuestDB MCP server](#questdb-mcp-server)
+- **Grafana integration**: an alternative to Web Console dashboards, with
+  dashboard deployment via API, datasource configuration, and ready-to-use
+  panel queries
+- **Financial indicators**: 20+ indicator recipes ready for dashboard panels
+- **Enterprise authentication**: REST and QWP token configuration, ACL setup
 
 ### Example prompt
 

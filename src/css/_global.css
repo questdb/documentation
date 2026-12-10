@@ -491,3 +491,8 @@ html[data-theme="dark"] .DocSearch {
 article img[src*="/subsample/"] {
   width: 100%;
 }
+
+/* Make GPS downsampling recipe SVGs fill the content width */
+article img[src*="/gps-downsampling/"] {
+  width: 100%;
+}

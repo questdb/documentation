@@ -17,13 +17,15 @@ import GoInsertPartial from "../../../partials/_go.sql.insert.partial.mdx"
 import RustInsertPartial from "../../../partials/_rust.sql.insert.partial.mdx"
 
 QuestDB implements the PostgreSQL wire protocol (PGWire), allowing you to
-connect using standard PostgreSQL client libraries. This is the recommended way
-to **query data** from QuestDB, as you can use existing PostgreSQL clients and
-tools.
+connect using standard PostgreSQL client libraries. Use it when you need
+PostgreSQL compatibility: with existing PostgreSQL drivers, BI tools and ORMs,
+or with QuestDB versions before 10.0 or QuestDB Enterprise versions before
+4.0.0, which do not support QWP.
 
-PGWire also supports [INSERT statements](#insert-examples) for lower-volume data
-ingestion. For high-throughput ingestion, use the
-[QuestDB clients](/docs/connect/overview/) instead.
+For both ingestion and queries, the recommended way to connect is the QuestDB
+[client libraries](/docs/connect/overview/#client-libraries), which speak the
+QuestDB Wire Protocol (QWP). PGWire also supports
+[INSERT statements](#insert-examples) for lower-volume data ingestion.
 
 ## Query examples
 

@@ -950,6 +950,11 @@ module.exports = {
                 },
                 {
                   type: "doc",
+                  id: "enterprise-kubernetes-operator/getting-started/gcp",
+                  label: "Google Kubernetes Engine",
+                },
+                {
+                  type: "doc",
                   id: "enterprise-kubernetes-operator/getting-started/migrate",
                   label: "Migrate existing QuestDB",
                 },
@@ -1121,6 +1126,7 @@ module.exports = {
                         "cookbook/sql/finance/twap",
                         "cookbook/sql/finance/bollinger-bands",
                         "cookbook/sql/finance/bollinger-bandwidth",
+                        "cookbook/sql/finance/significant-price-moves",
                       ],
                     },
                     {
@@ -1213,6 +1219,7 @@ module.exports = {
                     "cookbook/sql/time-series/fill-prev-with-history",
                     "cookbook/sql/time-series/fill-keyed-arbitrary-interval",
                     "cookbook/sql/time-series/sparse-sensor-data",
+                    "cookbook/sql/time-series/downsample-gps-tracks",
                   ],
                 },
                 {
