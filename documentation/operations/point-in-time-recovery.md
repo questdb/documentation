@@ -109,8 +109,10 @@ server log is the reliable source.
 ### Step 2: roll forward to the target
 
 1. **Write `_recover_point_in_time` in the install root**, the parent of the
-   `conf/` and `db/` directories. The file accepts exactly two keys, both
-   required; any other key aborts startup:
+   `conf/` and `db/` directories. The file requires the two keys below, and
+   accepts only `replication.location.<name>.object.store` besides them, see
+   [Named replication destinations](#named-replication-destinations). Any other
+   key aborts startup:
 
    ```ini title="_recover_point_in_time"
    replication.object.store=s3::bucket=<source-bucket>;root=<source-root>;region=<region>;
@@ -153,6 +155,35 @@ server log is the reliable source.
    **new, empty** bucket or prefix. A recovered node that starts as primary
    against a non-empty store fails with
    [ER001](/docs/troubleshooting/error-codes/#er001).
+
+### Named replication destinations
+
+When the original database also replicated to
+[named locations](/docs/high-availability/replication-destinations/), the
+history of a table that never replicated to `default`, or left it, is only in
+those locations. The recovery therefore reads every destination the original
+database used:
+
+- In `_recover_point_in_time`, add
+  `replication.location.<name>.object.store` for each named destination of the
+  original database, at its place in that database. The node refuses to start
+  when one is missing, cannot be read, or holds another database.
+- In `server.conf`, declare the same names in `replication.locations`, each
+  at a **new, empty** place. The recovered database is a new one and writes
+  there once promoted, while the original database may still be writing its
+  own locations. A location that holds the original database's data makes the
+  node refuse to start.
+- In step 1, when tables are backed up only to named locations, give their
+  original places in `_backup_restore` with the same
+  `replication.location.<name>.object.store` keys.
+
+A table whose history up to the target is no longer in any destination stays
+at the furthest position it reaches, and the server logs it as critical.
+
+A database without a `default` destination, such as an edge node's that writes
+only named locations, cannot be recovered to a point in time. Restore one table
+to a point in time with [`RESTORE TABLE ... AT`](/docs/query/sql/restore-table/)
+instead.
 
 ## After recovery
 

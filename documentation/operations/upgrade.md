@@ -107,6 +107,13 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
 
+Use [replication destinations](/docs/high-availability/replication-destinations/),
+remote tables and `RESTORE TABLE` only after every node runs a version that
+supports them. Their first use makes older nodes stop following, and a cluster
+that used them cannot be downgraded in place. See
+[Upgrade and downgrade](/docs/high-availability/replication-destinations/#upgrade-and-downgrade),
+which also lists the changes an upgraded node shows before you use them.
+
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
 QuestDB Enterprise 4.2.1 adds

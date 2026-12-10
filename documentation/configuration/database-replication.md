@@ -25,6 +25,21 @@ For a tuning guide, see the
 
 ## General
 
+### replication.destination.max.local.wal.bytes
+
+- **Default**: `10G` (10 GiB)
+- **Reloadable**: yes
+
+The most local WAL the primary keeps for one named location that has not
+received it yet, for example while the location cannot be reached, counting
+only the tables that also replicate to `default`. Past the cap, the primary
+stops keeping that WAL for the location, which turns `LAGGING_RELEASED`, or
+stays `UNREACHABLE` if the primary never started uploading to it. Once the
+location can be reached again, it catches up from `default`. Tables
+without `default` keep their local WAL whatever the cap, and a node without
+`replication.object.store` applies no cap. `0` disables the cap. See
+[Named destinations follow default](/docs/high-availability/replication-destinations/#named-destinations-follow-default).
+
 ### replication.disabled.tables
 
 - **Default**: none
@@ -36,6 +51,73 @@ not download it. Everything else replicates as usual.
 
 Because the setting is reloadable, a table can be taken out of replication, or
 put back, without restarting the instance.
+
+The setting applies to one node only. To choose where a table replicates for
+the whole cluster, use
+[replication destinations](/docs/high-availability/replication-destinations/).
+
+### replication.location.&lt;name&gt;.object.store {#replicationlocationnameobjectstore}
+
+- **Default**: none
+- **Reloadable**: yes
+
+The connection string of the named location `<name>` declared in
+[`replication.locations`](#replicationlocations), including its root. It takes
+the same parameters as [`replication.object.store`](#replicationobjectstore).
+The value is sensitive, like `replication.object.store`. As an environment
+variable, use `QDB_REPLICATION_LOCATION_<NAME>_OBJECT_STORE`, for example
+`QDB_REPLICATION_LOCATION_ARCHIVE_OBJECT_STORE`. To read the value from a
+secret file, add `.file` to the key, or `_FILE` to the environment variable.
+
+Every declared name needs a connection string, and every connection string
+needs a declared name, or the node refuses to start. `replication.object.store`
+and the named locations must all point to different places.
+
+A location is identified by its store type, bucket or container, root, region,
+endpoint and `account_name`. The nodes that may be promoted must give a
+location the same identity as the primary; credentials and other parameters
+may differ. A reload may change the identity of a location only when no table
+replicates to it or follows it, or when this node shows it as
+`CONFIG_MISMATCH`.
+
+### replication.locations
+
+- **Default**: none
+- **Reloadable**: yes
+
+Comma-separated names of the named replication locations, the object stores
+besides `default` that tables can
+[replicate to](/docs/high-availability/replication-destinations/), or that
+[remote tables](/docs/query/sql/create-remote-table/) read from. For example,
+`archive,edge1`. A name holds lowercase letters, digits and underscores, at
+most 63 characters. `default` and `none` are reserved. A reload can add a
+location, and remove one that no table replicates to or follows.
+
+Replicas need no named locations: they read only `default`. Declare them on
+the primary and on the nodes that may be promoted.
+
+A node with named locations and no `replication.object.store` can run as a
+primary without replicas, writing only to its named locations, such as an edge
+node.
+
+### replication.new.tables.replicate.to
+
+- **Default**: `default`
+- **Reloadable**: yes
+
+The destinations of a table or materialized view created without a
+`REPLICATE TO` clause, including the tables that QWP and ILP create on first
+write, and tables converted to WAL. Written like the `REPLICATE TO` clause but
+without parentheses: `default`, `none`, or a comma-separated list such as
+`default,archive`. On a node with `replication.object.store`, a list without
+`default` must end in `without ha`, such as `archive without ha`. Names and
+keywords are case-insensitive. Each name must be `default` or a
+declared location, and `none` must stand alone, or the node refuses to start.
+A location listed here cannot be the source of a remote table.
+
+The value applies when a table is created; changing it does not affect
+existing tables. Set it the same way on every node that may be promoted, or new
+tables go elsewhere after a failover.
 
 ### replication.object.store
 
@@ -246,6 +328,22 @@ Enable per-table replication metrics on the Prometheus metrics endpoint.
 
 The WAL cleaner removes obsolete WAL data from object storage after it has
 been consumed by all replicas and retained for the configured backup window.
+The `replication.primary.cleaner.*` settings apply to each
+[replication destination](/docs/high-availability/replication-destinations/#wal-cleanup)
+separately.
+
+### replication.primary.cleaner.backup.instance.stale.ttl
+
+- **Default**: `336h` (14 days)
+- **Reloadable**: no
+
+How long a backup instance may go without a backup before the WAL cleaner
+stops waiting for it. After this time since the instance's newest backup, the
+cleaner ignores it for a table, as long as another instance that is not stale
+has a full window of newer backups of the table. Its backups stay where they
+are. `0` disables the TTL. To ignore an instance at once, use
+[`BACKUP FORGET INSTANCE`](/docs/query/sql/backup/#backup-forget-instance). See
+[Instances that stop taking backups](/docs/high-availability/wal-cleanup/#instances-that-stop-taking-backups).
 
 ### replication.primary.cleaner.backup.window.count
 

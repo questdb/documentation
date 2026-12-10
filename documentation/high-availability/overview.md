@@ -69,6 +69,15 @@ This decoupled architecture means:
 - The primary role moves between nodes at runtime, see
   [Failover and role switch](/docs/high-availability/failover/)
 
+By default every WAL table replicates to one object store, which provides
+high availability. With
+[replication destinations](/docs/high-availability/replication-destinations/),
+a table can also replicate to other object stores, for archiving or for another
+QuestDB to read, or not replicate at all, and a cluster can follow tables that
+another QuestDB writes, as
+[remote tables](/docs/query/sql/create-remote-table/). High availability still
+depends only on the replication store.
+
 ## Availability strategies
 
 **Hot availability** - Run replicas continuously alongside the primary for
@@ -171,6 +180,9 @@ by you.
 
 - [Setup Guide](/docs/high-availability/setup/) — configure object storage, the
   primary, and replica nodes.
+- [Replication destinations](/docs/high-availability/replication-destinations/):
+  choose per table which object stores it replicates to, and follow tables
+  another QuestDB writes.
 - [Failover and role switch](/docs/high-availability/failover/) — switch roles
   in place, promote a replica, and recover from a refused switch.
 - [Disaster recovery](/docs/high-availability/disaster-recovery/) — failure

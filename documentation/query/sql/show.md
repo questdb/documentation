@@ -447,6 +447,34 @@ DEDUP SKIP KEYS(timestamp,symbol);
 [`tables()`](/docs/query/functions/meta/#tables) reports only whether
 deduplication is enabled.
 
+#### Replication clause
+
+In QuestDB Enterprise, the output of `SHOW CREATE TABLE` and
+`SHOW CREATE MATERIALIZED VIEW` ends with the table's
+[replication destinations](/docs/high-availability/replication-destinations/),
+with names in alphabetical order:
+
+```questdb-sql
+CREATE TABLE 'trades' (
+    ts TIMESTAMP,
+    symbol SYMBOL,
+    price DOUBLE
+) timestamp(ts) PARTITION BY DAY
+REPLICATE TO (archive, default);
+```
+
+- On a node with replication configured, a table that replicates to `default`
+  prints `REPLICATE TO (default)`, so the statement creates the same table on a
+  node whose new tables replicate elsewhere.
+- A set without `default` ends in `WITHOUT HA` on a node with
+  `replication.object.store`, such as `REPLICATE TO (archive) WITHOUT HA`.
+- A table that does not replicate prints `REPLICATE TO NONE`.
+- On a node without replication, a table that replicates to `default` prints
+  no clause.
+
+For a [remote table](/docs/query/sql/create-remote-table/), `SHOW CREATE TABLE`
+prints a `CREATE REMOTE TABLE` statement, without columns.
+
 #### Enterprise variant
 
 In [QuestDB Enterprise](/enterprise/) 4.2.1 and later, `SHOW CREATE TABLE`,
@@ -818,6 +846,10 @@ Only meta functions provide:
   [`materialized_views()`](/docs/query/functions/meta/#materialized_views), and
   [`live_views()`](/docs/query/functions/meta/#live_views)
 - WAL status, through [`wal_tables()`](/docs/query/functions/meta/#wal_tables)
+- Replication status, through
+  [`replication_locations()`](/docs/query/functions/meta/#replication_locations)
+  and [`remote_tables()`](/docs/query/functions/meta/#remote_tables)
+  (Enterprise)
 - Running queries, through
   [`query_activity()`](/docs/query/functions/meta/#query_activity)
 - Storage and cold partitions, through

@@ -147,7 +147,7 @@ specifies a directory for atomic write operations during backup.
 | Property                         | Description                                                                                                                                      | Default            |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
 | `backup.enabled`                 | Enable backup functionality                                                                                                                      | `false`            |
-| `backup.object.store`            | Object store connection string                                                                                                                   | None (required)    |
+| `backup.object.store`            | Object store connection string. Required, except on a node that writes only [named replication locations](/docs/high-availability/replication-destinations/#backups), whose backups go to those locations | None               |
 | `backup.schedule.cron`           | Cron expression for [scheduled backups](#scheduled-backups)                                                                                      | None (manual only) |
 | `backup.schedule.tz`             | <a href="https://en.wikipedia.org/wiki/List_of_tz_database_time_zones" target="_blank">IANA timezone</a> for cron [schedule](#scheduled-backups) | `UTC`              |
 | `backup.cleanup.keep.latest.n`   | Number of backups to retain                                                                                                                      | `5`                |
@@ -202,6 +202,15 @@ Status values:
 | `cleanup in progress` | Old backup data is being removed | Wait for completion          |
 | `cleanup complete`    | Cleanup finished successfully    | None required                |
 | `cleanup failed`      | Cleanup encountered an error     | Check `cleanup_error` column |
+| `backup skipped`      | The backup left out the tables in the `tables` column, because this node has no backup store at `location`, or their destinations could not be read and `location` is `NULL` | Check `backup_error` column |
+
+With [replication destinations](/docs/high-availability/replication-destinations/#backups),
+each table is backed up to the backup location of each of its destinations.
+The `location` column names the location of each row, and a backup written to
+several locations has one row per location. The `tables` column lists the
+tables of a [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table), and is
+`NULL` for a database backup. `instance_name` is the backup instance that took
+the backup.
 
 `progress_percent` weights each partition by its row count times its column
 count, so a large partition moves the percentage more than a small one. The
@@ -434,9 +443,10 @@ See [Operating cold storage](/docs/operations/cold-storage/#backup-and-restore) 
 
 ### Limitations
 
-- **Database-wide only**: Backup captures the entire database. You cannot
-  exclude tables or backup selected tables individually. Every backup includes
-  all user tables, materialized views, live views, and metadata.
+- **Database-wide by default**: `BACKUP DATABASE` and scheduled backups
+  capture every user table, materialized view, live view, and the metadata.
+  [`BACKUP TABLE`](/docs/query/sql/backup/#backup-table) backs up selected
+  tables, but only a database backup can start a full-node restore.
 - **Cold storage data is not included**: partitions served from object storage
   contribute their metadata and symbol indexes to the backup, but not their
   `data.parquet` bytes. See
@@ -521,9 +531,11 @@ Parameters:
 
 | Parameter                  | Required  | Description                                                                                                  |
 | -------------------------- | --------- | ------------------------------------------------------------------------------------------------------------ |
-| `backup.object.store`      | Sometimes | Object store connection string; required unless already specified in `server.conf`                           |
-| `backup.instance.name`     | Sometimes | Required when multiple instance names exist in the bucket; see [Backup instance name](#backup-instance-name) |
-| `backup.restore.timestamp` | No        | Selects the most recent backup at or before this timestamp; omit for the latest backup                       |
+| `backup.object.store`      | Sometimes | Object store connection string; needed unless `server.conf` gives it, or the node keeps its backups only in named locations |
+| `backup.instance.name`     | Sometimes | Required when the backups in `backup.object.store` belong to more than one database. The primary and replicas of one cluster are one database. Selects the instance whose database backup starts the restore; see [Backup instance name](#backup-instance-name) |
+| `backup.restore.timestamp` | No        | Restores from backups taken at or before this timestamp; omit for the latest backups                         |
+| `backup.restore.locations` | Sometimes | Comma-separated named locations that hold this database's data. See [Restoring with replication destinations](#restoring-with-replication-destinations) |
+| `replication.location.<name>.object.store` | No | Reads a location that `server.conf` declares from another place, for this restore only |
 
 The file also accepts the restore tuning keys
 `backup.max.concurrent.network.requests`, `backup.async.io.threads`,
@@ -535,9 +547,10 @@ Any other key aborts startup with the error:
 #### Restoring an older backup
 
 Use `backup.restore.timestamp` to restore a specific backup snapshot. QuestDB
-selects the most recent successful backup at or before the specified
-timestamp. The restore itself brings back nothing past that backup; to recover
-to an arbitrary instant between backups, use
+starts from the most recent successful database backup at or before the
+specified timestamp, and uses no backup taken after it. The restore itself
+brings back nothing past that timestamp; to recover to an arbitrary instant
+between backups, use
 [point-in-time recovery](/docs/operations/point-in-time-recovery/) instead.
 
 :::warning Restoring in order to stay at the snapshot
@@ -575,8 +588,75 @@ To find available backup timestamps, query the source instance:
 SELECT start_ts FROM backups() WHERE status = 'backup complete';
 ```
 
-If no backup exists at or before the specified timestamp, QuestDB fails to start
-with the error: `backup restore error: No backup timestamp found that is <=`.
+If no database backup exists at or before the specified timestamp, QuestDB
+fails to start with the error:
+`backup restore error: no BACKUP DATABASE in the database's locations at or before <timestamp>; a BACKUP TABLE backup cannot start a full-node restore`.
+
+#### Restoring with replication destinations
+
+When tables replicate to
+[named locations](/docs/high-availability/replication-destinations/#backups),
+their backups are spread over several locations: `backup.object.store`, and
+the `backup/` folder of each named location. A full-node restore reads every
+location that holds this database's data:
+
+1. It finds the locations. A named location that holds another database's data,
+   such as the source of a remote table, is left out.
+2. It picks the starting backup: the newest database backup in
+   `backup.object.store`, taken by the primary or by a replica, or on a node
+   without `backup.object.store`, the newest database backup in each named
+   location. Its table list decides which tables to restore, with their table
+   ids. A table backup cannot start a full-node restore. When a replica took
+   the starting backup, the tables that never replicated come from the
+   primary's newest database backup.
+3. Tables created after the starting backup are added, from any later backup,
+   database or table backup, that holds them. A table that was dropped since
+   stays dropped.
+4. Each table comes from the backup, in any of these locations, that holds it
+   at the highest transaction whose following WAL is still kept, followed by
+   that WAL. Remote tables come back with their data. A table without WAL to
+   follow, such as a non-WAL table, a table that replicates nowhere, or any
+   table of a node that replicates nowhere, comes from the newest backup the
+   primary took of it, so a rebuilt table restores its newer data rather than
+   an older backup at a higher transaction.
+
+A table that no backup can start, and whose WAL from its creation is no longer
+kept, is skipped: the restore goes on, and logs
+`the full-node restore cannot restore the table`. When two restored tables
+have the same name, the one from the newer backup keeps it. The other takes a
+temporary name until the restored node replays the rename or drop that freed
+the name, or, for a table without WAL, is renamed `<name>_frozen_<txn>`.
+
+The restore reads only the named locations that `server.conf` declares, so
+declare every named location of this database, with credentials that can read
+it. To read a location from another place for this restore only, for example a
+copy of the bucket, add its `replication.location.<name>.object.store` to
+`_backup_restore`.
+
+The restore needs `backup.restore.locations` when it cannot tell the
+database's locations by itself:
+
+- On a node with `backup.object.store`, when a declared named location cannot
+  be read. List the database's named locations: the restore reads only those,
+  and each must be readable.
+- On a node without `backup.object.store`, such as an edge node, when its
+  named locations hold more than one database, or one of them cannot be read.
+
+```conf title="_backup_restore on an edge node"
+backup.restore.locations=central
+```
+
+:::warning Restored node starts as a replica
+
+When `replication.role` is set, a restored node starts as a replica, whatever
+the role says, on every start until it is promoted with
+[`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/) or a
+[primary migration with `_migrate_primary`](/docs/high-availability/disaster-recovery/#emergency-primary-migration).
+It follows `default` meanwhile, or on a node without `replication.object.store`
+the named locations it restored from, so it never writes before it has caught
+up.
+
+:::
 
 :::warning Restore target
 

@@ -470,6 +470,45 @@ Two gauges describe the state of an in-place
 | `questdb_replication_pending_upload_txn` | gauge | Committed transactions not yet uploaded to the object store, summed over the replicated tables. Poll it before demoting a primary: a demote that cannot bring it to zero within its timeout is not completed |
 | `questdb_backup_active_at_last_demote`   | gauge | `1` if a backup was still running when the node was last demoted, `0` otherwise. Cleared by the next promotion                                                                                               |
 
+The following metrics describe
+[replication destinations](/docs/high-availability/replication-destinations/)
+and [remote tables](/docs/query/sql/create-remote-table/). The primary keeps
+its upload metrics, `questdb_replication_up_*`, and its cleaner metrics per
+destination: those of a named location carry a `destination` label, and those
+of `default` carry none, as before.
+
+| Metric                                                    | Type    | Description                                                                                                                                       |
+| --------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `questdb_replication_up_failing_tables`                   | gauge   | Tables whose uploads to the destination keep failing. While it stays above zero, the destination cannot be reached and local WAL piles up        |
+| `questdb_replication_cleaner_participating_instances`     | gauge   | Backup instances whose backups take part in the destination's WAL cleanup. `0` while no instance has taken `replication.primary.cleaner.backup.window.count` backups there, and its WAL is not cleaned meanwhile |
+| `questdb_replication_cleaner_stalest_backup_timestamp`    | gauge   | The oldest of the newest backups of the participating instances, in epoch microseconds. An instance that stopped taking backups holds cleanup back |
+| `questdb_replication_cleaner_history_errors_total`        | counter | Cleanup cycles or dropped-table removals skipped because the backup history or another destination's index could not be read                     |
+| `questdb_replication_seeding_failed_tables`               | gauge   | Tables that cannot get their starting point in a destination they joined                                                                          |
+| `questdb_replication_leaving_directories`                 | gauge   | Destinations still receiving a table that left them, because its new destinations have not caught up. While it stays above zero, the table is uploaded twice |
+| `questdb_replication_unreadable_destinations_tables`      | gauge   | Tables whose destination set cannot be read. They accept no writes and upload nothing until it can be read                                        |
+| `questdb_replication_renamed_frozen_tables`               | gauge   | Frozen tables renamed to `<name>_frozen_<txn>` because a replicated table took their name                                                         |
+| `questdb_replication_tables_waiting_for_table_id`         | gauge   | Tables a replica received but does not register, because a local table has their table id. The replica cannot be promoted meanwhile              |
+| `questdb_replication_seeding_remote_tables`               | gauge   | Remote tables whose seed is pending or retrying                                                                                                   |
+| `questdb_replication_suspended_remote_tables`             | gauge   | Remote tables that stopped following their source                                                                                                 |
+| `questdb_replication_remote_tables_lag_txn_max`           | gauge   | The most source transactions any remote table has not taken yet                                                                                   |
+| `questdb_replication_unreachable_remote_sources`          | gauge   | Sources of remote tables that cannot be read                                                                                                      |
+
+A replica with `replication.object.store` downloads from `default` only, and
+reports no per-location download metrics. A node that downloads from named
+locations reports them, per location and with a `destination` label: during a
+[point-in-time recovery](/docs/operations/point-in-time-recovery/#named-replication-destinations),
+or as a node without `replication.object.store` that was restored from backup
+and follows its named locations until it is promoted:
+
+| Metric                                                        | Type    | Description                                                                 |
+| ------------------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
+| `questdb_replication_down_destination_followed`               | gauge   | `1` when this replica takes transactions from the location, `0` otherwise   |
+| `questdb_replication_down_destination_caught_up`              | gauge   | `1` when this replica holds every transaction the location's index lists    |
+| `questdb_replication_down_destination_downloaded_bytes_total` | counter | Bytes downloaded from the location                                          |
+
+See [Monitoring](/docs/high-availability/replication-destinations/#monitoring)
+for which of them to alert on.
+
 ### Resource group metrics
 
 _Enterprise only._
