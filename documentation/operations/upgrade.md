@@ -151,26 +151,18 @@ for the protection limits over plain HTTP.
 QuestDB 10.3.0 enables
 [merge-append partitions](/docs/concepts/merge-append-partitions/) by default
 for partitioned WAL tables
-([`cairo.o3.partition.merge.append.enabled=true`](/docs/configuration/cairo-engine/#cairoo3partitionmergeappendenabled)).
-QuestDB Enterprise 4.2.2 keeps the default at `false`.
+([`cairo.o3.partition.merge.append.enabled=true`](/docs/configuration/cairo-engine/#cairoo3partitionmergeappendenabled));
+QuestDB Enterprise 4.2.2 keeps `false`.
 
-- **Trade-offs and opt-out.** Partitions hold extra disk space until background
-  compaction reclaims dead rows, and purely in-order workloads do not benefit
-  from merge-append. To disable it, set
-  `cairo.o3.partition.merge.append.enabled=false` in `server.conf` and restart.
-- **Converting tables to `BYPASS WAL`.** Before running
-  `ALTER TABLE <table> SET TYPE BYPASS WAL`, set
-  `cairo.o3.partition.merge.append.enabled=false`, restart, and run
-  `ALTER TABLE <table> SQUASH PARTITIONS`. See
+- **Opt-out.** Set the flag to `false` and restart for purely in-order workloads
+  or to avoid dead space until compaction runs.
+- **Converting to `BYPASS WAL`.** Disable the flag, restart, and run
+  `ALTER TABLE <table> SQUASH PARTITIONS` first; see
   [`ALTER TABLE SET TYPE`](/docs/query/sql/alter-table-set-type/).
-- **Downgrading to 10.2.0 or earlier.** Start 10.3.0 once with
-  `cairo.commit.mode=nosync` and `cairo.commit.mode.adaptive.downgrade=true` to
-  unlock tables; see
-  [Downgrade to an earlier release](/docs/concepts/durability/#downgrade). When
-  downgrading to 10.1.0 or 10.2.0, set
-  `cairo.o3.partition.merge.append.enabled=true` on the older release so tables
-  do not rewrite partitions on open. When downgrading below 10.1.0, fold all
-  merge-append partitions first following
+- **Downgrading.** Unlock tables first
+  ([Downgrade to an earlier release](/docs/concepts/durability/#downgrade)).
+  On 10.1.0 or 10.2.0, set the flag to `true` so tables do not rewrite
+  partitions on open; below 10.1.0, follow
   [Downgrade safely](/docs/concepts/merge-append-partitions/#downgrade-safely).
 
 ## QuestDB Enterprise
