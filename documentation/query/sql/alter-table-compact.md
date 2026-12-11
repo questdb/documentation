@@ -6,7 +6,7 @@ description:
   rows of cold storage partitions on demand, or cancel requested compactions.
 ---
 
-Moves the [late rows](/docs/concepts/cold-storage-late-rows/) that cold storage partitions keep on local disk into new Parquet objects now, instead of when background maintenance reaches its thresholds, for example before an external tool reads the objects. `COMPACT CANCEL` cancels such requests.
+Moves the [late rows](/docs/concepts/cold-storage-late-rows/) that cold storage partitions keep on local disk into new Parquet objects now, instead of when background maintenance reaches its thresholds, for example before an external tool reads the objects, or to speed up queries of a table with [deduplication](/docs/concepts/cold-storage-late-rows/#deduplication). `COMPACT CANCEL` cancels such requests.
 
 :::note
 

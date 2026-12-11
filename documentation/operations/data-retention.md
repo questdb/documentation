@@ -34,8 +34,8 @@ QuestDB offers five approaches for data retention:
   local disk. Use this when retention is driven by cost or compliance rather
   than by the data no longer being useful. With the opt-in
   [late rows in cold storage](/docs/concepts/cold-storage-late-rows/), cold
-  partitions of tables without deduplication keep accepting rows that arrive
-  late.
+  partitions keep accepting rows that arrive late, deduplicated on tables with
+  deduplication.
   `DROP LOCAL` without `TO REMOTE` never removes a partition that only cold
   storage holds; `DROP REMOTE` or `DROP PARTITION` does. See
   [cold storage](/docs/concepts/cold-storage/).

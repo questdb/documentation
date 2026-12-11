@@ -226,11 +226,11 @@ To keep writes available, replace step 3 with a [planned switchover](/docs/high-
 
 #### Late rows in cold storage
 
-This release adds [late rows in cold storage](/docs/concepts/cold-storage-late-rows/), off by default. Enable them only once every instance that uses the root is upgraded. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows). Earlier releases refuse to open a table that keeps late rows.
+This release adds [late rows in cold storage](/docs/concepts/cold-storage-late-rows/), off by default, for tables with or without deduplication. Enable them only once every instance that uses the root is upgraded. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows). Earlier releases refuse to open a table that keeps late rows.
 
 #### Deduplicated tables
 
-A transaction with rows for a read-only partition, such as one sealed by cold storage, now suspends a WAL table with deduplication, instead of dropping those rows. See [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions).
+A transaction with rows for a read-only partition, such as one sealed by cold storage, now suspends a WAL table with deduplication, instead of dropping those rows. See [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions). With late rows enabled, cold partitions keep such rows and deduplicate them instead.
 
 #### Strict configuration validation
 

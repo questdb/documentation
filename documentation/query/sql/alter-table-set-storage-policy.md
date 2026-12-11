@@ -64,7 +64,7 @@ The two remote stages drive [cold storage](/docs/concepts/cold-storage/) and req
 
 :::warning
 
-`DROP LOCAL` without `TO REMOTE` permanently deletes the partition's local data. With `TO REMOTE`, it seals the partition, and removing the policy does not unseal it: later rows for it are dropped, or suspend a table with deduplication. Tables without deduplication can keep them with [late rows](/docs/concepts/cold-storage-late-rows/).
+`DROP LOCAL` without `TO REMOTE` permanently deletes the partition's local data. With `TO REMOTE`, it seals the partition, and removing the policy does not unseal it: later rows for it are dropped, or suspend a table with deduplication. With [late rows](/docs/concepts/cold-storage-late-rows/) enabled, the partition keeps them instead.
 
 `DROP REMOTE` is the only stage that physically deletes data with no local copy left behind.
 

@@ -189,39 +189,53 @@ Debounce between re-uploads of a partition that a later out-of-order write re-di
 - **Default**: `false`
 - **Reloadable**: no
 
-Whether the cold partitions of WAL tables without deduplication keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. Read only with `cold.storage.enabled=true`. Set the same value on every instance. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
+Whether the cold partitions of WAL tables keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. On a table with deduplication, late rows are [deduplicated](/docs/concepts/cold-storage-late-rows/#deduplication). Read only with `cold.storage.enabled=true`. Set the same value on every instance. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
 
 ## Maintenance
 
 These settings control the background [compaction](/docs/concepts/cold-storage-late-rows/#compaction) that merges late rows and moves them into new Parquet bases. To compact on demand, use [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/).
 
-### cold.storage.maintenance.base.delta.ratio
+### delta.maintenance.base.abort.on.memory.pressure
+
+- **Default**: `true`
+- **Reloadable**: yes
+
+Whether a base compaction fails when the RSS memory limit, set by [`ram.usage.limit.bytes`](/docs/configuration/cairo-engine/#ramusagelimitbytes) or [`ram.usage.limit.percent`](/docs/configuration/cairo-engine/#ramusagelimitpercent), refuses its reads. With `false`, the compaction merges the rows of such a timestamp one row group at a time instead, which is slower.
+
+### delta.maintenance.base.delta.ratio
 
 - **Default**: `0.25`
 - **Reloadable**: no
 
-The manager writes a new base for a partition once its late rows reach this fraction of the size of its base, and at least `cold.storage.maintenance.base.min.delta.bytes`. Must be finite and `0` or greater.
+The manager writes a new base for a partition once its late rows reach this fraction of the size of its base, and at least `delta.maintenance.base.min.delta.bytes`. Must be finite and `0` or greater.
 
-### cold.storage.maintenance.base.min.delta.bytes
+### delta.maintenance.base.memory.percent
+
+- **Default**: `50`
+- **Reloadable**: yes
+
+The most memory that the reads of one base compaction may hold, as a percentage of the RSS memory limit. `0` sets no cap. Rows that share a timestamp across row groups and do not fit are merged one row group at a time, and a compaction that does not fit otherwise fails and is retried. Each compaction reads the value when it starts. Must be from `0` to `100`.
+
+### delta.maintenance.base.min.delta.bytes
 
 - **Default**: `128M`
 - **Reloadable**: no
 
 The least amount of late rows, in bytes as stored on local disk, for which the manager writes a new base in the background. Must be `0` or greater.
 
-### cold.storage.maintenance.retry.delay
+### delta.maintenance.base.retry.delay
 
 - **Default**: `30s`
 - **Reloadable**: no
 
-How long a refused or failed maintenance step waits before its retry. Must be greater than `0`.
+How long a refused or failed base compaction waits before its retry. Must be greater than `0`.
 
-### cold.storage.maintenance.worker.count
+### delta.maintenance.base.worker.count
 
 - **Default**: half the CPU cores, at least `1`
 - **Reloadable**: no
 
-Threads of the cold storage maintenance pool, which writes and installs new bases. Must be greater than `0`.
+Threads of the pool that writes and installs new bases. Must be greater than `0`.
 
 ### delta.maintenance.hint.delay
 

@@ -6,7 +6,7 @@ description:
   Enterprise cold storage partitions, and compact them into new Parquet objects.
 ---
 
-By default, `DROP LOCAL` seals a [cold storage](/docs/concepts/cold-storage/) partition, and rows that arrive for it later are dropped. With late rows enabled, the partition keeps accepting them: queries return the late rows, and background compaction moves them into the object store. Tables that receive late or backfilled rows can then use cold storage without a `DROP LOCAL` sized for the longest delay. Only tables without deduplication keep late rows, so a row sent again to correct an earlier one is added next to it, not merged.
+By default, `DROP LOCAL` seals a [cold storage](/docs/concepts/cold-storage/) partition, and rows that arrive for it later are dropped. With late rows enabled, the partition keeps accepting them: queries return the late rows, and background compaction moves them into the object store. Tables that receive late or backfilled rows can then use cold storage without a `DROP LOCAL` sized for the longest delay. On a table with [deduplication](#deduplication), late rows are deduplicated against the rows the partition already holds.
 
 Late rows are off by default, apply to every eligible table, and cannot be turned off for the partitions that already keep them. Read [Before you enable late rows](#before-you-enable-late-rows) first.
 
@@ -18,7 +18,7 @@ Late rows are available in **QuestDB Enterprise** 4.3 and later.
 
 ## Which tables keep late rows
 
-With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) without deduplication whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows. There is no per-table setting. Tables with [deduplication](/docs/concepts/deduplication/) never keep late rows. See [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows). Disabling deduplication makes a table eligible: its sealed partitions switch to Delta partitions, and `DEDUP ENABLE` is refused until they are dropped.
+With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows, with or without [deduplication](#deduplication). There is no per-table setting. See [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows) for the behavior with late rows disabled.
 
 ## How late rows work
 
@@ -41,13 +41,24 @@ Background maintenance, unrelated to the compaction of [merge-append partitions]
 
 Late rows below these thresholds stay on local disk only. To move them to the object store now, use [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/). Maintenance visits each table every 5 minutes by default, so a partition becomes remotely served a few minutes after `DROP LOCAL`. See the [Maintenance settings](/docs/configuration/cold-storage/#maintenance).
 
+### Deduplication
+
+On a table with [deduplication](/docs/concepts/deduplication/), late rows follow the table's mode, as they would on a local partition. In `UPSERT` mode, a late row replaces the rows with the same key. In `SKIP` mode, a late row is discarded if a row with the same key exists. Queries resolve these duplicates when they read the partition, and [compaction](#compaction) writes the deduplicated rows into the new base. Until then:
+
+- Queries cost more on the parts of the partition that late rows reached, and more again as more transactions write into it. The first `count()` over these parts decodes them and saves the exact count for later queries. Indexed lookups also cost more when many rows share a timestamp, or when the deduplication keys are not the timestamp and the indexed column. Compacting the partition with [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/) removes this cost.
+- The row counts of [`tables()`](/docs/query/functions/meta/#tables), [`table_storage()`](/docs/query/functions/meta/#table_storage) and [`table_partitions()`](/docs/query/functions/meta/#table_partitions) still include the rows that deduplication replaced or discarded. `count()` is exact.
+- A column that was a deduplication key when late rows were written keeps its files after `DROP COLUMN`, in the partition and in backups.
+
+Each late row keeps the deduplication settings it was written with. A change made with [`DEDUP ENABLE`](/docs/query/sql/alter-table-enable-deduplication/) or [`DEDUP DISABLE`](/docs/query/sql/alter-table-disable-deduplication/) applies to later rows only: rows already replaced or discarded do not come back, and duplicates already kept remain. Runs written with different settings are never merged with each other, only into the next base, so change the settings rarely on a table that keeps late rows.
+
 ## Enable or disable
 
 ### Before you enable late rows
 
 - **Upgrade every instance that uses the cold storage root.** See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
 - **Take a [`BACKUP DATABASE`](/docs/operations/backup/) backup on this release.** It is the only way to [roll back](#roll-back).
-- **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `DEDUP ENABLE` and `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Every cold storage table also refuses [other operations](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
+- **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Every cold storage table also refuses [other operations](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
+- **Expect slower queries on deduplicated tables** that receive late rows, until compaction. See [Deduplication](#deduplication).
 
 ### Enable late rows
 
@@ -71,7 +82,7 @@ When you enable late rows, the next storage policy pass switches the partitions 
 - the table's last partition, until a newer partition exists,
 - a cold partition with a split part, listed by [`SHOW PARTITIONS`](/docs/query/sql/show/#show-partitions) as the partition name with a timestamp suffix. Only a local `FORCE DROP PARTITION`, `SET FORMAT PARQUET` and a new row, together, create one.
 
-These partitions still drop late rows, and log `o3 ignoring write on read-only partition`. To switch a day with a split part, copy it out and back in on the primary, while no rows arrive for that day:
+These partitions stay read-only: late rows for them are dropped and logged with `o3 ignoring write on read-only partition`, or suspend a table with deduplication. See [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions). To switch a day with a split part, copy it out and back in on the primary, while no rows arrive for that day:
 
 ```questdb-sql title="Switch a sealed day with a split part"
 CREATE TABLE trades_2026_02_10 AS (

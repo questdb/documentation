@@ -349,8 +349,7 @@ ALTER TABLE equs_orderbook SET STORAGE POLICY(
 
 `DROP LOCAL` also seals the partition as read-only: later rows for it are
 dropped, or suspend a table with deduplication. Keep it beyond the range of any
-[Historical backfill](#historical-backfills) into the same table, or, for a
-table without deduplication, enable
+[Historical backfill](#historical-backfills) into the same table, or enable
 [late rows in cold storage](/docs/concepts/cold-storage-late-rows/).
 
 ## Materialized views and live views

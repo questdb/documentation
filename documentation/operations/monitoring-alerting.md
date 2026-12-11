@@ -223,7 +223,7 @@ WHERE status = 'failed';
 
 ```text
 Delta WAL apply stopped on Run pressure [tableDirName=..., partition=..., retainedRuns=..., oldestSnapshot=...]
-Delta WAL apply stopped, reclaim failed [...]
+Delta WAL apply stopped, pressure check failed [...]
 ```
 
 **Refused promotions:** a non-null `last_refusal` in [`SWITCH STATUS`](/docs/query/sql/switch-role/) on a replica, such as [`ER011`](/docs/troubleshooting/error-codes/#er011), means it cannot take over as primary yet.

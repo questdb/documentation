@@ -263,7 +263,7 @@ Once `DROP LOCAL` runs, a partition is
 inserts that target it are dropped, or suspend a table with deduplication,
 `UPDATE` cannot change it, and removing the policy does not unseal it.
 [Late rows in cold storage](/docs/concepts/cold-storage-late-rows/) change
-this for tables without deduplication: with the setting enabled, the partition
+this: with the setting enabled, the partition
 keeps accepting inserts instead, and enabling the setting later switches most
 partitions already sealed to accept inserts again. `UPDATE` still cannot
 change it. Partitions in cold storage remain queryable with normal SQL.
