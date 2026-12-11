@@ -1167,7 +1167,8 @@ table or a materialized view with the option to filter the partitions.
 The result includes these columns:
 
 - `index` - _INTEGER_, index of the partition, or _NaN_ if unavailable
-- `partitionBy` - _STRING_, one of _NONE_, _HOUR_, _DAY_, _WEEK_, _MONTH_ and
+- `partitionBy` - _STRING_, one of _NONE_, _5 MINUTES_, _10 MINUTES_,
+  _15 MINUTES_, _20 MINUTES_, _30 MINUTES_, _HOUR_, _DAY_, _WEEK_, _MONTH_ and
   _YEAR_
 - `name` - _STRING_, name of the partition, e.g. `2023-03-14`
 - `minTimestamp` - _LONG_, min timestamp of the partition (_NaN_ when the table
@@ -1350,7 +1351,7 @@ Returns a `table` with the following columns:
 | `id`                   | INT     | Internal table ID                                                  |
 | `table_name`           | STRING  | Table name                                                         |
 | `designatedTimestamp`  | STRING  | Name of the designated timestamp column, or `null`                 |
-| `partitionBy`          | STRING  | Partition strategy: `NONE`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR` |
+| `partitionBy`          | STRING  | Partition strategy: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR` |
 | `walEnabled`           | BOOLEAN | Whether WAL (Write-Ahead Log) is enabled                           |
 | `dedup`                | BOOLEAN | Whether deduplication is enabled, in either mode. [`SHOW CREATE TABLE`](/docs/query/sql/show/#deduplication-clause) shows the mode. Stays `false` for the hidden deduplication keys that QuestDB adds to some live views |
 | `ttlValue`             | INT     | TTL (Time-To-Live) value                                           |

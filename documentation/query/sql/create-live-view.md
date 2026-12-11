@@ -25,7 +25,7 @@ rejected at creation time.
 CREATE LIVE VIEW [ IF NOT EXISTS ] viewName
 FLUSH EVERY duration
 [ IN MEMORY duration ]
-[ PARTITION BY { YEAR | MONTH | WEEK | DAY | HOUR } ]
+[ PARTITION BY { YEAR | MONTH | WEEK | DAY | HOUR | n MINUTES } ]
 START FROM { NOW | BEGINNING | 'startTimestamp' }
 AS { query | ( query ) [ OWNED BY ownerName ] }
 ```
@@ -36,6 +36,7 @@ Where:
   `d`, for example `100ms`, `5s`, or `30m`.
 - `startTimestamp`: a quoted timestamp literal, such as
   `'2026-04-01T00:00:00.000000Z'` or the date-only `'2026-04-01'`.
+- `n MINUTES`: a sub-hour partition size, one of `5`, `10`, `15`, `20` or `30`.
 - `query`: a `SELECT` over one WAL-backed base table whose projection contains
   [window functions](/docs/query/functions/window-functions/overview/). It may
   declare an [anchored window](#anchored-windows).

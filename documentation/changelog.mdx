@@ -30,6 +30,7 @@ This page tracks significant updates to the QuestDB documentation.
 
 ### Reference
 
+- [Minute partitions](/docs/concepts/partitions/#choosing-a-partition-interval) - Tables, materialized views and live views can be partitioned by `5`, `10`, `15`, `20` or `30 MINUTES`, with `YYYY-MM-DDTHHmm` partition names aligned to UTC. Covers [`CREATE TABLE`](/docs/query/sql/create-table/#partitioning) syntax and TTL rules, `COPY` import and export, and [`line.default.partition.by`](/docs/configuration/ingestion/#linedefaultpartitionby)
 - [Live views configuration](/docs/configuration/live-views/) - Grouped the settings by topic and added 11 `cairo.live.view.*` settings from QuestDB 10.3.0 and Enterprise 4.2.2. They control how often checkpoints are written, the restatement guard that stops a rebuild from deleting view rows, when stale partition keys are dropped, and how late-row repairs limit their work
 - [`live_views()`](/docs/query/functions/meta/#live_views) - Added 13 columns that show a view's recovery state, which late-row repairs its query allows, its current checkpoint interval, and late-row repair counts, plus example queries
 - Added [`shared.network.worker.groups`](/docs/configuration/shared-workers/#sharednetworkworkergroups), [`http.worker.groups`](/docs/configuration/http-server/#httpworkergroups), [`pg.worker.groups`](/docs/configuration/postgres-wire-protocol/#pgworkergroups), and [`line.tcp.io.worker.groups`](/docs/configuration/ingestion/#linetcpioworkergroups), which set how many worker groups each network pool splits into
