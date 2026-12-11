@@ -189,11 +189,11 @@ Debounce between re-uploads of a partition that a later out-of-order write re-di
 - **Default**: `false`
 - **Reloadable**: no
 
-Whether the cold partitions of WAL tables without deduplication keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. Read only with `cold.storage.enabled=true`. Set the same value on every instance. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay, see [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
+Whether the cold partitions of WAL tables without deduplication keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. Read only with `cold.storage.enabled=true`. Set the same value on every instance. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
 
 ## Maintenance
 
-These settings control the background work that merges late rows and moves them into new Parquet bases, see [Compaction](/docs/concepts/cold-storage-late-rows/#compaction). To compact on demand, use [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/).
+These settings control the background [compaction](/docs/concepts/cold-storage-late-rows/#compaction) that merges late rows and moves them into new Parquet bases. To compact on demand, use [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/).
 
 ### cold.storage.maintenance.base.delta.ratio
 

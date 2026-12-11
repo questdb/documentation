@@ -60,7 +60,7 @@ including when merge-append is disabled:
 
 The active partition is not merged by the sweep. Remote partitions and
 symbolically linked partitions are skipped. The late rows of QuestDB Enterprise
-cold storage partitions are compacted separately, see
+cold storage partitions are compacted separately. See
 [Late rows in cold storage](/docs/concepts/cold-storage-late-rows/#compaction).
 Most users only need the sweep
 interval and two idle timeouts in the

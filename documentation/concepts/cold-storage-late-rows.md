@@ -18,7 +18,7 @@ Late rows are available in **QuestDB Enterprise** 4.3 and later.
 
 ## Which tables keep late rows
 
-With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) without deduplication whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows. There is no per-table setting. Tables with [deduplication](/docs/concepts/deduplication/) never keep late rows, see [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows). Disabling deduplication makes a table eligible: its sealed partitions switch to Delta partitions, and `DEDUP ENABLE` is refused until they are dropped.
+With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) without deduplication whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows. There is no per-table setting. Tables with [deduplication](/docs/concepts/deduplication/) never keep late rows. See [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows). Disabling deduplication makes a table eligible: its sealed partitions switch to Delta partitions, and `DEDUP ENABLE` is refused until they are dropped.
 
 ## How late rows work
 
@@ -45,9 +45,9 @@ Late rows below these thresholds stay on local disk only. To move them to the ob
 
 ### Before you enable late rows
 
-- **Upgrade every instance that uses the cold storage root**, see [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
-- **Take a [`BACKUP DATABASE`](/docs/operations/backup/) backup on this release.** It is the only way back, see [Roll back](#roll-back).
-- **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `DEDUP ENABLE` and `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Other operations are refused on every cold storage table, see [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
+- **Upgrade every instance that uses the cold storage root.** See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
+- **Take a [`BACKUP DATABASE`](/docs/operations/backup/) backup on this release.** It is the only way to [roll back](#roll-back).
+- **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `DEDUP ENABLE` and `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Every cold storage table also refuses [other operations](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
 
 ### Enable late rows
 
@@ -62,7 +62,7 @@ Only the primary acts on the setting, but a replica needs it in case it is promo
 
 ### Disable late rows
 
-Setting `cold.storage.delta.enabled=false` stops new switches. Existing Delta partitions keep accepting late rows, and keep their restrictions, until they are dropped. Do not disable cold storage itself instead: `DROP LOCAL` would then delete the Delta partitions still on local disk, with their late rows, see [Disabling cold storage](/docs/operations/cold-storage/#disabling-cold-storage).
+Setting `cold.storage.delta.enabled=false` stops new switches. Existing Delta partitions keep accepting late rows, and keep their restrictions, until they are dropped. Do not disable cold storage itself instead: `DROP LOCAL` would then delete the Delta partitions still on local disk, with their late rows. See [Disabling cold storage](/docs/operations/cold-storage/#disabling-cold-storage).
 
 ### Partitions sealed before late rows were enabled
 
@@ -86,9 +86,9 @@ Check that the copy holds all of the day's rows before the `DROP PARTITION`. The
 
 ## Batch your writes
 
-Each transaction that writes into a Delta partition adds a run, so send more rows per transaction rather than more transactions. When one partition holds 16,384 runs not yet reclaimed, WAL apply pauses for its table, without suspending it, until merging brings the partition back to 8,192 runs. Meanwhile new rows are not visible, and a queued `DROP PARTITION` or `TRUNCATE` waits. Long queries and checkpoints hold the runs they read, so they can extend a pause. The instance logs `Delta WAL apply stopped on Run pressure` and `Delta WAL apply resumed`, see [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
+Each transaction that writes into a Delta partition adds a run, so send more rows per transaction rather than more transactions. When one partition holds 16,384 runs not yet reclaimed, WAL apply pauses for its table, without suspending it, until merging brings the partition back to 8,192 runs. Meanwhile new rows are not visible, and a queued `DROP PARTITION` or `TRUNCATE` waits. Long queries and checkpoints hold the runs they read, so they can extend a pause. The instance logs `Delta WAL apply stopped on Run pressure` and `Delta WAL apply resumed`. See [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
 
-Clients that flush automatically batch well: QWP over WebSocket at 1,000 rows or 100 ms, ILP over HTTP at 75,000 rows or 1 s. The C, C++ and Rust clients send rows only when your code calls `flush`, so add many rows before each call. A `wal_tx_size_p90` below 100 rows in `tables()` shows a client that does not batch, see [Detect small transactions](/docs/operations/monitoring-alerting/#detect-small-transactions).
+Clients that flush automatically batch well: QWP over WebSocket at 1,000 rows or 100 ms, ILP over HTTP at 75,000 rows or 1 s. The C, C++ and Rust clients send rows only when your code calls `flush`, so add many rows before each call. A `wal_tx_size_p90` below 100 rows in `tables()` shows a client that does not batch. See [Detect small transactions](/docs/operations/monitoring-alerting/#detect-small-transactions).
 
 ## Monitor late rows
 

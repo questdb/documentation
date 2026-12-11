@@ -169,7 +169,7 @@ ER008 - Bad replication source. Data ID mismatch. [remote=<data id>, local=<data
 
 Raised on a replica when the replication object store it downloads from belongs to another database: the Data ID recorded in the store differs from the replica's own.
 
-To resolve, check that the replica's `replication.object.store` points at the store of its primary. If the replica was built from another database's backup or snapshot, rebuild it from a backup of its primary, see [Create a replica from a backup](/docs/operations/backup/#create-a-replica-from-a-backup).
+To resolve, check that the replica's `replication.object.store` points at the store of its primary. If the replica was built from another database's backup or snapshot, [rebuild it from a backup of its primary](/docs/operations/backup/#create-a-replica-from-a-backup).
 
 ### ER009
 
@@ -195,7 +195,7 @@ A cold storage root records the Data ID of its database, and an instance of anot
 
 Common causes are two databases with the same `cold.storage.object.store`, a [point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage) pointed at the source root, and a deleted or replaced `.data_id` file.
 
-To resolve, point `cold.storage.object.store` at this database's root, or at a new, empty root, see [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
+To resolve, point `cold.storage.object.store` at this database's root, or at a new, empty root. See [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
 
 ### ER011
 
@@ -205,7 +205,7 @@ ER011 - The cold storage root holds data this instance does not have. Restore th
 
 Raised when a replica is promoted to primary while one of its tables is behind what the cold storage root has published. [`SWITCH STATUS`](/docs/query/sql/switch-role/) shows it in `last_refusal`, after `switch refused: promote refused:` and the error code URL.
 
-To resolve, wait until the table's `sequencerTxn` in [`wal_tables()`](/docs/query/functions/meta/#wal_tables) reaches the `coldStorageSeqTxn` in the message, then promote again. If the transactions are lost, restore the database from a backup onto a new root, see [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
+To resolve, wait until the table's `sequencerTxn` in [`wal_tables()`](/docs/query/functions/meta/#wal_tables) reaches the `coldStorageSeqTxn` in the message, then promote again. If the transactions are lost, [restore the database from a backup onto a new root](/docs/operations/cold-storage/#backup-and-restore).
 
 A table whose transaction numbers restarted on a release before QuestDB Enterprise 4.3, through `REBASE WAL` or a `SET TYPE` round trip, can also block promotion: its `sequencerTxn` reaches `coldStorageSeqTxn` only as new transactions arrive.
 

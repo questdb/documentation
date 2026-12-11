@@ -219,7 +219,7 @@ FROM cold_storage_compactions()
 WHERE status = 'failed';
 ```
 
-**WAL apply paused on run pressure**, see [Batch your writes](/docs/concepts/cold-storage-late-rows/#batch-your-writes). Alert on these log lines, and on WAL lag of a table that is not suspended, see [Detect transaction lag and pending rows](#detect-transaction-lag-and-pending-rows):
+**WAL apply paused on run pressure**, as described in [Batch your writes](/docs/concepts/cold-storage-late-rows/#batch-your-writes). Alert on these log lines, and on the [WAL lag](#detect-transaction-lag-and-pending-rows) of a table that is not suspended:
 
 ```text
 Delta WAL apply stopped on Run pressure [tableDirName=..., partition=..., retainedRuns=..., oldestSnapshot=...]
@@ -228,9 +228,9 @@ Delta WAL apply stopped, reclaim failed [...]
 
 **Refused promotions:** a non-null `last_refusal` in [`SWITCH STATUS`](/docs/query/sql/switch-role/) on a replica, such as [`ER011`](/docs/troubleshooting/error-codes/#er011), means it cannot take over as primary yet.
 
-**Failed backups** on a database with cold partitions often mean missing `_retention/*` permissions, see [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
+**Failed backups** on a database with cold partitions often mean missing [`_retention/*` permissions](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
 
-**Resolution:** fix the cause that the `error` column or the log names, then run [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/) again, or wait for the background retry. For run pressure, send fewer, larger transactions, see [Detect small transactions](#detect-small-transactions).
+**Resolution:** fix the cause that the `error` column or the log names, then run [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/) again, or wait for the background retry. For run pressure, send fewer, larger transactions. See [Detect small transactions](#detect-small-transactions).
 
 ### Detect memory pressure
 

@@ -150,7 +150,7 @@ permission.
 | `timestamp`        | _TIMESTAMP_ or _LONG_ | Partition timestamp. Without an argument, a number, since a dropped table's timestamp type is unknown. |
 | `seq_txn`          | _LONG_                | WAL transaction the base reflects.                                                                     |
 | `metadata_version` | _LONG_                | Table metadata version of the base.                                                                    |
-| `owner_id`         | _VARCHAR_             | Owner of the pin, see [`cold_storage_pin_owners()`](#cold_storage_pin_owners).                         |
+| `owner_id`         | _VARCHAR_             | Owner of the pin. See [`cold_storage_pin_owners()`](#cold_storage_pin_owners).                         |
 | `source`           | _VARCHAR_             | `backup`, `inherited` for a base that a restored database reads from this root, or `unknown`.          |
 | `table_dir`        | _VARCHAR_             | Table directory name. Only without an argument.                                                        |
 

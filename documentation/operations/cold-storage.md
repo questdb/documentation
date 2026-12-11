@@ -23,8 +23,8 @@ Once `DROP LOCAL` evicts a partition, the object store holds the only copy of it
 - **`DROP REMOTE` sets the final retention boundary.** It is the one stage that physically deletes data, and there is no undo. Leave it out of the policy until remote retention is a deliberate decision.
 - **QuestDB owns the root.** External tools may read `data.parquet`, but nothing else may write, delete or expire objects under the root, so disable provider lifecycle and archive rules for it.
 - **One root per database**, shared by its primary and replicas. A [point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage) needs a new root.
-- **Back up with `BACKUP DATABASE`**, which keeps the cold objects a backup needs, see [Backup and restore](#backup-and-restore).
-- **Upgrade the cold storage manager last**, see [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43).
+- **Back up with `BACKUP DATABASE`**, which keeps the cold objects a backup needs. See [Backup and restore](#backup-and-restore).
+- **Upgrade the cold storage manager last.** See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43).
 
 ## 1. Prepare the object store root
 
@@ -149,7 +149,7 @@ WHERE timestamp IN '2026-02-10';
 
 With [late rows](/docs/concepts/cold-storage-late-rows/) enabled, every instance merges its runs of late rows, and the manager writes them into new bases, as described under [Compaction](/docs/concepts/cold-storage-late-rows/#compaction). This background work appears in [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions) with origin `background`. A refused or failed step is retried after `cold.storage.maintenance.retry.delay`, 30 seconds by default. To compact on demand, use [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/).
 
-Many small transactions can pause WAL apply for a table, see [Batch your writes](/docs/concepts/cold-storage-late-rows/#batch-your-writes). To alert on failed compactions and pauses, see [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
+Many small transactions can pause WAL apply for a table. See [Batch your writes](/docs/concepts/cold-storage-late-rows/#batch-your-writes). To alert on failed compactions and pauses, see [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
 
 ## Manager handoff
 
@@ -289,10 +289,10 @@ Watch rates and ratios rather than raw totals:
 - **Back up right after upgrading** to QuestDB Enterprise 4.3: earlier backups pin nothing.
 - **Restore onto the same root** to rebuild an instance, such as a replica. The restore first checks that the root still holds every base the backup needs.
 - **Restore onto a new root** when a standalone instance uploaded after its backup, or after a power loss in the `nosync` or `async` commit mode. Before the boot that restores the backup, set `cold.storage.object.store` to a new, empty root, and if needed add a [`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores) entry for the old root. The restored database reads its cold partitions from the old root, and pins them there.
-- **A point-in-time recovery** always uses a new root, see [Point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage).
+- **A point-in-time recovery** always uses a new root. See [Point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage).
 - **A `CHECKPOINT CREATE` snapshot** pins nothing: after a restore, partitions whose bases were collected since then cannot be read.
 
-A restore onto another database's root fails with [`ER010`](/docs/troubleshooting/error-codes/#er010). A restore onto another host or backend can change an object's version: the first read of an affected partition fails, and a retry succeeds, see [Integrity](/docs/concepts/cold-storage/#integrity).
+A restore onto another database's root fails with [`ER010`](/docs/troubleshooting/error-codes/#er010). A restore onto another host or backend can change an object's version: the first read of an affected partition fails, and a retry succeeds. See [Integrity](/docs/concepts/cold-storage/#integrity).
 
 Worth testing before relying on cold storage for retention:
 
@@ -333,7 +333,7 @@ This includes Delta partitions whose base is still local, with all their [late r
 | A backup fails to pin a base                                                                            | Missing [permissions](#1-prepare-the-object-store-root) on `_retention/*` or the manifests                                    | Grant them                                                                                                                                                                                                                             |
 | Cold storage promotion or cold reads fail with `ER010`                                                  | The root belongs to another database                                                                                          | See [`ER010`](/docs/troubleshooting/error-codes/#er010)                                                                                                                                                                                |
 | A replica promotion fails with `ER011`                                                                  | The replica is behind what the root has published                                                                             | See [`ER011`](/docs/troubleshooting/error-codes/#er011)                                                                                                                                                                                |
-| An older release logs `incompatible version: got 2.0, expected major version 1`                         | A manager of a newer release wrote the root                                                                                   | Upgrade the instance, see [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43)                                                                                                                                               |
+| An older release logs `incompatible version: got 2.0, expected major version 1`                         | A manager of a newer release wrote the root                                                                                   | Upgrade the instance. See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43)                                                                                                                                               |
 | A table is suspended with `Unsupported WAL event type: 65`                                              | Late rows were enabled before every instance was upgraded                                                                     | Upgrade that instance, then run `ALTER TABLE ... RESUME WAL` on it                                                                                                                                                                     |
 | `SWITCH COLD STORAGE STATUS` stays at `PROMOTING`                                                       | The instance cannot reach the root, for example because of wrong credentials                                                  | Check the logs and the instance's object store access                                                                                                                                                                                  |
 | A cold object is missing                                                                                | External deletion, a lifecycle rule, or incomplete recovery of the root                                                       | Restore the exact expected object under its key. A cold partition cannot self-heal from local data                                                                                                                                     |

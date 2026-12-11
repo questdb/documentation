@@ -75,7 +75,7 @@ already-offloaded partitions.
 Upgrading to QuestDB Enterprise 4.3 needs the opposite
 placement for the duration of the image rollout: the manager on the primary,
 which the rollout recreates last. Plan no `Planned` promotion until the
-rollout completes and the manager is back on a replica, see
+rollout completes and the manager is back on a replica. See
 [Upgrade QuestDB with cold storage](/docs/enterprise-kubernetes-operator/configuration/#upgrade-questdb-with-cold-storage).
 QuestDB itself also refuses a promotion of a replica that is behind the
 cold-storage root, with [`ER011`](/docs/troubleshooting/error-codes/#er011).

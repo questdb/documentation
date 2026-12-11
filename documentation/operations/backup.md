@@ -76,7 +76,7 @@ The backup process requires write access to the target storage. Authentication
 is optional—you can use instance credentials (IAM roles, managed identities) or
 provide explicit credentials in the connection string.
 
-On a database that uses [cold storage](/docs/concepts/cold-storage/), instances that take backups also need access to the cold storage root, see [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
+On a database that uses [cold storage](/docs/concepts/cold-storage/), instances that take backups also need [access to the cold storage root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
 
 #### Network
 

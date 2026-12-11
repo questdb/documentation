@@ -69,7 +69,7 @@ In QuestDB Enterprise with [cold storage](/docs/concepts/cold-storage/) enabled,
 The conversion restarts the table's WAL transaction numbers, which cold storage
 uses to match partitions with their objects. On startup, QuestDB cancels a
 pending conversion of a table with cold storage or late-row state. A pending
-conversion also blocks `TO REMOTE`, see
+conversion also blocks `TO REMOTE`. See
 [SET STORAGE POLICY](/docs/query/sql/alter-table-set-storage-policy/#constraints).
 
 Since QuestDB 10.2.0 and QuestDB Enterprise 4.2.1, a conversion to non-WAL

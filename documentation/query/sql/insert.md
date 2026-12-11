@@ -43,7 +43,7 @@ SELECT ... FROM subQueryName;
 
 Rows that target a read-only partition are not inserted, and the server logs a
 critical-level message. On a WAL table with deduplication, the transaction
-fails instead and the table is suspended, see
+fails instead and the table is suspended. See
 [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions).
 In QuestDB Enterprise, this includes the partitions that
 [cold storage](/docs/concepts/cold-storage/#what-happens-to-late-rows) sealed,
