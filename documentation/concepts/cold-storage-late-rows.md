@@ -12,7 +12,7 @@ Late rows are off by default, apply to every eligible table, and cannot be turne
 
 :::note
 
-Late rows are available in **QuestDB Enterprise** 4.3 and later.
+Late rows are available in **QuestDB Enterprise** 5.0 and later.
 
 :::
 
@@ -55,7 +55,7 @@ Each late row keeps the deduplication settings it was written with. A change mad
 
 ### Before you enable late rows
 
-- **Upgrade every instance that uses the cold storage root.** See [Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
+- **Upgrade every instance that uses the cold storage root.** See [Upgrading to 5.0](/docs/operations/upgrade/#upgrading-to-50). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
 - **Take a [`BACKUP DATABASE`](/docs/operations/backup/) backup on this release.** It is the only way to [roll back](#roll-back).
 - **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Every cold storage table also refuses [other operations](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
 - **Expect slower queries on deduplicated tables** that receive late rows, until compaction. See [Deduplication](#deduplication).

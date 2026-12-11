@@ -255,7 +255,7 @@ fails with `cannot insert into read-only partition` and the table is
 suspended. Tables without deduplication drop such rows, log
 `o3 ignoring write on read-only partition`, and apply the rest of the
 transaction, as releases before QuestDB 10.3 and QuestDB
-Enterprise 4.3 did for every table.
+Enterprise 5.0 did for every table.
 
 In QuestDB Enterprise, enable
 [late rows in cold storage](/docs/concepts/cold-storage-late-rows/#deduplication)

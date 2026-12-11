@@ -144,7 +144,7 @@ The remote stages behave differently from the local ones. [Cold storage](/docs/c
 - **Partition bytes never travel through the replication stream.** The `DROP LOCAL` event, which seals a partition or switches it to keep [late rows](/docs/concepts/cold-storage-late-rows/), replicates as a WAL event, and each instance then reads the shared object itself and installs its own local metadata. Every replica therefore needs read access to the object store.
 - **Late rows stay on each instance** until the manager [compacts](/docs/concepts/cold-storage-late-rows/#compaction) them into new Parquet objects.
 - **One root per database.** Every instance of the database shares one cold storage root, and no other database may use it ([`ER010`](/docs/troubleshooting/error-codes/#er010)). A replica behind what the root has published cannot be promoted to primary ([`ER011`](/docs/troubleshooting/error-codes/#er011)).
-- **Upgrade the manager last.** A cold storage manager of QuestDB Enterprise 4.3 or later writes the root in a format that earlier releases cannot read. Open source nodes suspend WAL apply on cold storage events, and earlier releases on the event that switches a partition to keep late rows. See [Upgrade](/docs/operations/upgrade/#upgrading-to-43).
+- **Upgrade the manager last.** A cold storage manager of QuestDB Enterprise 5.0 or later writes the root in a format that earlier releases cannot read. Open source nodes suspend WAL apply on cold storage events, and earlier releases on the event that switches a partition to keep late rows. See [Upgrade](/docs/operations/upgrade/#upgrading-to-50).
 
 See [Operating cold storage](/docs/operations/cold-storage/) for the manager handoff procedure and its preconditions.
 

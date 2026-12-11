@@ -208,10 +208,10 @@ only after moving the manager to a remaining serial.
 
 ### Upgrade QuestDB with cold storage
 
-QuestDB Enterprise 4.3 writes the cold-storage root in a format that earlier
+QuestDB Enterprise 5.0 writes the cold-storage root in a format that earlier
 releases cannot read, so the instance that holds the cold-storage manager must
 be upgraded last. See
-[Upgrading to 4.3](/docs/operations/upgrade/#upgrading-to-43).
+[Upgrading to 5.0](/docs/operations/upgrade/#upgrading-to-50).
 An image rollout recreates replicas before the primary, so before changing
 `spec.image` to such a release,
 [move `spec.coldStorage.manager`](/docs/enterprise-kubernetes-operator/operations/database/#move-the-cold-storage-manager)

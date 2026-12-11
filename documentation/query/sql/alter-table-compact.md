@@ -10,7 +10,7 @@ Moves the [late rows](/docs/concepts/cold-storage-late-rows/) that cold storage 
 
 :::note
 
-`ALTER TABLE COMPACT` is available in **QuestDB Enterprise** 4.3 and later. It is unrelated to the compaction of [merge-append partitions](/docs/concepts/merge-append-partitions/#compaction).
+`ALTER TABLE COMPACT` is available in **QuestDB Enterprise** 5.0 and later. It is unrelated to the compaction of [merge-append partitions](/docs/concepts/merge-append-partitions/#compaction).
 
 :::
 

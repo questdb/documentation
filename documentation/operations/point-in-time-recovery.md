@@ -36,7 +36,7 @@ transactions from the replication object store.
 - If the database uses cold storage: a new, empty cold storage root for the
   recovered database, read access to the source root plus `PUT` and `DELETE`
   on its `_retention/*`, and a backup taken on QuestDB Enterprise
-  4.3 or later. See [Cold storage](#cold-storage), and act
+  5.0 or later. See [Cold storage](#cold-storage), and act
   within the garbage collection grace period after a drop.
 
 ## How it works
@@ -229,7 +229,7 @@ the node logs:
 | ``The _recover_point_in_time file can't be used if the instance has the setting `replication.role=replica`.``                | The node is configured as a replica                                           | Remove or comment `replication.role` in `server.conf`; recovery runs with the role unset or set to `primary`                                                             |
 | `The _migrate_primary file can't be used in conjunction with _recover_point_in_time file.`                                   | Both trigger files exist in the install root                                  | Remove [`_migrate_primary`](/docs/high-availability/disaster-recovery/#emergency-primary-migration); on its own it replays to the latest state, not to a bounded instant |
 | `ER001 - Attempted to start a primary instance over a non-empty object store after a point in time recovery.`                | The recovered node started as primary against a non-empty store               | Point `replication.object.store` at a new, empty bucket or prefix; see [ER001](/docs/troubleshooting/error-codes/#er001)                                                 |
-| `recover from a backup taken after the upgrade`                                                                              | The backup holds cold partitions and predates 4.3                             | Recover from a later backup. Nothing was replayed                                                                                                                        |
+| `recover from a backup taken after the upgrade`                                                                              | The backup holds cold partitions and predates 5.0                             | Recover from a later backup. Nothing was replayed                                                                                                                        |
 | `configure the new empty cold storage root, and cold.storage.linked.object.stores, before the boot that restores the backup` | No restore prepared the configured root, or a cold storage manager stamped it | Start again from step 1 on a fresh data root and a new root, [configured](#copy-the-cold-prefix) before the restore boot                                                 |
 | `the cold storage root holds what another restore wrote`                                                                     | Another restore wrote to the configured root                                  | Configure a new, empty root, or resume that restore                                                                                                                      |
 | `the cold storage root has no catalog but holds cold tables`                                                                 | The configured root holds another database's tables                           | Configure a new, empty root                                                                                                                                              |

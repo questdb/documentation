@@ -35,9 +35,9 @@ If this is your first time setting up QuestDB, see the
    earlier release, restart once with `cairo.commit.mode=nosync` and
    `cairo.commit.mode.adaptive.downgrade=true` to unlock the database. See
    [Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
-   With cold storage, an upgrade to QuestDB Enterprise 4.3
+   With cold storage, an upgrade to QuestDB Enterprise 5.0
    cannot be undone this way. See
-   [Upgrading to 4.3](#upgrading-to-43).
+   [Upgrading to 5.0](#upgrading-to-50).
 
 ## Upgrade steps
 
@@ -182,7 +182,7 @@ new metadata the primary produces after its upgrade.
 With [cold storage](/docs/concepts/cold-storage/), also upgrade the instance
 that runs the cold storage manager last: run the manager on the primary during
 the upgrade, so that both orders agree. See
-[Upgrading to 4.3](#upgrading-to-43).
+[Upgrading to 5.0](#upgrading-to-50).
 
 When upgrading to 4.0.0 or later, grant the `SWITCH ROLE` permission only after
 every node runs the new version. The permission is stored in a form older
@@ -193,7 +193,7 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
 
-### Upgrading to 4.3
+### Upgrading to 5.0
 
 This release writes the [cold storage](/docs/concepts/cold-storage/) root in a format that earlier releases cannot read. Without cold storage, only [Deduplicated tables](#deduplicated-tables) and [Strict configuration validation](#strict-configuration-validation) below apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
 

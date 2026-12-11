@@ -72,7 +72,7 @@ promotion never waits on cold ownership; while the manager is lost, new
 uploads and remote garbage collection pause and refreshers continue serving
 already-offloaded partitions.
 
-Upgrading to QuestDB Enterprise 4.3 needs the opposite
+Upgrading to QuestDB Enterprise 5.0 needs the opposite
 placement for the duration of the image rollout: the manager on the primary,
 which the rollout recreates last. Plan no `Planned` promotion until the
 rollout completes and the manager is back on a replica. See
