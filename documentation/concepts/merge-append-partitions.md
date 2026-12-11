@@ -35,9 +35,8 @@ cairo.o3.partition.merge.append.enabled=false
 ```
 
 Each table's writer converts its merge-append partitions back to the standard
-layout when it opens; disabling is not an immediate server-wide conversion.
-Conversion can delay writer opening and ingestion, and may need temporary disk
-space for replacement files.
+layout the next time it opens. That conversion can delay writer startup and
+ingestion, and may need temporary disk space for replacement files.
 
 :::warning
 Non-WAL tables do not support merge-append partitions. Before converting a
