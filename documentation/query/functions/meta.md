@@ -450,8 +450,7 @@ Returns a `table` including the following information:
   than this, the refresh job handles them together instead of committing twice.
   `0` turns this off
 - `timers_registered` - number of timers registered for the view. Every view
-  has at least one, which records the base table changes that the view has not
-  refreshed yet. `0` means nothing schedules the view
+  has at least one, so `0` means nothing schedules its refreshes
 - `expire_clause` - the view's
   [`EXPIRE ROWS`](/docs/concepts/expire-rows/) policy in its canonical form, or
   `NULL` if the view has no policy

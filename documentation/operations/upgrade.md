@@ -126,37 +126,17 @@ replicas on earlier versions cannot replicate these statements.
 
 QuestDB Enterprise 4.3.0 adds two permissions,
 [`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
-No upgrade step grants `INSERT INTO MATERIALIZED VIEW`: grant it to principals
-that backfill views.
 
-An upgrade step grants `ALTER MATERIALIZED VIEW` to every user, group, and
-service account that holds `DROP MATERIALIZED VIEW` itself, at the same level,
-on the database or on a materialized view, with the same `GRANT` option. Group
-members hold it through their group. The step runs once on each instance, the
-first time the instance acts as primary on 4.3.0:
+The first time an instance runs as primary on 4.3.0, it grants
+`ALTER MATERIALIZED VIEW` to every principal that holds
+`DROP MATERIALIZED VIEW`, at the same level and with the same `GRANT` option.
+Replicas receive these grants from the primary. The grant happens only once, so
+a later revoke stays revoked.
 
-- An instance that starts as primary runs it at startup.
-- A replica runs it when it is switched to primary, or restarted as primary.
-- An instance started with `readonly=true` runs it at its first writable
-  start.
-
-The step grants nothing once `ALTER MATERIALIZED VIEW` has been granted or
-revoked on the instance, including through `ALL` or by dropping a user, group,
-or service account, so a revoked grant stays revoked. Replicas receive the
-grants of the primary.
-
-Grant `ALTER MATERIALIZED VIEW` yourself in these cases:
-
-- The first instance to act as primary on 4.3.0 is a replica started on an
-  empty directory, a replica upgraded from 2.0.0 or earlier, or an instance
-  restored from a backup taken on 4.3.0. These instances do not run the step.
-- A standalone instance, one without `replication.role`, whose access control
-  tables a restore laid down, and which takes no more forward restore updates.
-  Such an instance waits for the grants to arrive with the first backup that
-  its source takes on 4.3.0, and logs this at each start. A grant or revoke of
-  `ALTER MATERIALIZED VIEW` ends the wait.
-
-List the principals to grant it to with:
+Some setups skip this grant, such as a replica started on an empty directory or
+an instance restored from a backup taken on 4.3.0. After the upgrade, check that
+the principals this query lists also hold `ALTER MATERIALIZED VIEW`, and grant
+it where it is missing:
 
 ```questdb-sql
 SELECT entity_name, table_name, grant_option
@@ -165,7 +145,8 @@ WHERE permission = 'DROP MATERIALIZED VIEW';
 ```
 
 Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
-queries.
+queries. Nothing grants `INSERT INTO MATERIALIZED VIEW` on upgrade: grant it to
+principals that backfill views.
 
 ## QuestDB Enterprise
 

@@ -974,7 +974,7 @@ how far a backfill can go. A view accepts rows with timestamps before it:
 ```questdb-sql title="Backfill a view with a REFRESH LIMIT"
 ALTER MATERIALIZED VIEW trades_hourly SET REFRESH LIMIT 1 DAY;
 
--- The new limit takes effect once the view's WAL applies it
+-- Wait for the new limit to take effect before you backfill
 SELECT wait_wal_table('trades_hourly');
 
 SELECT backfill_max_ts FROM materialized_views()
@@ -991,13 +991,6 @@ INSERT INTO trades_hourly (timestamp, symbol, avg_price, volume) VALUES
   ('2024-01-01T01:00:00Z', 'BTC-USDT', 42110.0, 8.1);
 ```
 
-Until the view's [WAL](/docs/concepts/write-ahead-log/) applies a new limit,
-the view has no limit yet: `backfill_max_ts` is `NULL`, and `INSERT`, CSV
-import, and ILP over TCP refuse the rows with `cannot modify materialized view`.
-Run [`wait_wal_table()`](/docs/query/functions/meta/#wait_wal_table) on the
-view before you backfill, as in the example. ILP over HTTP and QWP answer with
-an error that the sender retries.
-
 ### Rules for backfill
 
 - **Whole commits.** A commit with a row at or after `backfill_max_ts` fails
@@ -1006,19 +999,11 @@ an error that the sender retries.
   CSV import through `/imp` stops at the first such batch, and keeps the batches
   it committed before. Over ILP on TCP, the server cannot report the error: it
   drops the whole batch and only logs the error. Use ILP over HTTP or QWP, which
-  report it, as described below.
-- **Retried refusals.** The boundary moves as refreshes run and base rows
-  arrive, so ILP over HTTP and QWP answer a row past the boundary with an error
-  that the sender retries: HTTP status `503` over ILP, `WRITE_ERROR` over QWP.
-  The sender reports the failure only once its retries run out, after about 10
-  seconds with the default ILP over HTTP retry timeout. Send backfill in
-  requests that write only the view:
-  - Over ILP on HTTP, if the request also wrote other tables and their rows
-    committed, each retry writes those rows again.
-  - Over QWP, once rows that the sender has not seen acknowledged have
-    committed to the view, the server answers with a `SCHEMA_MISMATCH` error
-    that the sender does not retry, so that a retry does not write those view
-    rows twice.
+  report it.
+- **Retried refusals.** Since the boundary can move, ILP over HTTP and QWP
+  retry a refused backfill before they report the error. Send backfill in
+  requests that write only the view: over ILP on HTTP, each retry writes again
+  the rows that the request committed to other tables.
 - **No new columns.** ILP and QWP do not add columns to a view. A field that the
   view lacks fails the write. Add the column first with
   [`ALTER MATERIALIZED VIEW ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/).
@@ -1062,13 +1047,6 @@ reads.
   `REFRESH ... FULL`, rebuilds every bucket and removes all backfilled rows.
 - `DROP PARTITION` and the view's [TTL](#ttl-time-to-live) remove them like any
   other rows.
-
-A refresh that started before you added the `REFRESH LIMIT` runs without the
-limit. While it runs, the view refuses backfill rows in the time range that the
-refresh may replace, so that the refresh does not delete rows that the view
-accepted. A `REFRESH ... FULL` refuses every backfill row until it has planned
-its range. Wait for the refresh to finish before you backfill into a view whose
-limit you just added.
 
 ### Turn backfill off
 

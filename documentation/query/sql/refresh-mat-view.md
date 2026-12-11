@@ -291,8 +291,8 @@ GRANT REFRESH MATERIALIZED VIEW ON trades_hourly TO user1;
 
 The view creator automatically receives this permission with the `GRANT` option.
 
-`RESUME` compiles the view's query as the user who runs it, so it also requires
-`SELECT` on the tables and columns that the query reads.
+`RESUME` also requires `SELECT` on the tables and columns that the view's query
+reads.
 
 ## Errors
 
