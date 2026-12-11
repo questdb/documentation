@@ -586,7 +586,10 @@ for a compact projection of the new columns.
 
 `isRemotelyServed` is `true` when the partition's data lives in object storage
 and is fetched with range reads. See
-[cold storage](/docs/concepts/cold-storage/) (Enterprise).
+[cold storage](/docs/concepts/cold-storage/) (Enterprise). A remotely served
+partition reports `readOnly` as `true` once a storage policy sealed it, and as
+`false` when it keeps
+[late rows in cold storage](/docs/concepts/cold-storage-late-rows/).
 
 :::note
 
@@ -829,6 +832,10 @@ Only meta functions provide:
   [`table_storage()`](/docs/query/functions/meta/#table_storage),
   [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions),
   and [`storage_policies()`](/docs/query/functions/meta/#storage_policies)
+- Cold storage compactions and pins, through
+  [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions),
+  [`cold_storage_pins()`](/docs/query/functions/meta/#cold_storage_pins), and
+  [`cold_storage_pin_owners()`](/docs/query/functions/meta/#cold_storage_pin_owners)
 - Memory and resource usage, through
   [`memory_metrics()`](/docs/query/functions/meta/#memory_metrics),
   [`reader_pool()`](/docs/query/functions/meta/#reader_pool),
