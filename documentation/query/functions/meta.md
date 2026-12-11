@@ -297,9 +297,9 @@ SELECT hydrate_table_metadata('*');
 
 ## live_views
 
-`live_views()` returns the list of all [live views](/docs/concepts/live-views/)
-in the database, along with their status, refresh lag, in-memory footprint, and
-seed progress.
+`live_views()` returns all [live views](/docs/concepts/live-views/) in the
+database, along with their status, refresh lag, in-memory footprint, seed
+progress, checkpoint and out-of-order repair diagnostics, and recovery state.
 
 **Arguments:**
 
@@ -364,13 +364,13 @@ Returns a `table` with the following columns:
 | `checkpoint_repair_last_disposition`           | STRING    | Last executor used: `localized rebuild`, `boundary rebuild`, or `resume from anchor`                                   |
 | `checkpoint_repair_last_denial`                | STRING    | Reason the last repair did not use a localized rebuild; otherwise `NULL`                                               |
 | `checkpoint_seal_failures`                     | LONG      | Failed checkpoint seals; growth means restart-recovery state is going stale; resets on restart                         |
-| `checkpoint_segment_repair_gate`               | STRING    | Static SQL eligibility for per-segment closed-anchor repairs: `available`, or the blocking reason; `NULL` before compile |
-| `checkpoint_keyed_scan_gate`                   | STRING    | Static SQL eligibility for keyed index-backed segment repairs: `available`, or the blocking reason; `NULL` before compile |
-| `checkpoint_row_count_mismatches`              | LONG      | Checkpoint seals refused because emitted and stored row counts disagreed; zero is the only healthy value; resets on restart |
+| `checkpoint_segment_repair_gate`               | STRING    | Static SQL eligibility for per-segment closed-anchor repairs: `available`, or the blocking reason; `NULL` before compilation |
+| `checkpoint_keyed_scan_gate`                   | STRING    | Static SQL eligibility for keyed index-backed segment repairs: `available`, or the blocking reason; `NULL` before compilation |
+| `checkpoint_row_count_mismatches`              | LONG      | Checkpoint seals refused after an emitted/stored row-count mismatch (drop and recreate if non-zero persists); resets on restart |
 | `o3_open_segment_keyed_resume_count`           | LONG      | Keyed open-segment repairs resumed from a checkpoint below the late row; resets on restart                             |
-| `o3_open_segment_cold_keyed_replay_count`      | LONG      | Keyed open-segment repairs started from the open anchor segment's origin because no checkpoint stood below the late row; resets on restart |
-| `checkpoint_effective_duration_micros`         | LONG      | Effective checkpoint duration cadence in microseconds (configured ceiling when adaptive cadence is off or inapplicable) |
-| `checkpoint_last_correction_depth_micros`      | LONG      | Event-time depth of the latest observed out-of-order correction in microseconds, or `NULL`                             |
+| `o3_open_segment_cold_keyed_replay_count`      | LONG      | Keyed open-segment repairs started from the anchor origin (no usable checkpoint below the late row); resets on restart |
+| `checkpoint_effective_duration_micros`         | LONG      | Effective checkpoint interval in microseconds (equals the configured ceiling when adaptive cadence is off or inapplicable) |
+| `checkpoint_last_correction_depth_micros`      | LONG      | Event-time depth of the latest observed out-of-order correction in microseconds, or `NULL`; resets on restart          |
 | `checkpoint_correction_depth_sample_count`     | LONG      | Number of out-of-order correction depth samples observed for adaptive cadence; resets on restart                       |
 | `checkpoint_recovery_phase`                    | STRING    | Current recovery outcome: `blocked`, `rebuild_blocked`, `rebuild_deferred`, `upgrade_rebuild_pending`, or `NULL`       |
 | `checkpoint_recovery_reason`                   | STRING    | Detail message for `checkpoint_recovery_phase`, or `NULL` when no recovery phase is active                             |
@@ -394,29 +394,46 @@ normal flush-cycle baseline or keeps increasing across samples rather than on a
 universal fixed threshold. `lag_micros` measures flush activity and may grow
 while an idle view has `lag_seqtxn = 0`.
 
-The checkpoint columns describe the current persistent timeline, its storage and
-lookup cost, and out-of-order repair activity. Timeline fields are `NULL` before
-the first generation is published. The data-segment and obsolete-byte fields
-reflect the latest purge sweep and remain `NULL` until a sweep has run.
-`checkpoint_repair_plan` describes the query's available repair bounds, while
-the disposition and denial columns report what the most recent repair actually
-did. `checkpoint_segment_repair_gate` and `checkpoint_keyed_scan_gate` report
-`available` when the view's SQL admits per-segment and keyed repairs, or the
-blocking condition (`no anchor plan`, `bounded frame`, `compound key`,
-`expression key`, `key not symbol`, `key not indexed`, `key not projected`,
-`scan not localizable`, `mixed partition keys`, or `incomplete dependency`).
+The checkpoint columns describe the persistent timeline, its storage and lookup
+cost, and out-of-order repair activity. Timeline fields are `NULL` before the
+first generation is published, and data-segment and obsolete-byte fields remain
+`NULL` until a purge sweep runs. `checkpoint_repair_plan` describes the query's
+available repair bounds, while the disposition and denial columns report what
+the most recent repair actually did.
 
-`checkpoint_recovery_phase` reports non-normal recovery states: `blocked`
-(checkpoint timeline written by a newer QuestDB build) and `rebuild_blocked`
-(full rebuild stopped by the restatement guard) both stop refreshes, report
-`view_status = 'invalid'`, keep existing rows queryable, and re-evaluate on
-restart; `rebuild_deferred` waits cooperatively for base WAL apply (keeping
-`view_status = 'active'` and reporting progress in `base_apply_wait_seqtxn` and
-`base_apply_wait_micros`); `upgrade_rebuild_pending` indicates a pre-10.3.0 /
-pre-4.2.2 view awaiting its one-off post-upgrade rebuild.
+The two repair-gate columns report `available` or the SQL reason a repair path
+is disabled:
+
+- `checkpoint_segment_repair_gate`: `available`, `no anchor plan`,
+  `bounded frame`, or `incomplete dependency` (a referenced column or function
+  prevents isolating segments).
+- `checkpoint_keyed_scan_gate`: `available`, `no anchor plan`, `compound key`,
+  `mixed partition keys`, `expression key`, `key not symbol`, `key not indexed`,
+  `key not projected`, or `scan not localizable` (the base scan cannot be
+  restricted to affected keys through a symbol index).
+
+`checkpoint_recovery_phase` reports non-normal recovery states (with
+`checkpoint_recovery_reason` holding the phase detail; on stopped views,
+`invalidation_reason` also preserves the first stop reason):
+
+- `blocked`: checkpoint timeline written by a newer QuestDB build. Refreshes
+  stop (`view_status = 'invalid'`), existing rows stay queryable, and recovery
+  re-evaluates on restart.
+- `rebuild_blocked`: full rebuild stopped by the restatement guard because the
+  base table lost rows the view retains. Refreshes stop
+  (`view_status = 'invalid'`), existing rows stay queryable, and recovery
+  re-evaluates on restart.
+- `rebuild_deferred`: waiting cooperatively for base WAL apply to catch up
+  (`view_status = 'active'`; track progress in `base_apply_wait_seqtxn` and
+  `base_apply_wait_micros`).
+- `upgrade_rebuild_pending`: pre-10.3.0 / pre-4.2.2 view awaiting its one-off
+  post-upgrade rebuild.
 
 For operational guidance, see
-[Monitoring live views](/docs/concepts/live-views/#monitoring).
+[Monitoring live views](/docs/concepts/live-views/#monitoring),
+[Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views),
+[Upgrading live views](/docs/operations/upgrade/#live-views-10-3), and
+[Live views configuration](/docs/configuration/live-views/).
 
 **Examples:**
 
@@ -428,6 +445,27 @@ FROM live_views();
 | view_name | base_table_name | view_status | lag_seqtxn | lag_micros |
 | --------- | --------------- | ----------- | ---------- | ---------- |
 | trades_ma | trades          | active      | 0          | 0          |
+
+```questdb-sql title="Inspect stopped, invalid, deferred, or upgrade-pending views"
+SELECT
+  view_name,
+  view_status,
+  checkpoint_recovery_phase,
+  checkpoint_recovery_reason,
+  invalidation_reason,
+  base_apply_wait_seqtxn
+FROM live_views()
+WHERE view_status != 'active' OR checkpoint_recovery_phase IS NOT NULL;
+```
+
+```questdb-sql title="Check late-row repair eligibility and adaptive checkpoint cadence"
+SELECT
+  view_name,
+  checkpoint_segment_repair_gate,
+  checkpoint_keyed_scan_gate,
+  checkpoint_effective_duration_micros
+FROM live_views();
+```
 
 ## materialized_views
 
@@ -1080,12 +1118,13 @@ WHERE state = 'pending';
 
 ## table_columns
 
-`table_columns('tableName')` returns the schema of a table or a materialized
-view.
+`table_columns('tableName')` returns the schema of a table, materialized view,
+or live view.
 
 **Arguments:**
 
-- `tableName` is the name of an existing table or materialized view as a string.
+- `tableName` is the name of an existing table, materialized view, or live view
+  as a string.
 
 **Return value:**
 
@@ -1105,7 +1144,8 @@ Returns a `table` with the following columns:
   table
 - `upsertKey` - if this column is a key column for table
   [deduplication](/docs/concepts/deduplication), in either the `UPSERT` or the
-  `SKIP` mode
+  `SKIP` mode (stays `false` for live views' hidden internal sparse-repair
+  deduplication keys)
 - `indexType` - the [index type](/docs/concepts/deep-dive/indexes/) (`POSTING`,
   `POSTING DELTA`, `POSTING EF`, `BITMAP`, or empty)
 - `indexInclude` - comma-separated names of columns included in a
@@ -1345,7 +1385,7 @@ Returns a `table` with the following columns:
 | `designatedTimestamp`  | STRING  | Name of the designated timestamp column, or `null`                 |
 | `partitionBy`          | STRING  | Partition strategy: `NONE`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR` |
 | `walEnabled`           | BOOLEAN | Whether WAL (Write-Ahead Log) is enabled                           |
-| `dedup`                | BOOLEAN | Whether deduplication is enabled, in either mode. [`SHOW CREATE TABLE`](/docs/query/sql/show/#deduplication-clause) shows the mode |
+| `dedup`                | BOOLEAN | Whether deduplication is enabled, in either mode. [`SHOW CREATE TABLE`](/docs/query/sql/show/#deduplication-clause) shows the mode (stays `false` for live views' hidden internal sparse-repair deduplication keys) |
 | `ttlValue`             | INT     | TTL (Time-To-Live) value                                           |
 | `ttlUnit`              | STRING  | TTL unit: `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`                   |
 | `matView`              | BOOLEAN | Whether this is a materialized view                                |

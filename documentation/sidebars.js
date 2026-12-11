@@ -372,7 +372,10 @@ module.exports = {
                 {
                   type: "category",
                   label: "ALTER LIVE VIEW",
-                  items: ["query/sql/alter-live-view-resume-wal"],
+                  items: [
+                    "query/sql/alter-live-view-resume-wal",
+                    "query/sql/alter-live-view-suspend-wal",
+                  ],
                 },
                 {
                   type: "category",

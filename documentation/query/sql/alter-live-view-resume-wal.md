@@ -2,13 +2,16 @@
 title: ALTER LIVE VIEW RESUME WAL
 sidebar_label: RESUME WAL
 description:
-  ALTER LIVE VIEW RESUME WAL restarts WAL apply on a live view suspended after an
-  error such as a full disk. Find suspended live views with wal_tables().
+  ALTER LIVE VIEW RESUME WAL restarts WAL apply on a live view suspended after
+  an error or paused with SUSPEND WAL. Find suspended live views with
+  wal_tables().
 ---
 
 Restarts [WAL](/docs/concepts/write-ahead-log/) apply on a
 [live view](/docs/concepts/live-views/) whose own WAL was suspended after an
-error, such as a full disk, so that the view's disk tier catches up again.
+error, such as a full disk, or paused explicitly with
+[`ALTER LIVE VIEW SUSPEND WAL`](/docs/query/sql/alter-live-view-suspend-wal/),
+so that the view's refreshes and disk tier catch up again.
 
 ## Syntax
 
@@ -33,10 +36,15 @@ any other WAL table. The view's next flush after a base-table commit retries
 the apply and clears the suspension if the cause is gone, but a view whose base
 table is idle stays suspended until you resume it.
 
-Suspending a live view explicitly with `SUSPEND WAL` or
+Pausing a live view explicitly with
+[`ALTER LIVE VIEW SUSPEND WAL`](/docs/query/sql/alter-live-view-suspend-wal/)
+stops refreshes cleanly while holding the base table's WAL and pinned base
+snapshots until you run `RESUME WAL`. Views suspended via
 [`cairo.wal.apply.suspended.tables`](/docs/configuration/wal/#cairowalapplysuspendedtables)
-pauses its refreshes cleanly while holding the base table's WAL and pinned base
-snapshots until resumed.
+(which takes `view_table_dir_name` from `live_views()`, not `view_name`) stay
+suspended until removed from that setting and reloaded with
+[`reload_config()`](/docs/query/functions/meta/#reload_config).
+
 [`live_views()`](/docs/query/functions/meta/#live_views) still reports
 `view_status = 'active'` for a suspended view, so check
 [`wal_tables()`](/docs/query/functions/meta/#wal_tables) instead:
@@ -83,11 +91,12 @@ as `[name=trades_ma]`.
 | ----- | ----- |
 | `live view name expected` | The name refers to a table or view that is not a live view |
 | `table does not exist` | No table or view with this name exists |
-| `'resume' or 'suspend' expected` | The statement uses an unsupported `ALTER LIVE VIEW` operation, such as `SET TTL` or `ADD COLUMN`. Only `RESUME WAL` is supported |
+| `'resume' or 'suspend' expected` | The statement uses an unsupported `ALTER LIVE VIEW` operation, such as `SET TTL` or `ADD COLUMN`. Only `RESUME WAL` and `SUSPEND WAL` are supported |
 
 ## See also
 
 - [Live views concept](/docs/concepts/live-views/)
+- [ALTER LIVE VIEW SUSPEND WAL](/docs/query/sql/alter-live-view-suspend-wal/)
 - [CREATE LIVE VIEW](/docs/query/sql/create-live-view/)
 - [DROP LIVE VIEW](/docs/query/sql/drop-live-view/)
 - [ALTER TABLE RESUME WAL](/docs/query/sql/alter-table-resume-wal/)

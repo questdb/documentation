@@ -1473,13 +1473,16 @@ you can reproduce as a plain query and measure the same way:
   parallelism.
 - A live view refresh runs the view's window functions over each batch of new
   base table rows, so the same proxy over a batch of rows measures the
-  transient buffers of one refresh. The live view limit also counts the state
-  the view retains between refreshes: the `IN MEMORY` tier, whose capacity
-  [`live_views()`](/docs/query/functions/meta/#live_views) reports in its
-  `in_mem_bytes` column, and the window state. Add these to the transient
-  figure. Window state grows with the number of distinct partition keys the
-  view has seen and does not shrink when keys go quiet, so leave headroom for
-  key growth, and keep the limit above the
+  transient buffers of one refresh. The live view limit also counts state
+  retained between refreshes and checkpoint overhead: the `IN MEMORY` tier
+  (`in_mem_bytes` in [`live_views()`](/docs/query/functions/meta/#live_views)),
+  persistent window state, checkpoint root builds (which can exceed 2 GiB), and
+  staging memory. Add these to the transient figure. Except for monotonic
+  `TIMESTAMP`-anchored views that drop stale keys during
+  [partition compaction](/docs/configuration/live-views/#partition-compaction),
+  window state grows with the number of distinct partition keys the view has
+  seen and does not shrink when keys go quiet, so leave headroom for key growth
+  and keep the limit above the
   [allocation floor](/docs/configuration/live-views/#cairoliveviewrefreshmemorylimitbytes)
   described with the key.
 

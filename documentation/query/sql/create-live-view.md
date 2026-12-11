@@ -268,7 +268,7 @@ The view query is validated at creation time and must:
 - Produce only storable table column types. Output expressions such as an
   untyped `NULL` literal or `INTERVAL` are rejected at creation time; cast
   `NULL` to a concrete type (for example `NULL::DOUBLE`) or project
-  `interval_start()` and `interval_end()`.
+  `interval_start(i)` and `interval_end(i)`.
 - Not use
   [catalogue functions](/docs/query/sql/create-mat-view/#catalogue-functions)
   or catalogue `SHOW` statements, such as schema-only
@@ -284,6 +284,18 @@ The view query is validated at creation time and must:
   default statement includes ACL output; use `INCLUDE (SCHEMA)` under the
   catalogue rules above.
 - Not read another live view.
+
+:::note Sparse late-row repairs (creation-time schema)
+
+When a live view partitions by a single projected `SYMBOL` column and
+[`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)
+is `true` (the default), QuestDB attaches hidden internal deduplication keys to
+the view's table at creation time so keyed late-row repairs can publish sparse
+upserts. This is fixed for the view's lifetime and disables WAL lag-block
+coalescing on forward commits; disable the setting before creating the view if
+forward-commit throughput matters more than sparse repairs.
+
+:::
 
 ## Examples
 
@@ -512,7 +524,9 @@ the query.
 ## See also
 
 - [Live views concept](/docs/concepts/live-views/)
+- [Live views configuration](/docs/configuration/live-views/)
 - [ALTER LIVE VIEW RESUME WAL](/docs/query/sql/alter-live-view-resume-wal/)
+- [ALTER LIVE VIEW SUSPEND WAL](/docs/query/sql/alter-live-view-suspend-wal/)
 - [DROP LIVE VIEW](/docs/query/sql/drop-live-view/)
 - [Window functions](/docs/query/functions/window-functions/overview/)
 - [live_views()](/docs/query/functions/meta/#live_views)
