@@ -147,13 +147,12 @@ These changes can change query results or make existing SQL fail:
 - **`CASE` on `FLOAT` and `DOUBLE` values.** `CASE f WHEN 0.1` no longer
   matches a `FLOAT` value of `0.1`, consistent with `f = 0.1`. `WHEN 0.0`
   together with `WHEN -0.0` now fails with `duplicate branch`.
-- **A single date in `IN (...)` matches the whole day.** On x86-64, where the
-  JIT filter compiler is on by default, a filter such as
+- **A single date in `IN (...)` matches the whole day.** With the JIT filter
+  compiler, which is on by default, a filter such as
   `tm IN ('2024-01-02')` on a `TIMESTAMP` or `DATE` column other than the
   designated timestamp matched only midnight, and now matches the whole day,
   like `tm IN '2024-01-02'`. Queries and dashboards using this form return
   more rows. A list of two or more dates still matches those exact instants.
-  ARM servers were not affected.
 - **Row order of keyed `SAMPLE BY`.** Without `ORDER BY`, the rows within a
   time bucket can come back in a different order. The values are the same. Add
   `ORDER BY` when the order matters.
@@ -585,13 +584,13 @@ you would like to upgrade sooner, contact
 
 ### Downgrading from 10.3.0
 
-1. **Move sub-hour partitioned tables.** Tables and materialized views
-   partitioned by 5, 10, 15, 20, or 30 `MINUTES`, new in 10.3.0, cannot be
-   written on 10.2.0: writes fail, or suspend a WAL table until you upgrade
-   again. 10.2.0 can still read them, but `SHOW CREATE TABLE` prints
-   `PARTITION BY UNKNOWN`, so save their DDL on 10.3.0. Then drop them, or
-   copy their data into a table partitioned by `HOUR` or coarser, before
-   downgrading.
+1. **Drop or convert sub-hour partitioned tables.** QuestDB 10.2.0 does not
+   support sub-hour partitions. Before downgrading, drop every table and
+   materialized view partitioned by 5, 10, 15, 20, or 30 `MINUTES`, or copy
+   its data into a table partitioned by `HOUR` or coarser. Save their DDL on
+   10.3.0 first: 10.2.0 prints `PARTITION BY UNKNOWN`. If you downgrade
+   without this step, 10.2.0 starts and reads these tables, but writes fail
+   or suspend the table until you upgrade again.
 2. **Unlock the database.** Restart 10.3.0 once to unlock it, following the
    [unlock steps](/docs/concepts/durability/#downgrade) on the Durability and
    commit modes page. Without the unlock, 10.2.0 does not start.
