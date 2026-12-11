@@ -55,8 +55,8 @@ the affected portion, then compact idle splits in the background. For
 partitioned WAL tables,
 [merge-append partitions](/docs/concepts/merge-append-partitions/) append
 affected pieces to the existing column files while untouched pieces stay in
-place. This lowers write amplification at the cost of extra query page frames
-and dead space until compaction runs.
+place. This reduces disk writes at the cost of slightly higher query overhead
+and extra disk space until compaction runs.
 
 For the mechanics, including how splits are named and when squashing runs,
 see
