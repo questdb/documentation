@@ -31,7 +31,8 @@ COPY tableName FROM 'fileName'
         [TIMESTAMP columnName]
         [FORMAT timestampFormat]
         [DELIMITER delimiter]
-        [PARTITION BY { NONE | YEAR | MONTH | DAY | HOUR | n MINUTES }]
+        [PARTITION BY { NONE | YEAR | MONTH | DAY | HOUR
+                      | { 5 | 10 | 15 | 20 | 30 } MINUTES }]
         [ON ERROR { SKIP_ROW | SKIP_COLUMN | ABORT }]];
 ```
 
@@ -228,7 +229,8 @@ Exports data from a table or query result set to Parquet format.
 COPY tableName TO 'destinationPath'
     [WITH
         [FORMAT PARQUET]
-        [PARTITION_BY { NONE | n MINUTES | HOUR | DAY | WEEK | MONTH | YEAR }]
+        [PARTITION_BY { NONE | { 5 | 10 | 15 | 20 | 30 } MINUTES
+                      | HOUR | DAY | WEEK | MONTH | YEAR }]
         [COMPRESSION_CODEC { UNCOMPRESSED | SNAPPY | GZIP | LZ4 | ZSTD | LZ4_RAW }]
         [COMPRESSION_LEVEL n]
         [ROW_GROUP_SIZE n]

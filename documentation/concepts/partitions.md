@@ -58,13 +58,15 @@ go higher.
 
 Choose your interval based on how much data you ingest:
 
-| Your data volume        | Recommended interval |
-| ----------------------- | -------------------- |
-| >1 billion rows/day     | `HOUR`               |
-| 30-500 million rows/day | `DAY`                |
-| 5-30 million rows/day   | `WEEK`               |
-| 1-5 million rows/day    | `MONTH`              |
-| \<1 million rows/day    | `YEAR`               |
+| Your data volume        | Recommended interval         |
+| ----------------------- | ---------------------------- |
+| >8 billion rows/day     | `5 MINUTES` or `10 MINUTES`  |
+| 2-8 billion rows/day    | `15 MINUTES` or `30 MINUTES` |
+| 1-2 billion rows/day    | `HOUR`                       |
+| 30-500 million rows/day | `DAY`                        |
+| 5-30 million rows/day   | `WEEK`                       |
+| 1-5 million rows/day    | `MONTH`                      |
+| \<1 million rows/day    | `YEAR`                       |
 
 **Why this matters:**
 
@@ -75,10 +77,11 @@ Choose your interval based on how much data you ingest:
   data arrives, QuestDB may need to rewrite portions of the partition. Smaller
   partitions limit how much data gets rewritten in worst-case scenarios.
 
-If partitions grow very large on disk, tens to hundreds of GB, consider
-smaller minute intervals such as `15 MINUTES`. Row count is not the only
-factor: row width matters too. Measure or estimate the on-disk size of a
-partition for your schema before choosing.
+Row width matters as well as row count. If partitions of wide rows grow to
+tens of GB on disk, step down to a smaller interval. Check partition sizes in
+the `diskSizeHuman` column of [`SHOW PARTITIONS`](#inspecting-partitions).
+Small intervals multiply the partition count: `5 MINUTES` creates 288
+partitions per day, so pair minute intervals with a [TTL](/docs/concepts/ttl/).
 
 **Other considerations:**
 - Match your most common query patterns (if you typically query by day, `DAY`
@@ -99,6 +102,17 @@ CREATE TABLE trades (
     price DOUBLE,
     amount DOUBLE
 ) TIMESTAMP(ts) PARTITION BY DAY;
+```
+
+Minute intervals use the same clause:
+
+```questdb-sql
+CREATE TABLE market_data (
+    timestamp TIMESTAMP,
+    symbol SYMBOL,
+    bids DOUBLE[][],
+    asks DOUBLE[][]
+) TIMESTAMP(timestamp) PARTITION BY 15 MINUTES TTL 1 DAY;
 ```
 
 ### Default behavior by creation method
