@@ -185,9 +185,9 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
 
-### Upgrading to 4.2.2
+### Upgrading to 5.0.0
 
-QuestDB Enterprise 4.2.2 adds
+QuestDB Enterprise 5.0.0 adds
 [CPU limits](/docs/concepts/resource-groups/#a-cpu-limit-is-a-ceiling-not-a-share),
 [fair scheduling](/docs/concepts/resource-groups/#the-scheduling-policy-divides-a-group-between-its-users)
 and [per-session and per-request group choice](/docs/query/sql/acl/set-resource-group/)
@@ -205,6 +205,8 @@ to resource groups.
 - The primary adds two columns to the internal table that stores resource group
   definitions. A replica upgraded before its primary reads that table without
   them until the primary has migrated it.
+
+### Upgrading to 4.2.2
 
 QuestDB Enterprise 4.2.2 introduced the same HTTP host and browser checks as
 QuestDB 10.3.0. Before upgrading, review

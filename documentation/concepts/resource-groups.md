@@ -125,7 +125,7 @@ SET RESOURCE GROUP alerts;
 ```
 
 Choosing a group per session or request is available from QuestDB Enterprise
-4.2.2. The chosen group replaces the mapping for every managed query the session
+5.0.0. The chosen group replaces the mapping for every managed query the session
 starts afterwards, until `RESET RESOURCE GROUP`, `RESET ALL` or `DISCARD ALL`,
 or until the session ends. It covers only the session's or the request's own
 queries. `COPY ... TO` exports and exports through `/exp` use the mapped group.
@@ -217,7 +217,7 @@ group's weight as a percentage of all weights in `cpu_min_share_pct`. Adding a
 group lowers every other group's percentage. Actual CPU use also depends on
 the work each group can run, the available workers, and any CPU limits.
 
-From QuestDB Enterprise 4.2.2, idle CPU is not banked in either direction. A
+From QuestDB Enterprise 5.0.0, idle CPU is not banked in either direction. A
 group that becomes active takes the next free worker and then runs at its
 share: it gains nothing for the time it left its share unused, and a group that
 used the spare CPU meanwhile owes nothing for it. This holds however long the instance has been running. A
@@ -249,7 +249,7 @@ available to the QuestDB process, which respects a container's CPU limit. On 16
 CPUs, `'25%'` normally allows up to four workers and `'5%'` allows 0.8 of a
 core on average. The limit applies even when other groups are idle, so it can
 leave CPU available for work such as ingestion. CPU limits are available from
-QuestDB Enterprise 4.2.2.
+QuestDB Enterprise 5.0.0.
 
 Below its limit, the group competes by weight and may receive less CPU when
 other groups are busy.
@@ -320,7 +320,7 @@ though, including the table writer of an `INSERT ... SELECT`.
 CREATE RESOURCE GROUP research WITH (scheduling_policy = 'fair');
 ```
 
-Scheduling policies are available from QuestDB Enterprise 4.2.2. Earlier
+Scheduling policies are available from QuestDB Enterprise 5.0.0. Earlier
 releases serve a group in arrival order. The policy decides which query
 of a group gets the next worker the group is entitled to:
 

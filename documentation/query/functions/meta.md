@@ -744,7 +744,7 @@ process budget have been applied, so they are never `null`. `cpu_limit_pct` and
 `cpu_limit_cores` report `0` for a group without a CPU limit.
 
 The `cpu_min_share_pct`, `cpu_limit_pct`, `cpu_limit_cores` and
-`scheduling_policy` columns are available from QuestDB Enterprise 4.2.2. They
+`scheduling_policy` columns are available from QuestDB Enterprise 5.0.0. They
 follow the existing columns, so a client that reads columns by position keeps
 working.
 

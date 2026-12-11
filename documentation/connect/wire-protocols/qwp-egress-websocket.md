@@ -133,7 +133,7 @@ for supported methods.
 
 ### Resource group selection
 
-On QuestDB Enterprise 4.2.2 and later, send
+On QuestDB Enterprise 5.0.0 and later, send
 [`SET RESOURCE GROUP groupName`](/docs/query/sql/acl/set-resource-group/) as a
 `QUERY_REQUEST`. A successful request returns `EXEC_DONE`. Later managed queries
 on that WebSocket use the selected group and check permission to use it when

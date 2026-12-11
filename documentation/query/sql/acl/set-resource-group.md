@@ -34,7 +34,7 @@ principal's queries run in by default, map the principal with
 `... SET RESOURCE GROUP`.
 
 `SET RESOURCE GROUP`, `RESET RESOURCE GROUP` and the `resource_group` parameter
-are available from QuestDB Enterprise 4.2.2.
+are available from QuestDB Enterprise 5.0.0.
 
 ---
 
