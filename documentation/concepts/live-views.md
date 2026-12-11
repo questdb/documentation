@@ -799,4 +799,6 @@ instead of rebuilding it; see
   - [Live views configs](/docs/configuration/live-views/): Server configuration
     options for live views
   - [Upgrading live views](/docs/operations/upgrade/#live-views-10-3): Upgrade
-    and rollback checklist for QuestDB 10.3.0 / Enterprise 4.2.2
+    checklist for QuestDB 10.3.0 / Enterprise 4.2.2
+  - [Downgrading from 10.3.0](/docs/operations/upgrade/#downgrading-from-1030):
+    Which live views to drop before rolling back, and how to recreate them
