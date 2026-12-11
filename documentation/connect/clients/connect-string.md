@@ -362,9 +362,11 @@ upgrade, including reconnects and failovers. On a blocking initial connect:
 
 With `initial_connect_retry=async`, either startup failure reaches the
 [Java error handler](/docs/connect/clients/java/#ingestion-errors) instead.
-A sender that has connected before keeps retrying these upgrade failures. If
-it uses [store-and-forward](#sf-keys) and fails over to an older primary,
-its backlog grows as the application appends rows.
+A live sender that has connected before keeps retrying these upgrade failures.
+If it uses [store-and-forward](#sf-keys) and fails over to an older primary,
+its backlog grows as the application appends rows. Orphan drainers instead
+use a bounded retry policy for an unconfirmed name; see
+[Store-and-forward replay](#owned-by-replay).
 
 **At auto-create.** The server checks the name again before creating each
 table or column. If the group was dropped or the principal may no longer
@@ -383,6 +385,30 @@ For the request and response headers, see the
 [free 30-day trial](https://questdb.com/enterprise/trial/).
 
 :::
+
+#### Store-and-forward replay {#owned-by-replay}
+
+Replay uses the `owned_by` configured on the sender opening the replay
+connection. Changing that setting on restart changes the recipient for tables
+and columns first created during replay; it does not change existing grants.
+
+With `drain_orphans=on`, the adopting sender uses **its own `owned_by`**, not
+the original producer's value. For example, an adopter configured with
+`owned_by=fxIngest` directs auto-create grants to `fxIngest` even when the
+orphan came from a producer configured with a different recipient. Use the
+same explicit recipient across senders that can adopt each other's
+directories, or use separate `sf_dir` roots for different grant-recipient
+policies. Distinct `sender_id` values prevent directory collisions but do not
+preserve the original producer's grant policy during adoption.
+
+An orphan drainer does not retry an unconfirmed name indefinitely, even if it
+connected earlier. A missing or different `X-QWP-Owned-By` echo shares the
+[capability-gap budget](/docs/connect/wire-protocols/qwp-client-behavior/#orphan-capability-gaps)
+with unsupported durable acknowledgements. On exhaustion, the drainer retains
+the queued data, writes `.failed` in the orphan directory, and stops replay.
+Restoring server support alone does not resume that directory: fix the cause,
+then [clear `.failed`](/docs/high-availability/store-and-forward/operating-and-tuning/#failed)
+to make it eligible for the next orphan scan.
 
 ## TLS {#tls}
 
@@ -780,6 +806,10 @@ rows (orphans). The scan runs as part of creating the sender, alongside the
 recovery of its own directory above. The sender locks each orphan, sends its
 rows on a separate connection, and releases it. **Several orphans drain in
 parallel**, up to `max_background_drainers` at a time.
+
+In Java, orphan replay uses the adopting sender's `owned_by`, not the original
+producer's value. See [Store-and-forward replay](#owned-by-replay) before
+sharing a root between producers with different grant recipients.
 
 - `drain_orphans` — `on` sends the rows of orphans in the background.
   Default: `off`.

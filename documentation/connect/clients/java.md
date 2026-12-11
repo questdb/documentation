@@ -1078,7 +1078,11 @@ stable for a given producer. Pick one of two layouts:
   come back to flush its own rows. Give each instance a distinct `sender_id` so
   their directories don't collide, and set `drain_orphans=on` so a surviving
   instance picks up a crashed peer's leftover rows instead of leaving them
-  stranded.
+  stranded. Replay uses the adopting instance's `owned_by`, not the crashed
+  producer's value. When configuring `owned_by`, use the same explicit
+  recipient across potential adopters, or separate `sf_dir` roots for
+  different grant-recipient policies; see
+  [Grant recipients during replay](/docs/connect/clients/connect-string/#owned-by-replay).
 
 ```text
 # shared root: a distinct sender_id per instance, peers recover each other

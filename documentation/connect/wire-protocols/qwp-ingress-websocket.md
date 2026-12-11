@@ -1303,10 +1303,14 @@ Key behaviors:
   endpoint and continues the same endpoint walk. If no endpoint confirms the
   requested name, the failure is terminal before the first successful
   connection, whatever the `initial_connect_retry` mode. With `async`, it
-  reaches the error handler and stops the sender. A sender that has connected
-  before instead retries with backoff, without sending data until an endpoint
-  confirms the requested name. See
-  [Auto-create grants](/docs/connect/clients/connect-string/#owned-by).
+  reaches the error handler and stops the sender. A live sender that has
+  connected before instead retries with backoff, without sending data until an
+  endpoint confirms the requested name. An orphan drainer instead uses a
+  [bounded capability-gap budget](/docs/connect/wire-protocols/qwp-client-behavior/#orphan-capability-gaps),
+  then preserves the queued data but marks the directory `.failed` and stops
+  replay. This also applies to reconnects after a successful orphan connection.
+  See [Auto-create grants](/docs/connect/clients/connect-string/#owned-by) for
+  configuration and [replay recovery](/docs/connect/clients/connect-string/#owned-by-replay).
 - **Other upgrade errors are transient** in the Java, C, C++, Rust, and Python
   clients and feed into the reconnect loop, including `404`, `426`, `503`,
   generic 4xx/5xx, TCP/TLS failures, mid-stream send/recv errors, and an

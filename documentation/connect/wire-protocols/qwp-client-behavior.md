@@ -395,9 +395,10 @@ the steady-state loop:
 
 1. The **blocking sync initial connect** (`initial_connect_retry=on` / `sync`),
    which gives up and throws when the budget expires.
-2. The background drainer's **durable-ack capability-gap budget**, used when
-   the connection that drains an orphan repeatedly lands on a node that cannot
-   serve durable acks.
+2. The background drainer's **capability-gap budget**, used when the
+   connection that drains an orphan cannot obtain the requested durable acks
+   or, in Java 1.3.13 or later, confirmation of its `owned_by`. See
+   [Orphan capability gaps](#orphan-capability-gaps).
 
 The practical consequence: what bounds your tolerance of a long outage is
 **buffer capacity, not time**. In SF mode that is `sf_max_total_bytes` against
@@ -426,6 +427,29 @@ like an outage, whatever its mode, and reports `endpoint-attempt-failed`
 rather than `auth-failed`. Other senders treat authentication failures as
 terminal. See
 [Authentication failures and token providers](#authentication-failures-and-token-providers).
+
+#### Orphan capability gaps {#orphan-capability-gaps}
+
+Java orphan drainers share one retry budget for unsupported durable
+acknowledgements and, from client 1.3.13, a missing or different
+`X-QWP-Owned-By` echo. Each endpoint walk that ends in either gap counts once
+toward this budget, so alternating between the two gaps does not reset it.
+The budget is exhausted after **16 capability-gap walks** or
+`reconnect_max_duration_millis` of uninterrupted capability-gap time,
+whichever is reached first. Transport failures and role rejections reset the
+capability-gap episode; they are retried indefinitely and do not consume
+this budget. Acknowledgement progress also resets the attempt count; merely
+opening a connection without delivering data does not.
+
+This policy applies both to the initial orphan connection and to reconnects
+after a drain connection drops. On exhaustion, the drainer writes `.failed`
+in the orphan directory, reports `DATA_LOSS` with policy `ABANDONED`, releases
+the directory lock, and stops. The queued bytes remain on disk, but later
+orphan scans skip the directory even after the server supports the requested
+capabilities again. Fix the underlying cause, then
+[clear `.failed`](/docs/high-availability/store-and-forward/operating-and-tuning/#failed)
+to allow a later scan to retry. This quarantine policy does not apply to the
+live sender's indefinite reconnect loop.
 
 ### Authentication failures and token providers
 
@@ -463,6 +487,11 @@ fails, or the token did not change, the phase decides what happens:
 | Orphan drain, token provider | retry indefinitely | retry indefinitely | ride out, then set the directory aside |
 | Orphan drain, fixed credential | n/a | n/a | set the directory aside |
 | Query | fail the query | fail the query | fail the query |
+
+A `101` response with a missing or different `X-QWP-Owned-By` echo is not an
+authentication rejection. Java orphan drainers apply the
+[capability-gap budget](#orphan-capability-gaps) to that failure, not the
+`401` / `403` policy in this table.
 
 *Retry indefinitely* means with capped exponential backoff for as long as the
 sender is open. No setting bounds it, because store-and-forward must not end a
