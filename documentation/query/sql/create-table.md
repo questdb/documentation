@@ -191,8 +191,7 @@ one of the following:
 - `WEEK`
 - `DAY`
 - `HOUR`
-- `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`,
-  available from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2
+- `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`
 
 ```questdb-sql title="Partition by 15 minutes"
 CREATE TABLE market_data (

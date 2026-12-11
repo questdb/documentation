@@ -49,8 +49,7 @@ column is stored as a separate file (`.d` for data, plus index files for
 ## Choosing a partition interval
 
 Available intervals: `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`,
-`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`. The minute
-intervals are available from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2.
+`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`.
 
 **Target 30-80 million rows per partition** for tables with average-sized rows.
 Tables with many columns should aim for the lower end; tables with few columns can
