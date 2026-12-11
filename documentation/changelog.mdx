@@ -44,6 +44,7 @@ This page tracks significant updates to the QuestDB documentation.
 
 ### Updated
 
+- [Java query paging](/docs/connect/clients/java/#paging-results) - Added paging, full result counts, execution statistics, and SQL error positions for Java client 1.3.13 and later with QuestDB 10.3.0 and later. Covers pooled and low-level examples, older-server fallback, and the [QWP wire format](/docs/connect/wire-protocols/qwp-egress-websocket/#query_flags)
 - [Merge-append partitions](/docs/concepts/merge-append-partitions/) - Merge-append is on by default from QuestDB 10.3.0. Covers turning it off, avoiding partition rewrites when downgrading to 10.1.0 or 10.2.0, and squashing partitions before [`ALTER TABLE SET TYPE BYPASS WAL`](/docs/query/sql/alter-table-set-type/)
 - [Upgrade QuestDB](/docs/operations/upgrade/#live-views-10-3) - Added live view upgrade and rollback steps for QuestDB 10.3.0 and Enterprise 4.2.2: the one-time rebuild of existing views and the rows it can delete, upgrading Enterprise replicas first, and which new views to drop before rolling back
 - [Live views](/docs/concepts/live-views/), [CREATE LIVE VIEW](/docs/query/sql/create-live-view/), and [ALTER LIVE VIEW RESUME WAL](/docs/query/sql/alter-live-view-resume-wal/) - Documented how checkpoints and late-row repairs work, how to tell a stopped view from an invalidated one, pausing refreshes with `SUSPEND WAL`, and that `CREATE LIVE VIEW` now rejects bind variables and column types a table can't store
