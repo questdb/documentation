@@ -155,18 +155,19 @@ Gateway, or LoadBalancer. Do not mutate operator-owned Service types.
 
 ## Supported platforms and versions
 
-| Platform   | Tested Kubernetes | Tested QuestDB Enterprise |
-| ---------- | ----------------- | ------------------------- |
-| Amazon EKS | 1.31–1.36         | 4.0.1                     |
-| Azure AKS  | 1.33–1.36         | 4.0.1                     |
+| Platform     | Tested Kubernetes | Tested QuestDB Enterprise |
+| ------------ | ----------------- | ------------------------- |
+| Amazon EKS   | 1.31–1.37         | 4.2.1                     |
+| Azure AKS    | 1.34–1.37         | 4.2.1                     |
+| GKE Standard | 1.34–1.37         | 4.2.1                     |
 
-Other Kubernetes distributions, versions, CSI/fsGroup behavior, and QuestDB
-versions are untested. They are not blocked by admission.
+Other Kubernetes distributions and combinations are outside this tested matrix.
 
-Google Cloud Storage is rejected in this release.
-`QuestDBObjectStore.spec.provider` supports the schema value `GCS`, but
-admission rejects it because only S3 on EKS and Azure Blob on AKS have been
-validated.
+GKE support starts with Operator v0.4.2. The tested configuration uses a zonal
+GKE Standard cluster, the Persistent Disk CSI driver with `pd-balanced`, and
+Google Cloud Storage with Workload Identity Federation for GKE. GKE Autopilot
+and multi-zone GKE placement were not tested. Versions before v0.4.2 reject
+`QuestDBObjectStore.spec.provider: GCS`.
 
 ## API lifecycle
 

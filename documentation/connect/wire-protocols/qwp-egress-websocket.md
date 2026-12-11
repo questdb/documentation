@@ -131,6 +131,16 @@ identical to ingress. See the
 [ingress authentication section](/docs/connect/wire-protocols/qwp-ingress-websocket/#authentication)
 for supported methods.
 
+### Resource group selection
+
+On QuestDB Enterprise 4.2.2 and later, send
+[`SET RESOURCE GROUP groupName`](/docs/query/sql/acl/set-resource-group/) as a
+`QUERY_REQUEST`. A successful request returns `EXEC_DONE`. Later managed queries
+on that WebSocket use the selected group and check permission to use it when
+they start. Send `RESET RESOURCE GROUP` in a separate request to return to the
+principal's mapped group. A new WebSocket starts in the mapped group, including
+after reconnect or failover.
+
 ### Batch body compression
 
 `X-QWP-Accept-Encoding` is a comma-separated list of tokens. First match wins.
@@ -320,8 +330,11 @@ Client to server. Initiates a new query cursor.
 |   type_code:     uint8       Column type code            |
 |   bind_block:    column_data Ingress column encoding     |
 |                              with row_count = 1          |
-| (if server advertised CAP_QUERY_FLAGS):                  |
-|   query_flags:   varint      Optional trailer            |
+| (if server advertised CAP_QUERY_FLAGS and flags != 0):   |
+|   query_flags:   varint      Optional flag bitmask       |
+|   (flag-gated fields, in ascending order of flag bits):  |
+|   (if query_flags & 0x02):                               |
+|     timeout_ms:  varint      Per-query timeout (> 0 ms)  |
 +----------------------------------------------------------+
 ```
 
@@ -356,14 +369,27 @@ send VARCHAR. A future revision may reject SYMBOL bind type codes.
 
 ### query_flags
 
-An optional varint trailer. Append it **only** when the server advertised
-`CAP_QUERY_FLAGS` in [`SERVER_INFO.capabilities`](#server_info-0x18); omit it
-otherwise. Sending the trailer to a server that did not advertise support is a
-protocol error.
+An optional varint trailer followed by any flag-gated payload fields. Append
+`query_flags` **only** when the server advertised `CAP_QUERY_FLAGS` in
+[`SERVER_INFO.capabilities`](#server_info-0x18); omit it otherwise. Sending the
+trailer to a server without `CAP_QUERY_FLAGS` is a protocol error. When
+`query_flags == 0`, omit the trailer so baseline frames stay byte-identical.
 
-| Bit | Name | Effect |
-|-----|------|--------|
-| `0x01` | `QUERY_FLAG_RESET_DICT` | Reset the connection-scoped SYMBOL dictionary before running this query, scoping it to this query alone. |
+Each bit also requires its own capability alongside `CAP_QUERY_FLAGS`:
+
+| Bit | Name | Required capability | Trailing field | Effect |
+|-----|------|---------------------|----------------|--------|
+| `0x01` | `QUERY_FLAG_RESET_DICT` | `CAP_QUERY_FLAGS` (`0x00000002`) | *(none)* | Reset the connection-scoped SYMBOL dictionary before running this query. |
+| `0x02` | `QUERY_FLAG_TIMEOUT` | `CAP_QUERY_TIMEOUT` (`0x00000008`) | `timeout_ms:varint` | Override the server's `query.timeout` for this query with `timeout_ms` milliseconds. |
+
+Flags that carry payload fields append them after `query_flags` in **ascending
+flag-bit order**, so `timeout_ms` (`0x02`) precedes any higher-bit flag fields.
+
+`timeout_ms` is an unsigned LEB128 varint in milliseconds and must satisfy
+`1 <= timeout_ms <= 2^63 - 1`. Sending `QUERY_FLAG_TIMEOUT` with a missing,
+zero, or `>= 2^63` value returns `QUERY_ERROR(PARSE_ERROR)`. To use the
+server's default `query.timeout`, omit `QUERY_FLAG_TIMEOUT` and `timeout_ms`.
+See [Per-query timeout](#per-query-timeout).
 
 `QUERY_FLAG_RESET_DICT` reaches the same state as a server-initiated
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound
@@ -590,10 +616,11 @@ before sending the first `QUERY_REQUEST`.
 
 **Capabilities:**
 
-| Bit          | Name            | Description                                       |
-|--------------|-----------------|---------------------------------------------------|
-| `0x00000001` | CAP_ZONE        | `zone_id` fields are appended after `node_id`.    |
-| `0x00000002` | CAP_QUERY_FLAGS | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST`. |
+| Bit          | Name              | Description                                       |
+|--------------|-------------------|---------------------------------------------------|
+| `0x00000001` | CAP_ZONE          | `zone_id` fields are appended after `node_id`.    |
+| `0x00000002` | CAP_QUERY_FLAGS   | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST`. |
+| `0x00000008` | CAP_QUERY_TIMEOUT | The server honours [`QUERY_FLAG_TIMEOUT`](#query_flags) (`timeout_ms:varint`) on `QUERY_REQUEST` and reports expiry with `STATUS_QUERY_TIMEOUT` (`0x0E`). Adds no fields to `SERVER_INFO`. |
 
 Clients encountering unknown capability bits must ignore them. Trailing fields
 gated by unset bits are absent from the frame.
@@ -811,6 +838,10 @@ Key behaviors:
 - A `CANCEL` acknowledged with `QUERY_ERROR(CANCELLED)` routes through the
   normal error path, not the transport-error path, so it never triggers
   failover.
+- `QUERY_ERROR(QUERY_TIMEOUT)` (`0x0E`) routes through the normal error path,
+  not the transport-error path, so it never triggers failover. On failover after
+  a transport error, the replayed `QUERY_REQUEST` carries the same `timeout_ms`
+  (subject to the new endpoint's `CAP_QUERY_TIMEOUT`).
 - An upgrade-time version mismatch is per-endpoint, not terminal. A host
   whose upgrade response advertises a QWP version outside the client's
   supported range is recorded as a transport error and the walk continues.
@@ -865,10 +896,64 @@ credit size. Clients should size buffers to absorb up to one extra batch.
 Each `request_id` has its own credit accounting. Granting credit on one
 request does not unblock another.
 
+## Per-query timeout
+
+`QUERY_FLAG_TIMEOUT` (`0x02`) overrides the server's `query.timeout` for a
+single `QUERY_REQUEST`, matching the HTTP `/exec` `Statement-Timeout` header.
+The timeout is enforced on the server; the client sends `timeout_ms` and waits
+for the server's terminal frame.
+
+### Server enforcement
+
+At the start of every `QUERY_REQUEST`, the server resets its circuit breaker to
+`query.timeout` and applies `timeout_ms` if `QUERY_FLAG_TIMEOUT` is set. Values
+larger than `query.timeout` are honoured; there is no server-side ceiling. The
+next request without `QUERY_FLAG_TIMEOUT` reverts to `query.timeout`.
+
+- When the circuit breaker trips on a query that carried `QUERY_FLAG_TIMEOUT`,
+  the server sends `QUERY_ERROR(STATUS_QUERY_TIMEOUT)` (`0x0E`) and keeps the
+  connection open. If the timeout happens mid-stream, the server rolls back any
+  uncommitted delta symbols from the unsent batch, so the connection-scoped
+  symbol dictionary stays in sync (clients must not clear it on
+  `STATUS_QUERY_TIMEOUT`).
+- When a query without `QUERY_FLAG_TIMEOUT` hits the default `query.timeout`,
+  the server sends `STATUS_LIMIT_EXCEEDED` (`0x0B`) for compatibility with
+  older clients.
+- Writer-lock wait timeouts (`SqlTimeoutException`), memory limits, and OOM
+  always report `STATUS_LIMIT_EXCEEDED` (`0x0B`), even with
+  `QUERY_FLAG_TIMEOUT` set.
+- Statements that do not check the circuit breaker (such as some DDL) run to
+  completion and end normally with `RESULT_END` or `EXEC_DONE`.
+
+### Client rules
+
+- Never send `QUERY_FLAG_TIMEOUT` or `timeout_ms` unless
+  `SERVER_INFO.capabilities` sets both `CAP_QUERY_FLAGS` (`0x00000002`) and
+  `CAP_QUERY_TIMEOUT` (`0x00000008`).
+- Keep no local deadline. Do not send `CANCEL` or drop the connection when
+  `timeout_ms` elapses; deliver every `RESULT_BATCH` the server sends (even
+  after `timeout_ms` or while the caller's handler is slow) and wait for
+  `RESULT_END`, `EXEC_DONE`, or `QUERY_ERROR`. Caller wait bounds are handled
+  separately via timed-wait APIs and explicit `CANCEL` (`0x14`) frames.
+- Treat `STATUS_QUERY_TIMEOUT` (`0x0E`) as a query error so the connection
+  stays open and reusable, and expose `0x0E` separately from `CANCELLED`
+  (`0x0A`) and `LIMIT_EXCEEDED` (`0x0B`).
+- Re-send the original `timeout_ms` verbatim on a failover replay (do not
+  subtract elapsed time), after checking `CAP_QUERY_TIMEOUT` on the new
+  endpoint.
+- If a caller abandons an in-flight query (callback throws or thread is
+  interrupted), send `CANCEL` (`0x14`) for its `request_id` and discard any
+  remaining frames carrying that `request_id` so they do not answer the next
+  query on the reused connection.
+
+For `query_timeout_ms`, per-query override and rounding rules, and
+unsupported-server handling, see
+[Per-query timeout behaviour](/docs/connect/wire-protocols/qwp-client-behavior/#per-query-timeout).
+
 ## Status codes
 
-`QUERY_ERROR` reuses the ingress status code namespace and adds two
-egress-specific codes:
+`QUERY_ERROR` reuses the ingress status code namespace and adds egress-specific
+codes:
 
 | Code | Hex    | Name            | Description                                       |
 |------|--------|-----------------|---------------------------------------------------|
@@ -877,7 +962,8 @@ egress-specific codes:
 | 6    | `0x06` | INTERNAL_ERROR  | Server-side execution failure                     |
 | 8    | `0x08` | SECURITY_ERROR  | Authorization failure                             |
 | 10   | `0x0A` | CANCELLED       | Query terminated in response to CANCEL            |
-| 11   | `0x0B` | LIMIT_EXCEEDED  | A protocol limit was hit (see Protocol limits)    |
+| 11   | `0x0B` | LIMIT_EXCEEDED  | Server-side limit hit (default `query.timeout` without `QUERY_FLAG_TIMEOUT`, writer lock timeout, memory cap, OOM, or protocol limit) |
+| 14   | `0x0E` | QUERY_TIMEOUT   | Per-query timeout expired (reported only when `QUERY_FLAG_TIMEOUT` was sent; connection stays usable) |
 
 OK (0x00) is not used in egress; success terminates with `RESULT_END` or
 `EXEC_DONE`.
@@ -1029,12 +1115,60 @@ CREDIT:
 
 Server resumes streaming.
 
+### Query with per-query timeout
+
+Assuming the server's `SERVER_INFO.capabilities` included both
+`CAP_QUERY_FLAGS` (`0x00000002`) and `CAP_QUERY_TIMEOUT` (`0x00000008`), the
+client sends `SELECT id, value FROM sensors LIMIT 2` with a 5,000 ms timeout:
+
+```text
+QUERY_REQUEST (client -> server; no QWP header):
+
+  10                       # msg_kind = QUERY_REQUEST
+  01 00 00 00 00 00 00 00  # request_id = 1
+  25                       # sql_length = 37
+  53 45 4C 45 43 54 20 69  # "SELECT i"
+  64 2C 20 76 61 6C 75 65  # "d, value"
+  20 46 52 4F 4D 20 73 65  # " FROM se"
+  6E 73 6F 72 73 20 4C 49  # "nsors LI"
+  4D 49 54 20 32           # "MIT 2"
+  00                       # initial_credit = 0 (unbounded)
+  00                       # bind_count = 0
+  02                       # query_flags = QUERY_FLAG_TIMEOUT (0x02)
+  88 27                    # timeout_ms = 5000 (unsigned LEB128 varint)
+```
+
+If the query exceeds 5,000 ms on the server's circuit breaker, the server ends
+it with `QUERY_ERROR` carrying `STATUS_QUERY_TIMEOUT` (`0x0E`) and keeps the
+connection open:
+
+```text
+QUERY_ERROR (server -> client):
+  Header:
+    51 57 50 31              # Magic: "QWP1"
+    01                       # Version: 1
+    00                       # Flags
+    00 00                    # table_count = 0
+    22 00 00 00              # payload_length = 34
+
+  Payload:
+    13                       # msg_kind = QUERY_ERROR
+    01 00 00 00 00 00 00 00  # request_id = 1
+    0E                       # status = QUERY_TIMEOUT (0x0E)
+    16 00                    # msg_length = 22
+    74 69 6D 65 6F 75 74 2C  # "timeout,"
+    20 71 75 65 72 79 20 61  # " query a"
+    62 6F 72 74 65 64        # "borted"
+```
+
 ## Reference implementation
 
 The reference client implementation is
 [`java-questdb-client`](https://github.com/questdb/java-questdb-client)
 at commit
-[`67bb5e4`](https://github.com/questdb/java-questdb-client/commit/67bb5e49feea7e63b813ea08189c23ea11486131).
+[`67bb5e4`](https://github.com/questdb/java-questdb-client/commit/67bb5e49feea7e63b813ea08189c23ea11486131)
+(with per-query timeout from commit
+[`589f19f`](https://github.com/questdb/java-questdb-client/commit/589f19f20d821230548947b7fab5012eb6020ad0)).
 
 The server-side egress handler lives in the QuestDB server repository.
 

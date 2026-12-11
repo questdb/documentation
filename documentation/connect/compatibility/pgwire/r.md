@@ -29,10 +29,23 @@ interface.
 
 :::tip
 
-For data ingestion, we recommend using QuestDB's first-party clients with
-the [InfluxDB Line Protocol (ILP)](/docs/connect/overview/) instead of PGWire. PGWire should primarily be used for
-querying data in QuestDB.
+For both ingestion and queries, QuestDB's first-party
+[client libraries](/docs/connect/overview/#client-libraries), which speak the
+QuestDB Wire Protocol (QWP), are recommended over PGWire when PostgreSQL
+compatibility is not needed. QuestDB has no R client library, so from R,
+query over PGWire with RPostgres, and send data over
+[InfluxDB Line Protocol (ILP)](/docs/connect/compatibility/ilp/overview/) via
+HTTP.
 
+:::
+
+:::note Fault tolerance and high availability
+ILP over HTTP sends data directly to the server, with no local buffering or
+automatic failover. If you need either for ingestion, consider using one of the
+official [client libraries](/docs/connect/overview/#client-libraries) in another
+language. They buffer data locally and resend it once the server is back after
+disconnects, failures, restarts or upgrades, and with QuestDB Enterprise they fail
+over automatically to the next primary.
 :::
 
 ## Introduction to PGWire in QuestDB
@@ -352,8 +365,10 @@ RPostgres with DBI provides a robust way to connect R applications to QuestDB th
 following the guidelines in this documentation, you can effectively query time-series data from QuestDB and integrate it
 with R's powerful data analysis and visualization capabilities.
 
-For data ingestion, it's recommended to use QuestDB's first-party clients with the InfluxDB Line Protocol (ILP) for
-high-throughput data insertion.
+For both ingestion and queries, QuestDB's first-party [client libraries](/docs/connect/overview/#client-libraries),
+which speak the QuestDB Wire Protocol (QWP), are recommended when PostgreSQL compatibility is not needed.
+QuestDB has no R client library, so from R, query over PGWire and send data with
+[ILP over HTTP](/docs/connect/compatibility/ilp/overview/).
 
 QuestDB's SQL extensions for time-series data, such as `SAMPLE BY` and `LATEST ON`, provide powerful tools for analyzing
 time-series data that can be easily accessed through R.

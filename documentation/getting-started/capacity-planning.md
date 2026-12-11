@@ -204,6 +204,13 @@ bottlenecked on IOPS, the throughput of read-only queries scales proportionally
 with the number of available cores. As a result, a machine with more cores will
 provide better query performance.
 
+On a large Linux server, splitting the network pools into worker groups, each
+with its own IO dispatcher, can raise network throughput. See
+[When to split](/docs/configuration/shared-workers/#when-to-split) to judge
+whether it helps your workload, and
+[Network worker groups](/docs/configuration/shared-workers/#network-worker-groups)
+for the keys and how to size the groups.
+
 ### Writer page size
 
 The default page size for writers is 16MB. This should be adjusted according to
@@ -239,6 +246,10 @@ pg.worker.count=4
 pg.worker.affinity=1,2,3,4
 ```
 
+Setting a pool's affinity stops QuestDB from confining that pool's worker groups
+to CPU sockets. See
+[CPU socket placement](/docs/configuration/shared-workers/#placement).
+
 ## Network Configuration
 
 For the InfluxDB Line Protocol, PostgreSQL Wire Protocol and HTTP, there are a
@@ -265,7 +276,7 @@ And `<config>` is one of the following settings:
 
 | key       | description                                                                                                                                                                                                                |
 | :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `limit`   | The number of simultaneous connections to the server. This value is intended to control server memory consumption.                                                                                                         |
+| `limit`   | The number of simultaneous connections to the server. This value is intended to control server memory consumption. On a pool split into [worker groups](/docs/configuration/shared-workers/#connections-on-a-split-pool), each group applies this limit. |
 | `timeout` | Connection idle timeout in milliseconds. Connections are closed by the server when this timeout lapses.                                                                                                                    |
 | `hint`    | Applicable only for Windows, where TCP backlog limit is hit. For example Windows 10 allows max of 200 connection. Even if limit is set higher, without hint=true, it won't be possible to serve more than 200 connections. |
 | `sndbuf`  | Maximum send buffer size on each TCP socket. If value is -1 socket send buffer remains unchanged from OS default.                                                                                                          |

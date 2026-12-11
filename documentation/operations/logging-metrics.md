@@ -207,6 +207,14 @@ curl -v http://127.0.0.1:9003/status
 For configuration options, see the
 [Minimal HTTP server](/docs/configuration/http-min-server/) reference.
 
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/configuration/http-server/#security)
+also apply to health checks, Prometheus scrapes, and lifecycle requests.
+Without HTTP authentication, list custom host names such as
+`questdb.monitoring` in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts) to
+avoid `403 Forbidden`.
+
 :::warning
 
 On systems with
@@ -354,6 +362,12 @@ designated timestamp, and one `LONG` or `DOUBLE` column per metric:
   and the `_total` suffix, for example `commits` and `memory_rss`.
 - Labelled metrics get one column per label value, joined with `__`, for
   example `worker_pool_fiber_live__shared_network`.
+- On a network pool split into
+  [worker groups](/docs/configuration/shared-workers/#monitoring-worker-groups),
+  the fiber metrics get one column per group, with `_g<N>` added to the pool
+  name, for example `worker_pool_fiber_live__shared_network_g0`. The columns
+  without the suffix get no new values, so queries and dashboards that read
+  them need the per-group columns instead.
 - Counters are cumulative since server start and reset on restart.
 - The memory gauges `memory_rss`, `memory_mem_used`, `memory_free_count`,
   `memory_malloc_count`, `memory_realloc_count` and `memory_jvm_*` are
@@ -489,11 +503,12 @@ endpoint exposes one series per group, labelled with `resource_group`:
 | `questdb_resource_group_admission_timeouts_total`   | counter | Queries that timed out while queued                          |
 
 `cpu_nanos_total` counts only CPU that managed scheduling measured, so treat it
-as a floor rather than a full account. While `DEFAULT` is the only group, CPU
-scheduling is disengaged and nothing is sampled, so the series reads `0` however
-busy the instance is. It also undercounts once scheduling is engaged: a query
-already running when a second group was created stays outside scheduling until
-it next suspends, and a degraded scheduler stops sampling altogether.
+as a floor rather than a full account. While `DEFAULT` is the only group and has
+no CPU limit or `fair` policy, CPU scheduling is disengaged and nothing is
+sampled, so the series reads `0` however busy the instance is. It also
+undercounts once scheduling is engaged: a query already running when scheduling
+engaged stays outside it until it next suspends, and a degraded scheduler stops
+sampling altogether.
 
 A flat counter therefore does not imply an idle group. Check
 `questdb_resource_groups_cpu_managed_dispatch` and
@@ -508,12 +523,14 @@ Instance-wide series describe the feature itself:
 | `questdb_resource_groups_enabled`                             | gauge   | `1` when the feature is on                                            |
 | `questdb_resource_groups_catalog_current`                     | gauge   | `1` when the group catalog is current; `0` while a replica catches up |
 | `questdb_resource_groups_catalog_lag_unmanaged_queries_total` | counter | Queries that ran unmanaged because the catalog was not current yet    |
-| `questdb_resource_groups_cpu_managed_dispatch`                | gauge   | `1` while managed CPU scheduling is engaged                           |
+| `questdb_resource_groups_cpu_managed_dispatch`                | gauge   | `1` while the groups and their policies require CPU scheduling        |
 | `questdb_resource_groups_cpu_scheduler_degraded`              | gauge   | `1` after an internal fault has disengaged CPU scheduling             |
 
-A non-zero `questdb_resource_groups_cpu_scheduler_degraded` means CPU shares are
-no longer enforced until the instance restarts. Admission and memory limits stay
-enforced.
+A non-zero `questdb_resource_groups_cpu_scheduler_degraded` means CPU weights,
+CPU limits and the `fair` policy are no longer enforced until the instance
+restarts. Admission and memory limits stay enforced.
+`questdb_resource_groups_cpu_managed_dispatch` stays at `1` in that state,
+because it reports whether scheduling is required, not whether it works.
 
 ### Prometheus Alertmanager
 

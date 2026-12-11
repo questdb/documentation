@@ -3,8 +3,8 @@ title: Kubernetes Operator API reference
 description: Custom resources provided by the QuestDB Enterprise Kubernetes Operator.
 ---
 
-<!-- Generated from questdb/questdb-enterprise-operator v0.4.0 (ccf29ce8787cc899fb73de99d2bbd9b4b8c1735a).
-     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.0 -->
+<!-- Generated from questdb/questdb-enterprise-operator v0.4.2 (ef7c53fa09959e64d5c492bad2fa908b025555f9).
+     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.2 -->
 # API Reference
 
 Packages:
@@ -180,8 +180,8 @@ the forbidden-key checks (issue #276). The Go backstop
           imagePullSecrets references Secrets in the cluster's namespace used to pull
 spec.image. The QuestDB Enterprise image is private, and pull access to it is
 the entitlement to run it, so this is how a licensed instance is authorized on
-a cluster whose nodes have no ambient registry credentials (any AKS cluster, and
-any EKS cluster whose node role lacks a cross-account ECR grant).
+a cluster whose nodes have no ambient registry credentials (normally any AKS or
+GKE cluster, and any EKS cluster whose node role lacks a cross-account ECR grant).
 
 Mutable: changing it rolls the pods, because a rotated pull secret must reach a
 pod that is restarted for an unrelated reason without a stale reference.<br/>
@@ -4169,7 +4169,7 @@ QuestDBObjectStore is the Schema for the questdbobjectstores API.
         <td>
           spec defines the desired state of QuestDBObjectStore<br/>
           <br/>
-            <i>Validations</i>:<ul><li>self.provider != 'S3' || (has(self.s3) && !has(self.azure) && !has(self.gcs)): provider S3 requires the s3 block and no other provider block</li><li>self.provider != 'Azure' || (has(self.azure) && !has(self.s3) && !has(self.gcs)): provider Azure requires the azure block and no other provider block</li><li>self.provider != 'GCS' || (has(self.gcs) && !has(self.s3) && !has(self.azure)): provider GCS requires the gcs block and no other provider block</li><li>self.provider != 'GCS': provider GCS is not supported in this release; supported providers are S3 and Azure</li></ul>
+            <i>Validations</i>:<ul><li>self.provider != 'S3' || (has(self.s3) && !has(self.azure) && !has(self.gcs)): provider S3 requires the s3 block and no other provider block</li><li>self.provider != 'Azure' || (has(self.azure) && !has(self.s3) && !has(self.gcs)): provider Azure requires the azure block and no other provider block</li><li>self.provider != 'GCS' || (has(self.gcs) && !has(self.s3) && !has(self.azure)): provider GCS requires the gcs block and no other provider block</li></ul>
         </td>
         <td>true</td>
       </tr><tr>
@@ -4279,9 +4279,9 @@ Blob endpoint and provider configuration.<br/>
         <td>
           credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.<br/>
         </td>
@@ -4330,9 +4330,9 @@ key), so root remains mutable and cannot move a consuming cluster's data.<br/>
 
 credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.
 
@@ -4391,9 +4391,9 @@ gcs configures a Google Cloud Storage store. Set iff provider is GCS.
         <td>
           credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.<br/>
         </td>
@@ -4442,9 +4442,9 @@ key), so root remains mutable and cannot move a consuming cluster's data.<br/>
 
 credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.
 
@@ -4503,9 +4503,9 @@ s3 configures an AWS S3 (or S3-compatible) store. Set iff provider is S3.
         <td>
           credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.<br/>
         </td>
@@ -4561,9 +4561,9 @@ key), so root remains mutable and cannot move a consuming cluster's data.<br/>
 
 credentialsSecret holds static credentials. The operator never configures a
 ServiceAccount, pod identity label, or provider identity; omit this field only
-when the QuestDB pod already has provider-supported ambient identity. The
-supported wiring is EKS IRSA through the tenant default ServiceAccount;
-the AKS guide uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
+when the QuestDB pod already has provider-supported ambient identity. EKS IRSA
+and GKE Workload Identity Federation through the tenant default ServiceAccount
+are validated ambient paths; AKS uses AZURE_STORAGE_KEY. Expected Secret keys: S3 —
 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN; Azure —
 AZURE_STORAGE_KEY; GCS — GOOGLE_APPLICATION_CREDENTIALS_JSON.
 

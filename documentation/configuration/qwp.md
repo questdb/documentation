@@ -11,6 +11,11 @@ receiver. WebSocket
 ingestion and egress share the HTTP server's network settings (port, TLS,
 worker threads); see
 [HTTP server configuration](/docs/configuration/http-server/) for those.
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, a server with HTTP
+authentication disabled also checks the host name of each WebSocket upgrade
+against [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+A rejected host name returns `403 Forbidden` for browser and non-browser
+clients alike.
 
 ## Protocol limits
 
@@ -83,18 +88,26 @@ that origin too. QuestDB ignores session cookies on cross-origin upgrades. List
 only trusted applications: a listed origin can open authenticated connections
 to the server. The setting does not enable CORS on the REST API.
 
+REST and other HTTP endpoints use
+[`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins)
+instead. Adding an origin to either list does not add it to the other.
+
 ### qwp.browser.tls.termination.enabled
 
 - **Default**: `false`
 - **Reloadable**: no
 
-Treats plain HTTP connections as secure when checking whether a browser upgrade
-is same-origin. Enable it when a reverse proxy terminates TLS and forwards to
-QuestDB over plain HTTP: otherwise the page's `https://` origin does not match
-the plain connection, and browser upgrades fail. The proxy must forward the
-browser's original `Host` header, port included, because QuestDB compares it
-with the `Origin` header. Enable this setting only when QuestDB's HTTP port is
-reachable through the proxy alone.
+Deprecated alias for the shared HTTP setting
+[`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled),
+which replaces it from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2. If both
+keys are set, the shared name takes precedence. Enable it under either name
+only if a trusted TLS-terminating proxy is the sole route to every enabled
+HTTP listener, including the minimal listener (default port 9003). The proxy
+must preserve the browser's `Host`, including its port.
+
+On earlier releases, this key affects only WebSocket upgrades on the main
+HTTP listener. If you enable it on those releases, restrict that listener to
+the trusted proxy.
 
 ## Egress
 
