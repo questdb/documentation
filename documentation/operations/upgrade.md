@@ -104,16 +104,11 @@ take a [backup](/docs/operations/backup/) first.
   a single start, even with no writes of your own, 10.2.0 refuses to start
   with `metadata version does not match runtime version` until you unlock the
   database. See [Downgrading from 10.3.0](#downgrading-from-1030).
-- **Live views are rebuilt.** This release changes how
-  [live views](/docs/concepts/live-views/), still in beta, store their
-  progress, so each view is rebuilt once from its base table. Rows the view
-  kept after their base rows were removed, for example by TTL,
-  `DROP PARTITION`, or `TRUNCATE`, are dropped, and running window values
-  restart from the first remaining base row. The server logs
-  `live view upgrade rebuild restates rows the view retained` for each
-  affected view. A downgrade does not bring these rows back: if you need them,
-  export the view or back up before upgrading. Views whose base table kept all
-  its rows are not affected.
+- **Live views are rebuilt.** Existing live views rebuild once, and can lose
+  rows. See [Live views](#live-views-10-3). The server logs
+  `live view upgrade rebuild restates rows the view retained` for each view
+  that loses rows. If you need those rows, export the view or back up before
+  upgrading.
 - **Some views become invalid.** After the upgrade, a view that uses a
   `FILL` constant or `CASE` keys that this release rejects, see
   [Behavior changes](#behavior-changes), is marked invalid. Find such views
@@ -270,9 +265,10 @@ must be dropped before you can roll back.
 - **Some new views block a rollback.** Before rolling back to an earlier 10.x
   or 4.x release, drop every live view created after the upgrade whose window
   functions partition by a single `SYMBOL` column that the view selects. These
-  views have hidden deduplication keys that older versions can't read, so the
-  older version fails to open or refresh them. Save their definitions first, as
-  described in the rollback steps below.
+  views have hidden deduplication keys. QuestDB 10.2.0 reads them as ordinary
+  deduplication keys and silently merges view rows that share a timestamp and
+  symbol. Save their definitions first, as described in
+  [Downgrade QuestDB](#downgrade-questdb).
 
 :::
 
@@ -313,21 +309,8 @@ After the upgrade:
   variables and output columns of types a table can't store, such as an untyped
   `NULL` or an `INTERVAL`.
 
-To roll back to an earlier 10.x or 4.x release:
-
-1. Find the live views created after the upgrade whose window functions
-   partition by a single `SYMBOL` column that the view selects. The hidden keys
-   don't show up in the schema, so check `view_sql` in `live_views()` or your
-   deployment records.
-2. For each of these views, save its definition with `SHOW CREATE LIVE VIEW`
-   and note its `view_lower_bound_timestamp` from `live_views()`. On
-   Enterprise, also save its grants with
-   `SHOW CREATE DATABASE INCLUDE (PERMISSIONS)`.
-3. Drop these views.
-4. Roll back. The older version rebuilds the remaining live views from their
-   base tables, with the same row loss as the upgrade rebuild.
-5. Recreate the dropped views from the saved definitions, as described in
-   [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
+To roll back to an earlier release, follow
+[Downgrade QuestDB](#downgrade-questdb).
 
 From 10.3.0 and 4.2.2 on, a version that finds checkpoints written by a newer
 version stops the view (`checkpoint_recovery_phase = 'blocked'`) and leaves the
@@ -655,12 +638,28 @@ you would like to upgrade sooner, contact
    10.3.0 first: 10.2.0 prints `PARTITION BY UNKNOWN`. If you downgrade
    without this step, 10.2.0 starts and reads these tables, but writes fail
    or suspend the table until you upgrade again.
-2. **Unlock the database.** Restart 10.3.0 once to unlock it, following the
+2. **Drop live views that block a rollback.** QuestDB 10.2.0 keeps refreshing
+   live views created on 10.3.0 whose window functions partition by a single
+   `SYMBOL` column that the view selects, but merges view rows that share a
+   timestamp and symbol, so they silently lose rows. On 10.3.0:
+   1. Find these views. Their hidden deduplication keys don't show up in the
+      schema. When 10.3.0 creates such a view, it logs
+      `live view carries sparse publication dedup keys [view=...]`, so search
+      the server log, or check `view_sql` in
+      [`live_views()`](/docs/query/functions/meta/#live_views) or your
+      deployment records.
+   2. For each view, save its definition with `SHOW CREATE LIVE VIEW` and
+      note its `view_lower_bound_timestamp` from `live_views()`.
+   3. Drop the views.
+3. **Unlock the database.** Restart 10.3.0 once to unlock it, following the
    [unlock steps](/docs/concepts/durability/#downgrade) on the Durability and
    commit modes page. Without the unlock, 10.2.0 does not start.
-3. **Start 10.2.0.** Live views are rebuilt again from what their base tables
-   hold. Rows dropped on upgrade do not come back. Views invalidated by the
-   upgrade become valid again.
+4. **Start 10.2.0.** The remaining live views rebuild from their base tables.
+   Rows dropped on upgrade do not come back. Views invalidated by the upgrade
+   become valid again.
+5. **Recreate the dropped live views** from the saved definitions, as
+   described in
+   [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
 
 ### Downgrading from QuestDB Enterprise 4.2.1 or later
 
@@ -668,3 +667,9 @@ QuestDB Enterprise 4.2.1 and later lock every table they write against
 earlier releases. To go back to 4.1.0 or earlier, unlock the database first,
 following the [unlock steps](/docs/concepts/durability/#downgrade) on the
 Durability and commit modes page.
+
+To go back from QuestDB Enterprise 4.2.2 or later, first drop the live views
+that block a rollback, as in step 2 of
+[Downgrading from 10.3.0](#downgrading-from-1030). Before dropping them, also
+save their grants with `SHOW CREATE DATABASE INCLUDE (PERMISSIONS)`, and
+restore the grants when you recreate the views.
