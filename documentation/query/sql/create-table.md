@@ -38,7 +38,7 @@ TABLE [IF NOT EXISTS] tableName
     (columnName columnTypeDef [, columnName columnTypeDef ...])  -- see Type definition
     [, INDEX (columnRef [CAPACITY n | TYPE POSTING [DELTA | EF]]) ...]  -- see Column indexes
     [TIMESTAMP (columnName)
-        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR }
+        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR | { 5 | 10 | 15 | 20 | 30 } MINUTE[S] }
             [ TTL n { HOUR[S] | DAY[S] | WEEK[S] | MONTH[S] | YEAR[S] }
             | STORAGE POLICY ( policyStage [, policyStage ...] ) ]
             [FORMAT { NATIVE | PARQUET }]
@@ -60,7 +60,7 @@ TABLE [IF NOT EXISTS] tableName
     [, cast(columnRef AS columnTypeDef) ...]  -- see Type definition
     [, INDEX (columnRef [CAPACITY n | TYPE POSTING [DELTA | EF]]) ...]  -- see Column indexes
     [TIMESTAMP (columnName)
-        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR }
+        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR | { 5 | 10 | 15 | 20 | 30 } MINUTE[S] }
             [ TTL n { HOUR[S] | DAY[S] | WEEK[S] | MONTH[S] | YEAR[S] }
             | STORAGE POLICY ( policyStage [, policyStage ...] ) ]
             [FORMAT { NATIVE | PARQUET }]
@@ -189,6 +189,18 @@ one of the following:
 - `WEEK`
 - `DAY`
 - `HOUR`
+- `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`
+  (from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2; see
+  [Sub-hour partitions](/docs/concepts/partitions/#sub-hour-partitions))
+
+```questdb-sql title="Partition by 15 minutes"
+CREATE TABLE trades (
+  timestamp TIMESTAMP,
+  symbol SYMBOL,
+  price DOUBLE
+) TIMESTAMP(timestamp)
+PARTITION BY 15 MINUTES;
+```
 
 The partitioning strategy **cannot be changed** after the table has been
 created.
@@ -282,6 +294,8 @@ For example:
   (`24 HOURS`, `2 DAYS` and `3 MONTHS` are all accepted)
 - If a table is partitioned by `MONTH`, the TTL must be in months or years.
   QuestDB won't accept the `HOUR`, `DAY`, or `WEEK` units
+- If a table is partitioned by minutes, such as `15 MINUTES`, the TTL can be
+  any whole number of hours, such as `1 HOUR`
 
 Refer to the [section on TTL in Concepts](/docs/concepts/ttl/) for detailed
 information on the behavior of this feature.

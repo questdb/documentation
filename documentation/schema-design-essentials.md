@@ -56,7 +56,8 @@ Choose the interval based on your data volume:
 
 | Data volume | Recommended partition |
 |-------------|----------------------|
-| > 1 billion rows/day | `HOUR` |
+| > 2 billion rows/day | `30 MINUTES` or less |
+| 1-2 billion rows/day | `HOUR` |
 | 30-500 million rows/day | `DAY` |
 | 5-30 million rows/day | `WEEK` |
 | 1-5 million rows/day | `MONTH` |

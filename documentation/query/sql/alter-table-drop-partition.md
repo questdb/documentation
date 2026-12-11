@@ -33,6 +33,8 @@ ALTER TABLE tableName DROP PARTITION WHERE booleanExpression;
 
 The partition name must match the name of the directory for the given partition.
 The naming convention is detailed in [Partitions](/docs/concepts/partitions/).
+For [sub-hour partitions](/docs/concepts/partitions/#sub-hour-partitions), any
+time within the partition also selects it.
 
 ### Examples
 
@@ -43,6 +45,9 @@ ALTER TABLE trades DROP PARTITION LIST '2019-05-18';
 ALTER TABLE trades DROP PARTITION LIST '2019-05';
 --YEAR
 ALTER TABLE trades DROP PARTITION LIST '2019';
+--15 MINUTES: both select partition 2019-05-18T0915
+ALTER TABLE trades DROP PARTITION LIST '2019-05-18T0915';
+ALTER TABLE trades DROP PARTITION LIST '2019-05-18T09:17:33';
 ```
 
 ```questdb-sql title="Drop multiple partitions"
