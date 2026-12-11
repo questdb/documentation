@@ -265,10 +265,10 @@ The view query is validated at creation time and must:
   `WHERE` predicates are supported.
 - Not use non-deterministic functions such as `now()`, `sysdate()`,
   `systimestamp()`, or `rnd_*()`, or bind variables.
-- Produce only storable table column types. Output expressions such as an
-  untyped `NULL` literal or `INTERVAL` are rejected at creation time; cast
-  `NULL` to a concrete type (for example `NULL::DOUBLE`) or project
-  `interval_start(i)` and `interval_end(i)`.
+- Produce only column types a table can store. An untyped `NULL` or an
+  `INTERVAL` output column is rejected. Cast `NULL` to a type, for example
+  `NULL::DOUBLE`, and select `interval_start(i)` and `interval_end(i)` instead
+  of an interval.
 - Not use
   [catalogue functions](/docs/query/sql/create-mat-view/#catalogue-functions)
   or catalogue `SHOW` statements, such as schema-only
@@ -285,15 +285,16 @@ The view query is validated at creation time and must:
   catalogue rules above.
 - Not read another live view.
 
-:::note Sparse late-row repairs (creation-time schema)
+:::note Hidden deduplication keys
 
-When a live view partitions by a single projected `SYMBOL` column and
+When the window functions partition by a single `SYMBOL` column that the view
+also selects, QuestDB adds hidden deduplication keys to the view. They let a
+late-row repair write back only the rows it recomputed. The keys stay for the
+view's lifetime, and they make the view write each base commit to disk
+separately instead of batching several together. If write throughput matters
+more than cheap late-row repairs, set
 [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)
-is `true` (the default), QuestDB attaches hidden internal deduplication keys to
-the view's table at creation time so keyed late-row repairs can publish sparse
-upserts. This is fixed for the view's lifetime and disables WAL lag-block
-coalescing on forward commits; disable the setting before creating the view if
-forward-commit throughput matters more than sparse repairs.
+to `false` before creating the view.
 
 :::
 

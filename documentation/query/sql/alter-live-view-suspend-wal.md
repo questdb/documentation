@@ -6,8 +6,9 @@ description:
   live view until you resume it with ALTER LIVE VIEW RESUME WAL.
 ---
 
-Pauses [WAL](/docs/concepts/write-ahead-log/) apply and background refreshes for
-a [live view](/docs/concepts/live-views/). Reverse it with
+Pauses a [live view](/docs/concepts/live-views/): it stops refreshing and stops
+applying its own [WAL](/docs/concepts/write-ahead-log/), but stays queryable.
+Resume it with
 [`ALTER LIVE VIEW RESUME WAL`](/docs/query/sql/alter-live-view-resume-wal/).
 
 ## Syntax
@@ -26,14 +27,14 @@ ALTER LIVE VIEW viewName SUSPEND WAL;
 
 While a live view is suspended:
 
-- Background refreshes pause cleanly and the view stays queryable with the rows
-  it has already published.
-- The view continues holding the base table's WAL purge floor and pinned base
-  snapshots until resumed, so a long suspension increases base WAL retention.
+- The view doesn't refresh. Queries see the rows it had when you paused it.
+- The base table keeps its WAL files for the view until you resume it, so a
+  long pause increases the base table's disk usage.
 - [`live_views()`](/docs/query/functions/meta/#live_views) still reports
-  `view_status = 'active'`. Check
+  `view_status = 'active'`. Use
   [`wal_tables()`](/docs/query/functions/meta/#wal_tables) or
-  [`tables()`](/docs/query/functions/meta/#tables) to see suspended live views:
+  [`tables()`](/docs/query/functions/meta/#tables) to find suspended live
+  views:
 
 ```questdb-sql title="Find suspended live views"
 SELECT w.name, w.writerTxn, w.sequencerTxn, w.errorTag
@@ -44,15 +45,15 @@ WHERE w.suspended;
 
 ## Suspending across a restart
 
-`ALTER LIVE VIEW ... SUSPEND WAL` applies at runtime and does not survive a
-restart. To keep a live view suspended across restarts, add its physical
-directory name (`view_table_dir_name` from
-[`live_views()`](/docs/query/functions/meta/#live_views), for example
-`trades_ma~3`, not `view_name`) to
+`ALTER LIVE VIEW ... SUSPEND WAL` doesn't survive a restart. To keep a live
+view paused across restarts, add its directory name to
 [`cairo.wal.apply.suspended.tables`](/docs/configuration/wal/#cairowalapplysuspendedtables).
+The directory name is in the `view_table_dir_name` column of
+[`live_views()`](/docs/query/functions/meta/#live_views), for example
+`trades_ma~3`. The view name doesn't work here.
 
-A view listed in `cairo.wal.apply.suspended.tables` cannot be resumed with
-`ALTER LIVE VIEW RESUME WAL`; remove it from the setting and call
+`ALTER LIVE VIEW RESUME WAL` can't resume a view listed in
+`cairo.wal.apply.suspended.tables`. Remove the view from the setting and call
 [`reload_config()`](/docs/query/functions/meta/#reload_config) instead.
 
 ## Examples

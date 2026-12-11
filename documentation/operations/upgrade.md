@@ -149,70 +149,84 @@ for the protection limits over plain HTTP.
 
 #### Live views {#live-views-10-3}
 
-QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 upgrade live-view checkpoints to
-format version 2, add a restatement guard on full rebuilds, and add sparse
-keyed late-row repairs for single-`SYMBOL` partitioned views. Review the
-following before upgrading or rolling back instances with
-[live views](/docs/concepts/live-views/):
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 change the format of
+[live view](/docs/concepts/live-views/) checkpoints. Existing live views
+rebuild once after the upgrade, and some live views created after the upgrade
+must be dropped before you can roll back.
 
-:::warning Historical row loss on upgrade rebuild and rollback drops
+:::warning Upgrading and rolling back can drop live view rows
 
-- **One-off upgrade rebuild:** Live views created before 10.3.0 / 4.2.2
-  automatically rebuild from their base table on their first refresh after
-  upgrading. Any view rows whose base rows were already removed by TTL eviction,
-  `DROP PARTITION`, `DETACH PARTITION`, or `TRUNCATE` are dropped, and running
-  window values restart from the remaining base rows.
-- **Rolling back:** Before rolling back to an earlier 10.x / 4.x release, you
-  must drop any live views created after the upgrade whose window `PARTITION BY`
-  is a single projected `SYMBOL` column (created with sparse publication
-  enabled, the default). Older builds do not recognize their internal
-  deduplication schema and fail to open or refresh them. Save their definitions
-  first (see below).
+- **The upgrade rebuild can delete view rows.** Each live view created before
+  the upgrade rebuilds from its base table on its first refresh. View rows whose
+  base rows were already removed by TTL, `DROP PARTITION`, `DETACH PARTITION`,
+  or `TRUNCATE` are deleted, and running values, such as cumulative sums,
+  restart from the base rows that remain.
+- **Some new views block a rollback.** Before rolling back to an earlier 10.x
+  or 4.x release, drop every live view created after the upgrade whose window
+  functions partition by a single `SYMBOL` column that the view selects. These
+  views have hidden deduplication keys that older versions can't read, so the
+  older version fails to open or refresh them. Save their definitions first, as
+  described in the rollback steps below.
 
 :::
 
-- **One-off automatic rebuild on first refresh.** Pre-10.3.0 / pre-4.2.2 live
-  views rebuild automatically on their first refresh with no operator action.
-  Until the rebuild commits, each view stays `active`, serves its pre-upgrade
-  rows, and reports `checkpoint_recovery_phase = 'upgrade_rebuild_pending'` in
-  [`live_views()`](/docs/query/functions/meta/#live_views). Rebuild time scales
-  with base-table size, query complexity, and hardware. A restart before commit
-  reruns the rebuild; a persistent fault invalidates the view.
-- **Restatement guard after the upgrade.** After the one-off upgrade rebuild,
-  any future full rebuild that would drop view rows missing from the base table
-  stops the view (`checkpoint_recovery_phase = 'rebuild_blocked'`) instead of
-  dropping history (except over materialized views). See
+After the upgrade:
+
+- **Existing views rebuild once.** Live views created before the upgrade
+  rebuild automatically on their first refresh. Until the rebuild finishes, a
+  view stays `active`, serves its old rows, and shows
+  `checkpoint_recovery_phase = 'upgrade_rebuild_pending'` in
+  [`live_views()`](/docs/query/functions/meta/#live_views). The rebuild takes
+  longer for larger base tables and more complex queries. If the server
+  restarts before the rebuild finishes, it starts over. If the rebuild keeps
+  failing, the view is invalidated.
+- **Later rebuilds don't delete view rows.** After the one-time rebuild, if a
+  rebuild would delete view rows because their base rows are gone, QuestDB
+  stops the view instead (`checkpoint_recovery_phase = 'rebuild_blocked'`).
+  Live views over materialized views are exempt. See
   [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views)
   and
   [`cairo.live.view.rebuild.restatement.guard.enabled`](/docs/configuration/live-views/#cairoliveviewrebuildrestatementguardenabled).
-- **Late-row repairs on upgraded views.** Upgraded anchored views gain
-  per-segment and closed-segment keyed reads, but continue publishing late-row
-  repairs by range replacement rather than sparse upserts (and cannot use
-  open-segment sparse keyed repairs). Drop and recreate a view to enable sparse
-  upsert publication (see
-  [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)).
-- **Enterprise replicated clusters.** Each node upgrades and rebuilds its own
-  local live views and checkpoints. Upgrade all replicas before the primary so
-  replicas recognize sparse-repair deduplication metadata on newly created live
-  views; see [Upgrading to 4.2.2](#upgrading-to-422).
-- **Catalogue and creation changes.** [`live_views()`](/docs/query/functions/meta/#live_views)
-  appends 13 columns, so `SELECT *` queries change shape. Views created with
-  sparse publication hide their internal deduplication keys from `tables()`,
-  `SHOW COLUMNS`, and `table_columns()`, and `CREATE TABLE ... (LIKE lv)` does
-  not copy them. [`CREATE LIVE VIEW`](/docs/query/sql/create-live-view/) now
-  rejects bind variables and unstorable output types (such as untyped `NULL` or
-  `INTERVAL`) at creation time.
-- **Rolling back.** Rolling back to an earlier 10.x / 4.x release rebuilds
-  remaining live views from their base tables. Before dropping affected
-  post-upgrade single-`SYMBOL` views (identify them via `view_sql` in
-  `live_views()` and deployment records, since internal deduplication keys are
-  hidden), save each definition with `SHOW CREATE LIVE VIEW`, record its
-  `view_lower_bound_timestamp`, and on Enterprise export grants with
-  `SHOW CREATE DATABASE INCLUDE (PERMISSIONS)`. Starting with 10.3.0 / 4.2.2,
-  a build that encounters checkpoints from a newer format stops the view
-  (`checkpoint_recovery_phase = 'blocked'`) without altering its checkpoint
-  files; see
-  [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
+- **Late-row repairs get cheaper.** Upgraded anchored views can repair one
+  anchor period at a time, and in closed periods, only the affected symbols.
+  Because they don't have the hidden deduplication keys, a repair still
+  rewrites the whole recomputed time range, and symbol-limited repairs in the
+  open anchor period aren't available. To get these, drop and recreate the
+  view. See
+  [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled).
+- **On Enterprise, upgrade replicas first.** Each node rebuilds its own live
+  views and checkpoints. Upgrade all replicas before the primary, so that the
+  replicas can handle the hidden deduplication keys on live views created on
+  the upgraded primary. See [Upgrading to 4.2.2](#upgrading-to-422).
+- **`live_views()` and `CREATE LIVE VIEW` change.**
+  [`live_views()`](/docs/query/functions/meta/#live_views) has 13 new columns
+  at the end, so `SELECT *` returns a different shape. The hidden deduplication
+  keys don't appear in `tables()`, `SHOW COLUMNS`, or `table_columns()`, and
+  `CREATE TABLE ... (LIKE ...)` doesn't copy them.
+  [`CREATE LIVE VIEW`](/docs/query/sql/create-live-view/) now rejects bind
+  variables and output columns of types a table can't store, such as an untyped
+  `NULL` or an `INTERVAL`.
+
+To roll back to an earlier 10.x or 4.x release:
+
+1. Find the live views created after the upgrade whose window functions
+   partition by a single `SYMBOL` column that the view selects. The hidden keys
+   don't show up in the schema, so check `view_sql` in `live_views()` or your
+   deployment records.
+2. For each of these views, save its definition with `SHOW CREATE LIVE VIEW`
+   and note its `view_lower_bound_timestamp` from `live_views()`. On
+   Enterprise, also save its grants with
+   `SHOW CREATE DATABASE INCLUDE (PERMISSIONS)`.
+3. Drop these views.
+4. Roll back. The older version rebuilds the remaining live views from their
+   base tables, with the same row loss as the upgrade rebuild.
+5. Recreate the dropped views from the saved definitions, as described in
+   [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
+
+From 10.3.0 and 4.2.2 on, a version that finds checkpoints written by a newer
+version stops the view (`checkpoint_recovery_phase = 'blocked'`) and leaves the
+checkpoint files untouched. See
+[Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
 
 ## QuestDB Enterprise
 
@@ -274,14 +288,13 @@ to resource groups.
   definitions. A replica upgraded before its primary reads that table without
   them until the primary has migrated it.
 
-QuestDB Enterprise 4.2.2 also introduces the HTTP host and browser checks and
-the [live-view checkpoint format, upgrade rebuild, and rollback rules](#live-views-10-3)
-from QuestDB 10.3.0. Before upgrading, review
+QuestDB Enterprise 4.2.2 also includes two changes from QuestDB 10.3.0: the
+HTTP host and browser checks, and the
+[live view checkpoint changes](#live-views-10-3). Before upgrading, review
 [Upgrading to 10.3.0](#upgrading-to-1030). With access control enabled, the
 default, the HTTP host-name check does not apply, but the browser check does.
-In a replicated cluster, each node upgrades and rebuilds its own local live
-views and checkpoints; upgrade replicas before the primary so replicas
-recognize sparse-repair deduplication metadata on newly created live views.
+In a replicated cluster, upgrade replicas before the primary, so that they can
+handle live views created on the upgraded primary.
 
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
