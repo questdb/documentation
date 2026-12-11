@@ -264,7 +264,11 @@ The view query is validated at creation time and must:
 - Not filter on the base table's designated timestamp. Other deterministic
   `WHERE` predicates are supported.
 - Not use non-deterministic functions such as `now()`, `sysdate()`,
-  `systimestamp()`, or `rnd_*()`.
+  `systimestamp()`, or `rnd_*()`, or bind variables.
+- Produce only column types a table can store. An untyped `NULL` or an
+  `INTERVAL` output column is rejected. Cast `NULL` to a type, for example
+  `NULL::DOUBLE`, and select `interval_start(i)` and `interval_end(i)` instead
+  of an interval.
 - Not use
   [catalogue functions](/docs/query/sql/create-mat-view/#catalogue-functions)
   or catalogue `SHOW` statements, such as schema-only
@@ -280,6 +284,19 @@ The view query is validated at creation time and must:
   default statement includes ACL output; use `INCLUDE (SCHEMA)` under the
   catalogue rules above.
 - Not read another live view.
+
+:::note Hidden deduplication keys
+
+When the window functions partition by a single `SYMBOL` column that the view
+also selects, QuestDB adds hidden deduplication keys to the view. They let a
+late-row repair write back only the rows it recomputed. The keys stay for the
+view's lifetime, and they make the view write each base commit to disk
+separately instead of batching several together. If write throughput matters
+more than cheap late-row repairs, set
+[`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)
+to `false` before creating the view.
+
+:::
 
 ## Examples
 
@@ -479,7 +496,8 @@ the query.
 | `live view select cannot override the designated timestamp` | The designated timestamp is aliased |
 | `wildcard column select is not allowed in live view queries` | The top-level projection contains `*` |
 | `live view select cannot filter on the designated timestamp yet` | The `WHERE` clause filters the designated timestamp |
-| `non-deterministic function cannot be used in live view` | The query uses `now()`, `rnd_*()`, or a similar non-deterministic function |
+| `non-deterministic function cannot be used in live view` | The query uses `now()`, `rnd_*()`, another non-deterministic function, or a bind variable |
+| `cannot create <type>-type column` | A projected expression has a type that cannot be stored in a table, such as an untyped `NULL` literal or `INTERVAL` |
 | `administrative function cannot be used in live view: <function>` | The query calls an Enterprise administrative function, such as `permissions()` or `reload_tls()` |
 | `administrative statement cannot be used in live view: SHOW CREATE DATABASE` | The query includes an ACL dump (Enterprise); use `INCLUDE (SCHEMA)` under the [catalogue rules](/docs/query/sql/create-mat-view/#catalogue-functions) |
 
@@ -507,7 +525,9 @@ the query.
 ## See also
 
 - [Live views concept](/docs/concepts/live-views/)
+- [Live views configuration](/docs/configuration/live-views/)
 - [ALTER LIVE VIEW RESUME WAL](/docs/query/sql/alter-live-view-resume-wal/)
+- [ALTER LIVE VIEW SUSPEND WAL](/docs/query/sql/alter-live-view-suspend-wal/)
 - [DROP LIVE VIEW](/docs/query/sql/drop-live-view/)
 - [Window functions](/docs/query/functions/window-functions/overview/)
 - [live_views()](/docs/query/functions/meta/#live_views)
