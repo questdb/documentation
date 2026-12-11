@@ -51,7 +51,7 @@ it stays in effect after the conversion.
 [Merge-append partitions](/docs/concepts/merge-append-partitions/) are not
 supported on non-WAL tables. Before converting a partitioned WAL table to
 non-WAL, set `cairo.o3.partition.merge.append.enabled=false`, restart, and run
-`ALTER TABLE tableName SQUASH PARTITIONS`; only then issue
+`ALTER TABLE tableName SQUASH PARTITIONS`. Only then run
 `ALTER TABLE tableName SET TYPE BYPASS WAL` and restart again.
 
 :::

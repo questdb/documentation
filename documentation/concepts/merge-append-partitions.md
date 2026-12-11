@@ -13,19 +13,19 @@ pieces in place.
 
 Merge-append helps most with repeated late data or corrections ingested through
 [deduplication](/docs/concepts/deduplication/) in narrow time ranges. It saves
-less when backdated rows are spread across the whole partition. Purely in-order
-workloads do not benefit from it and bypass the in-order fast-append path.
+less when backdated rows are spread across the whole partition. With
+merge-append on, purely in-order workloads bypass the in-order fast-append
+path.
 
-The trade-offs are extra disk space until compaction reclaims superseded rows
-and extra query page frames at piece boundaries.
+The cost is extra disk space until compaction reclaims superseded rows, and
+more page frames for queries to scan at piece boundaries.
 
 ## Enable or disable
 
 [`cairo.o3.partition.merge.append.enabled`](/docs/configuration/cairo-engine/#cairoo3partitionmergeappendenabled)
 applies to every partitioned WAL table on the instance, including in-order
-workloads, and requires a restart. It defaults to `true` from QuestDB 10.3.0,
-and `false` in QuestDB 10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through
-4.2.2.
+tables. It defaults to `true` from QuestDB 10.3.0, and `false` in QuestDB
+10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through 4.2.2.
 
 To turn it off, set it to `false` in `server.conf` (or
 `QDB_CAIRO_O3_PARTITION_MERGE_APPEND_ENABLED=false`) and restart:
@@ -96,27 +96,26 @@ Log messages use the name "composite partition" for a merge-append partition.
 
 ## Downgrade safely
 
-Follow the general [Downgrade QuestDB](/docs/operations/upgrade/#downgrade-questdb)
-steps (including [unlocking tables](/docs/concepts/durability/#downgrade) when
-downgrading from QuestDB 10.3.0 or QuestDB Enterprise 4.2.1 and later). For
-merge-append partitions specifically:
+Follow [Downgrade QuestDB](/docs/operations/upgrade/#downgrade-questdb)
+(including [unlocking tables](/docs/concepts/durability/#downgrade) from
+QuestDB 10.3.0 or QuestDB Enterprise 4.2.1 and later). When going back to
+QuestDB 10.1.0 or 10.2.0, start the older release with
+`cairo.o3.partition.merge.append.enabled=true`; otherwise each table writer
+rewrites its merge-append partitions back to the standard layout on open.
 
-- **To QuestDB 10.1.0 or 10.2.0:** Start the older release with
-  `cairo.o3.partition.merge.append.enabled=true` so tables do not rewrite
-  merge-append partitions back to the standard layout on open.
-- **Below QuestDB 10.1.0 (or Enterprise below 4.1.0):** Earlier binaries refuse
-  tables that still contain merge-append partitions. Fold every merge-append
-  partition on the current version before switching binaries, then run the
-  unlock restart last so the fold writes do not re-lock tables.
-
-:::warning
-Before downgrading below 10.1.0 (or Enterprise below 4.1.0), stop ingestion,
-set `cairo.o3.partition.merge.append.enabled=false`, and restart on the current
-version. Run `ALTER TABLE <table> SQUASH PARTITIONS` for every affected table to
-open its writer and convert all its partitions, and wait for these operations to
-complete before stopping the server and installing the older binary.
-Do not rely on disabling the setting alone: an unopened table can retain the
-layout.
+:::warning Downgrading below 10.1.0 or Enterprise 4.1.0
+QuestDB versions before 10.1.0 and QuestDB Enterprise versions before 4.1.0
+refuse tables that still contain merge-append partitions. Before switching
+binaries, stop ingestion, set `cairo.o3.partition.merge.append.enabled=false`,
+and restart on the current version. Run `ALTER TABLE <table> SQUASH PARTITIONS`
+for every affected table and wait for the commands to finish; disabling the
+setting alone leaves unopened tables unconverted. If you are downgrading from
+10.3.0 or Enterprise 4.2.1 and later, run the
+[table unlock](/docs/concepts/durability/#downgrade) restart after squashing
+so the conversion writes do not re-lock tables. Stop cleanly, then remove
+`cairo.o3.partition.merge.append.enabled` from `server.conf` before starting
+the older binary, which rejects unknown properties under
+[strict config validation](/docs/configuration/overview/#configvalidationstrict).
 :::
 
 Materialized and live views cannot use `ALTER TABLE ... SQUASH PARTITIONS`.
@@ -144,10 +143,13 @@ For their backing partitions, use background compaction instead:
    report `pieceCount=1`, `deadRows=0` and a null `lastWriteTimestamp`.
    The [sweep's eligibility restrictions](#compaction) still apply; do not
    downgrade while any merge-append partitions remain.
-4. Remove `cairo.o3.partition.merge.append.enabled` and the temporary compaction
-   settings, restore the previous refresh-worker settings, then complete any
-   remaining [downgrade steps](/docs/operations/upgrade/#downgrade-questdb)
-   before starting the older binary.
+4. If you are downgrading from 10.3.0 or Enterprise 4.2.1 and later, run the
+   [table unlock](/docs/concepts/durability/#downgrade) restart while these
+   settings are still in place so view refreshes cannot create new merge-append
+   partitions. Stop the server cleanly, remove
+   `cairo.o3.partition.merge.append.enabled` and the temporary compaction
+   settings, restore the previous refresh-worker settings, and start the older
+   binary.
 
 ## QuestDB Enterprise
 
