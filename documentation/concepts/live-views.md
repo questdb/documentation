@@ -523,7 +523,13 @@ outside it are rejected at creation time with a specific error:
 
 A full rebuild of a materialized view invalidates a live view that uses it as
 its base. Recreate the live view after the rebuild, following the recovery steps
-in [Base table lifecycle](#base-table-lifecycle).
+in [Base table lifecycle](#base-table-lifecycle). On a materialized view with a
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/), a
+[`REFRESH ... FULL`](/docs/query/sql/refresh-mat-view/#full) keeps the rows
+older than the limit and replaces the newer ones without deleting the view's
+rows first, so it keeps the live view active. That does not apply when
+[`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
+is `true`.
 
 Other changes to the materialized view follow the
 [base table lifecycle](#base-table-lifecycle) rules.

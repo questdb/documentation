@@ -449,9 +449,9 @@ Returns a `table` including the following information:
 - `refresh_gap_threshold_ts_units` - if two time ranges to refresh are closer
   than this, the refresh job handles them together instead of committing twice.
   `0` turns this off
-- `timers_registered` - number of timers that schedule refreshes of the view.
-  `0` is normal for an `IMMEDIATE` view without a `PERIOD`. On any other view,
-  `0` means nothing schedules its refreshes
+- `timers_registered` - number of timers registered for the view. Every view
+  has at least one, which records the base table changes that the view has not
+  refreshed yet. `0` means nothing schedules the view
 - `expire_clause` - the view's
   [`EXPIRE ROWS`](/docs/concepts/expire-rows/) policy in its canonical form, or
   `NULL` if the view has no policy

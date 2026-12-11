@@ -156,8 +156,11 @@ such columns.
 
 The list:
 
-- Must include the query's designated timestamp column, with its name.
-- Must give each column a type that its query column is convertible to.
+- Must include the query's designated timestamp column, with its name and the
+  same type, such as `TIMESTAMP` or `TIMESTAMP_NS`. Otherwise `CREATE` fails with
+  `column list must include the designated timestamp column` or
+  `timestamp type mismatch between materialized view and query`.
+- Must give each other column a type that its query column is convertible to.
   Otherwise `CREATE` fails with `inconvertible types`.
 - Takes the column options of `CREATE TABLE`, such as `SYMBOL` capacity, `CACHE`,
   and `INDEX`, apart from Parquet column settings.
@@ -617,7 +620,7 @@ Creating and managing materialized views requires specific permissions.
 | `CREATE MATERIALIZED VIEW` | Database (global) | Creating a materialized view |
 | `SELECT` | Table/Column (base table) | All columns referenced in the view query |
 | `DROP MATERIALIZED VIEW` | Materialized view | Dropping the view |
-| `REFRESH MATERIALIZED VIEW` | Materialized view | Manually refreshing the view, and `REFRESH ... RESUME` |
+| `REFRESH MATERIALIZED VIEW` | Materialized view | Manually refreshing the view, and `REFRESH ... RESUME`, which also requires `SELECT` on what the view's query reads |
 | `ALTER MATERIALIZED VIEW` | Materialized view | Replacing the view's query with [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) |
 | `INSERT` and `INSERT INTO MATERIALIZED VIEW` | Materialized view | [Backfilling](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit) rows into the view |
 
@@ -680,6 +683,7 @@ GRANT DROP MATERIALIZED VIEW ON trades_hourly TO user1;
 | `<name> is not a column; write <name>() to call the function` | A zero-argument function is written without parentheses |
 | `aggregating materialized view timestamp must bucket the base table designated timestamp without transformation` | The query buckets another timestamp than the base table's designated timestamp |
 | `column list must include the designated timestamp column` | The [column list](#column-list) lacks the query's designated timestamp |
+| `timestamp type mismatch between materialized view and query` | The [column list](#column-list) gives the designated timestamp another type than the query's |
 | `inconvertible types: <query type> -> <view type>` | A query column isn't convertible to the type of its column in the [column list](#column-list) |
 | `catalogue function from view <view> cannot be used in materialized view: <function>` | A regular view the query reads calls a [catalogue function](#catalogue-functions). A `SHOW` statement reports `catalogue statement from view` |
 | `catalogue function cannot be used in materialized view without SYSTEM ADMIN: <function>` | The query calls a catalogue function and the creator lacks `SYSTEM ADMIN` (Enterprise). A `SHOW` statement reports `catalogue statement` |

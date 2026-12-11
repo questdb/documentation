@@ -122,11 +122,50 @@ On QuestDB Enterprise with replication, upgrade every replica before the primary
 runs `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
 replicas on earlier versions cannot replicate these statements.
 
+### New materialized view permissions in QuestDB Enterprise 4.3.0 {#materialized-view-permissions}
+
 QuestDB Enterprise 4.3.0 adds two permissions,
 [`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
-On upgrade, every principal that holds `DROP MATERIALIZED VIEW` receives
-`ALTER MATERIALIZED VIEW` at the same level, with the same `GRANT` option.
-Grant `INSERT INTO MATERIALIZED VIEW` to principals that backfill views.
+No upgrade step grants `INSERT INTO MATERIALIZED VIEW`: grant it to principals
+that backfill views.
+
+An upgrade step grants `ALTER MATERIALIZED VIEW` to every user, group, and
+service account that holds `DROP MATERIALIZED VIEW` itself, at the same level,
+on the database or on a materialized view, with the same `GRANT` option. Group
+members hold it through their group. The step runs once on each instance, the
+first time the instance acts as primary on 4.3.0:
+
+- An instance that starts as primary runs it at startup.
+- A replica runs it when it is switched to primary, or restarted as primary.
+- An instance started with `readonly=true` runs it at its first writable
+  start.
+
+The step grants nothing once `ALTER MATERIALIZED VIEW` has been granted or
+revoked on the instance, including through `ALL` or by dropping a user, group,
+or service account, so a revoked grant stays revoked. Replicas receive the
+grants of the primary.
+
+Grant `ALTER MATERIALIZED VIEW` yourself in these cases:
+
+- The first instance to act as primary on 4.3.0 is a replica started on an
+  empty directory, a replica upgraded from 2.0.0 or earlier, or an instance
+  restored from a backup taken on 4.3.0. These instances do not run the step.
+- A standalone instance, one without `replication.role`, whose access control
+  tables a restore laid down, and which takes no more forward restore updates.
+  Such an instance waits for the grants to arrive with the first backup that
+  its source takes on 4.3.0, and logs this at each start. A grant or revoke of
+  `ALTER MATERIALIZED VIEW` ends the wait.
+
+List the principals to grant it to with:
+
+```questdb-sql
+SELECT entity_name, table_name, grant_option
+FROM active_grants()
+WHERE permission = 'DROP MATERIALIZED VIEW';
+```
+
+Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
+queries.
 
 ## QuestDB Enterprise
 

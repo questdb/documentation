@@ -291,6 +291,9 @@ GRANT REFRESH MATERIALIZED VIEW ON trades_hourly TO user1;
 
 The view creator automatically receives this permission with the `GRANT` option.
 
+`RESUME` compiles the view's query as the user who runs it, so it also requires
+`SELECT` on the tables and columns that the query reads.
+
 ## Errors
 
 | Error | Cause |
@@ -302,7 +305,7 @@ The view creator automatically receives this permission with the `GRANT` option.
 | `materialized view backlog is lost` | `RESUME` cannot recompute the base table changes made while the view was invalid. Use `RESUME SKIP BACKLOG` |
 | `materialized view WAL is suspended` | `RESUME` on a view whose WAL is suspended. Run `ALTER MATERIALIZED VIEW ... RESUME WAL` first |
 | `materialized view full refresh is pending, it recovers the view` | A full refresh is already queued for the view, and it recovers the view when it runs |
-| `permission denied` | Missing `REFRESH MATERIALIZED VIEW` permission (Enterprise) |
+| `permission denied` | Missing `REFRESH MATERIALIZED VIEW` permission, or, for `RESUME`, `SELECT` on what the view's query reads (Enterprise) |
 
 ## See also
 

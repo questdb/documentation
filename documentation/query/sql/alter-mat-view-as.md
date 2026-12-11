@@ -22,7 +22,7 @@ ALTER MATERIALIZED VIEW viewName [ WITH BASE baseTableName ] AS { query | ( quer
 | Parameter   | Description                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------- |
 | `viewName`  | Name of the materialized view                                                                     |
-| `WITH BASE` | Base table of the new query. Required when the query reads more than one table, or to move the view to another base table |
+| `WITH BASE` | Moves the view to another base table, which the new query must read. Without it, the view keeps its base table, even when the query reads more than one table |
 | `query`     | The new query of the view                                                                         |
 
 ## Example
@@ -188,7 +188,9 @@ GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
 
 The view creator receives this permission with the `GRANT` option. On upgrade,
 QuestDB Enterprise grants it to every principal that holds
-`DROP MATERIALIZED VIEW`, at the same level.
+`DROP MATERIALIZED VIEW`, at the same level. See
+[New materialized view permissions](/docs/operations/upgrade/#materialized-view-permissions)
+for when the upgrade grants it, and when to grant it yourself.
 
 ## Errors
 
@@ -204,6 +206,7 @@ QuestDB Enterprise grants it to every principal that holds
 | `materialized view column does not match the query column at the same position` | The query looks like it renames a view column. See [Rules for the new query](#rules-for-the-new-query) |
 | `materialized view query does not read its base table, name the new base table with WITH BASE` | The query reads another table than the view's base table |
 | `base table does not exist, name the new base table with WITH BASE` | The view's base table was dropped or renamed |
+| `base table is not referenced in materialized view query` | The query does not read the table that `WITH BASE` names |
 | `materialized view WAL is suspended` | The view's WAL was suspended before it applied an earlier `ALTER ... AS`. Run `ALTER MATERIALIZED VIEW ... RESUME WAL` first |
 | `materialized view full refresh is pending, retry later` | `WITH BASE` while a full refresh is queued for the view. Retry once the full refresh finishes |
 | `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission, or `SELECT` on a table the query reads (Enterprise) |
