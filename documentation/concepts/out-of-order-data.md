@@ -51,11 +51,12 @@ rows.
 ## How the engine handles it
 
 When out-of-order data arrives, QuestDB can split a partition to rewrite only
-the affected portion, then compact idle splits in the background. Partitioned
-WAL tables use [merge-append partitions](/docs/concepts/merge-append-partitions/)
-by default from QuestDB 10.3.0: affected pieces append to the existing column
-files while untouched pieces stay in place. This lowers write amplification, at
-the cost of dead space until compaction runs and extra query page frames.
+the affected portion, then compact idle splits in the background. For
+partitioned WAL tables,
+[merge-append partitions](/docs/concepts/merge-append-partitions/) append
+affected pieces to the existing column files while untouched pieces stay in
+place. This lowers write amplification, at the cost of dead space until
+compaction runs and extra query page frames.
 
 For the mechanics, including how splits are named and when squashing runs,
 see

@@ -7,8 +7,7 @@ description: Reduce out-of-order write amplification with merge-append partition
 Merge-append partitions reduce the data copied by backdated writes into large
 native partitions. A partition holds several pieces over one set of column
 files: a commit appends the affected pieces at the tail and leaves untouched
-pieces in place. QuestDB enables this layout by default for partitioned WAL
-tables from 10.3.0 (available opt-in since 10.1.0 and QuestDB Enterprise 4.1.0).
+pieces in place.
 
 ## When to use it
 

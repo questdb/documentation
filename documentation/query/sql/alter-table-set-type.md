@@ -48,10 +48,9 @@ it stays in effect after the conversion.
 
 :::warning Merge-append partitions
 
-[Merge-append partitions](/docs/concepts/merge-append-partitions/) are enabled
-by default for partitioned WAL tables from QuestDB 10.3.0 and are not supported
-on non-WAL tables. Before converting a partitioned WAL table to non-WAL, set
-`cairo.o3.partition.merge.append.enabled=false`, restart, and run
+[Merge-append partitions](/docs/concepts/merge-append-partitions/) are not
+supported on non-WAL tables. Before converting a partitioned WAL table to
+non-WAL, set `cairo.o3.partition.merge.append.enabled=false`, restart, and run
 `ALTER TABLE trades SQUASH PARTITIONS`; only then issue
 `ALTER TABLE trades SET TYPE BYPASS WAL` and restart again.
 

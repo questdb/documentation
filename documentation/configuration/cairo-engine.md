@@ -409,7 +409,7 @@ Target folder count for all WAL partitions and the latest non-WAL partition, fal
 
 **Default**: `true`; **Reloadable**: no
 
-Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for partitioned WAL tables to reduce copying during backdated writes. Enabled by default from QuestDB 10.3.0 (`false` in QuestDB 10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through 4.2.2).
+Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for partitioned WAL tables to reduce copying during backdated writes. Defaults to `false` in QuestDB 10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through 4.2.2.
 
 ### cairo.o3.partition.merge.append.frame.cache.size
 
