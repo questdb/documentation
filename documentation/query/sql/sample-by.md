@@ -75,6 +75,16 @@ FROM trades
 SAMPLE BY h;
 ```
 
+:::note Nanosecond strides on microsecond tables
+
+On a microsecond `TIMESTAMP` column, a nanosecond stride must be a whole
+number of microseconds, such as `2000n`, when combined with `FILL` or
+`ALIGN TO FIRST OBSERVATION`, and in a materialized view. Other strides, such
+as `1500n`, work only in plain `SAMPLE BY` queries, with or without
+`FROM ... TO`.
+
+:::
+
 ## Fill options
 
 `FILL` specifies how to handle time intervals with no data. By default, missing intervals are skipped. Use `FILL` to interpolate or substitute values.
@@ -97,6 +107,9 @@ The following restrictions apply:
 - `PREV(col)` references another aggregate column by alias and must match its
   type. It cannot be broadcast across multiple aggregates and is rejected when
   source or target is `SYMBOL`.
+- A constant fill value must fit the aggregate's type. An out-of-range value,
+  such as `FILL(300)` on a `BYTE` aggregate, fails with `inconvertible value`.
+  A decimal value on an integer aggregate is truncated: `FILL(1.5)` fills `1`.
 - `PREV` and `LINEAR` strategies are not supported with
   [GROUPING SETS, ROLLUP, or CUBE](/docs/query/sql/grouping-sets/).
 - The `FILL` keyword must precede alignment described in the

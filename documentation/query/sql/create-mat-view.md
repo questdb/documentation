@@ -22,7 +22,7 @@ AS
 { query
 | ( query )
   [ TIMESTAMP ( columnRef ) ]
-  [ PARTITION BY ( YEAR | MONTH | WEEK | DAY | HOUR )
+  [ PARTITION BY ( YEAR | MONTH | WEEK | DAY | HOUR | n MINUTES )
         [ TTL n timeUnit ] ]
   [ EXPIRE ROWS expirePolicy [ CLEANUP EVERY duration ] ]
   [ OWNED BY ownerName ]
@@ -37,6 +37,7 @@ Where:
 
 - `interval`: Duration like `1m`, `10m`, `1h`, `1d`
 - `timeUnit`: `HOURS | DAYS | WEEKS | MONTHS | YEARS`
+- `n MINUTES`: a sub-hour partition size, one of `5`, `10`, `15`, `20` or `30`
 - `query`: Either an aggregating query (with `SAMPLE BY` or a time-based
   `GROUP BY`), or a
   [passthrough](/docs/concepts/materialized-views/#passthrough-views) query that
@@ -322,7 +323,8 @@ CREATE MATERIALIZED VIEW trades_hourly AS (
 ) PARTITION BY DAY;
 ```
 
-Options: `YEAR`, `MONTH`, `WEEK`, `DAY`, `HOUR`
+Options: `YEAR`, `MONTH`, `WEEK`, `DAY`, `HOUR`, or `5`, `10`, `15`, `20` or
+`30 MINUTES`.
 
 If omitted, partitioning is
 [inferred from SAMPLE BY](/docs/concepts/materialized-views/#default-partitioning).

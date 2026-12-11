@@ -359,7 +359,7 @@ curl -X POST -H "Authorization: Bearer $QDB_REST_TOKEN" \
 | ------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `202`  | `{"accepted":true}`                                                                 | Submitted. Poll `GET /lifecycle`                                                                                         |
 | `400`  | `{"error":"invalid_request","message":"…"}`                                         | Missing or invalid `role`, `timeout_ms` out of range, unknown or duplicate field, nested object                          |
-| `401`  | `Unauthorized`                                                                      | No or invalid credentials. This endpoint always requires them                                                            |
+| `401`  | `Unauthorized`                                                                      | Access control is enabled and credentials are missing or invalid                                                         |
 | `403`  | `{"error":"permission_denied"}`                                                     | The principal lacks `SWITCH ROLE`. Audit-logged                                                                          |
 | `405`  | `{"error":"method_not_allowed","message":"POST required"}`                          | Not a `POST`                                                                                                             |
 | `409`  | `{"error":"switch_in_flight","current_role":"PRIMARY","target_role":"REPLICA"}`     | A switch is already running                                                                                              |
@@ -371,6 +371,15 @@ The `400` messages name the problem: `role required and must be one of
 [primary, replica]`, `timeout_ms must be integer`, `timeout_ms must be positive;
 0 strands committed-but-not-uploaded WAL`, `timeout_ms must not exceed 600000
 ms`, `unknown field: …`.
+
+From QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/connect/compatibility/rest-api/#http-request-rejections)
+run before this endpoint and can also return `403 Forbidden`, with a
+plain-text reason instead of the JSON body above. With access control
+disabled, a request to a host name such as `primary.example.com` gets
+`host name rejected` unless that name is listed in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+Valid credentials do not bypass the browser check.
 
 A coordinator drives a switch as follows:
 

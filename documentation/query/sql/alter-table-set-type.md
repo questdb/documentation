@@ -46,12 +46,15 @@ it stays in effect after the conversion.
 
 :::
 
-For a table that may hold
-[merge-append partitions](/docs/concepts/merge-append-partitions/), first set
-`cairo.o3.partition.merge.append.enabled=false`, restart, and run
-`ALTER TABLE trades SQUASH PARTITIONS`; only then issue
-`ALTER TABLE trades SET TYPE BYPASS WAL` and restart again.
-Skipping these steps is unsupported.
+:::warning Merge-append partitions
+
+[Merge-append partitions](/docs/concepts/merge-append-partitions/) are not
+supported on non-WAL tables. Before converting a partitioned WAL table to
+non-WAL, set `cairo.o3.partition.merge.append.enabled=false`, restart, and run
+`ALTER TABLE tableName SQUASH PARTITIONS`. Only then run
+`ALTER TABLE tableName SET TYPE BYPASS WAL` and restart again.
+
+:::
 
 If the command is issued more than once before the restart, the last command
 overrides all previous ones.

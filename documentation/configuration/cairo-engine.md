@@ -187,17 +187,19 @@ Any other value stops the start. See
 - **Default**: `false`
 - **Reloadable**: no
 
-Prepares the database for an earlier release. QuestDB 10.2.1 and QuestDB
-Enterprise 4.2.1 lock every table they write, and QuestDB 10.1.0, QuestDB
+Prepares the database for an earlier release. QuestDB 10.3.0 and QuestDB
+Enterprise 4.2.1 lock every table they write, and QuestDB 10.2.0, QuestDB
 Enterprise 4.1.0, and earlier releases refuse to open a locked table. With
 `true`, the start removes the checksums and the lock from every table, and the
-server stores neither while it runs. Restart once with it, stop the server, and
-install the earlier release.
+server stores neither while it runs. Restart once with it, stop the server,
+remove it, and install the earlier release.
 
 It works only with `cairo.commit.mode=nosync`. In any other mode, the server
-does not start. Remove it after upgrading again, or the server keeps running
-without checksums. See
-[Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
+does not start. Remove it before starting the earlier release: with strict
+config validation, an earlier release refuses to start on a property it does
+not know. See the
+[unlock steps](/docs/concepts/durability/#downgrade) on the Durability and
+commit modes page.
 
 ### cairo.max.uncommitted.rows
 
@@ -350,7 +352,7 @@ writers.
 ## Out-of-order (O3) ingestion
 
 These settings control out-of-order buffering, partition splits and the
-opt-in [merge-append layout](/docs/concepts/merge-append-partitions/).
+[merge-append layout](/docs/concepts/merge-append-partitions/).
 Buffer size adjusts to the shape of incoming data within the configured bounds.
 
 ### cairo.o3.column.memory.size
@@ -407,9 +409,9 @@ Target folder count for all WAL partitions and the latest non-WAL partition, fal
 
 ### cairo.o3.partition.merge.append.enabled
 
-**Default**: `false`; **Reloadable**: no
+**Default**: `true`; **Reloadable**: no
 
-Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for WAL tables to reduce copying during backdated writes.
+Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for partitioned WAL tables to reduce copying during backdated writes. Defaults to `false` in QuestDB 10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through 4.2.2.
 
 ### cairo.o3.partition.merge.append.frame.cache.size
 
@@ -1473,13 +1475,16 @@ you can reproduce as a plain query and measure the same way:
   parallelism.
 - A live view refresh runs the view's window functions over each batch of new
   base table rows, so the same proxy over a batch of rows measures the
-  transient buffers of one refresh. The live view limit also counts the state
-  the view retains between refreshes: the `IN MEMORY` tier, whose capacity
-  [`live_views()`](/docs/query/functions/meta/#live_views) reports in its
-  `in_mem_bytes` column, and the window state. Add these to the transient
-  figure. Window state grows with the number of distinct partition keys the
-  view has seen and does not shrink when keys go quiet, so leave headroom for
-  key growth, and keep the limit above the
+  transient buffers of one refresh. The live view limit also counts what the
+  view keeps between refreshes and what it needs to write checkpoints: the
+  `IN MEMORY` tier (`in_mem_bytes` in
+  [`live_views()`](/docs/query/functions/meta/#live_views)), persistent window
+  state, memory used to write checkpoints (which can exceed 2 GiB), and staging
+  memory. Add these to the transient figure. Window state grows with the number
+  of distinct partition keys the view has seen and does not shrink when keys go
+  quiet, unless
+  [partition compaction](/docs/configuration/live-views/#partition-compaction)
+  drops them, so leave headroom for key growth and keep the limit above the
   [allocation floor](/docs/configuration/live-views/#cairoliveviewrefreshmemorylimitbytes)
   described with the key.
 

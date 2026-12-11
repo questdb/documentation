@@ -1,6 +1,7 @@
 ---
 title: Upgrade QuestDB
 sidebar_label: Upgrade QuestDB
+toc_max_heading_level: 4
 description:
   How to upgrade QuestDB to a newer version using Docker or binaries, for both
   open source and enterprise editions.
@@ -20,7 +21,9 @@ If this is your first time setting up QuestDB, see the
 
 1. **Read the [release notes](https://questdb.com/release-notes/).** QuestDB is
    generally backwards compatible, but breaking changes do occur and are
-   documented in the release notes.
+   documented in the release notes. The sections below for each release, such
+   as [Upgrading to 10.3.0](#upgrading-to-1030), list what to
+   prepare before you start the new version.
 
 2. **Back up your data.** On first startup, the new version may automatically
    migrate internal metadata. Once this happens, rolling back to the previous
@@ -28,36 +31,32 @@ If this is your first time setting up QuestDB, see the
    especially for production instances. See
    [Backup and restore](/docs/operations/backup/) for details.
 
-3. **Plan the way back.** QuestDB 10.2.1 and QuestDB Enterprise 4.2.1 lock
-   every table they write against earlier releases. Before going back to an
-   earlier release, restart once with `cairo.commit.mode=nosync` and
-   `cairo.commit.mode.adaptive.downgrade=true` to unlock the database. See
-   [Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
+3. **Plan the way back.** QuestDB 10.3.0 and QuestDB Enterprise 4.2.1 lock
+   every table they write against earlier releases, so going back takes an
+   extra restart. See [Downgrade QuestDB](#downgrade-questdb).
 
 ## Upgrade steps
 
 ### Docker
 
-Pull the latest image and restart the container, pointing to the same data
-volume:
+Change the image tag to your target release in the existing deployment
+definition. Keep the same data volume, configuration and secret mounts,
+environment variables, network, and published port bindings (including host
+IP addresses). Apply any required allowlist changes before recreating the
+container. The data volume alone does not preserve settings passed to Docker.
+
+For a Compose service named `questdb`, update its `image:` tag, then run
+these commands from the same Compose project with the same environment files:
 
 ```shell
-docker pull questdb/questdb:latest
+docker compose pull questdb
+docker compose up -d --no-deps questdb
 ```
 
-Then recreate your container with the new image, using the same volume mount for
-your QuestDB root directory:
-
-```shell
-docker stop questdb
-docker rm questdb
-docker run -d --name questdb \
-  -p 9000:9000 -p 9009:9009 -p 8812:8812 \
-  -v /path/to/questdb-data:/var/lib/questdb \
-  questdb/questdb:latest
-```
-
-Replace `/path/to/questdb-data` with the path to your existing data directory.
+If you use `docker run` directly, pull the target image and make sure you can
+reproduce the original run options before removing the old container. Stop
+and remove the container without deleting the volume, then recreate it using
+your original command with the new image tag and any required settings.
 
 ### Binaries
 
@@ -67,6 +66,256 @@ Replace `/path/to/questdb-data` with the path to your existing data directory.
    build from source).
 3. Replace the old binary with the new one.
 4. Start QuestDB, pointing to the same root directory.
+
+## QuestDB Open Source
+
+### Upgrading to 10.3.0
+
+QuestDB 10.3.0 upgrades a 10.2.0 database in place, with no migration step.
+Two changes can stop the server or its clients after the upgrade: stricter
+validation of boolean settings, and the HTTP host and browser checks. Some
+effects of the first start are permanent, and
+[going back to 10.2.0](#downgrading-from-1030) requires an extra restart, so
+take a [backup](/docs/operations/backup/) first.
+
+#### Before starting 10.3.0
+
+- **Boolean settings.** With strict
+  [config validation](/docs/configuration/overview/#configvalidationstrict),
+  which the shipped `server.conf` enables, QuestDB refuses to start when a
+  boolean setting holds anything other than `true` or `false`, in
+  `server.conf` or in a `QDB_*` environment variable:
+
+  ```text
+  invalid configuration value [key=pg.enabled, value=yes, expected true or false]
+  ```
+
+  A Docker container exits with code `55`. Check for values such as `1`,
+  `yes`, or `on`, which are common in container deployments. QuestDB 10.2.0
+  read them as `false`, so the feature was off: changing such a value to
+  `true` turns it on.
+- **HTTP host and browser checks.** Put the required allowlists in place, see
+  [HTTP host and browser checks](#http-host-and-browser-checks).
+
+#### What changes at first start
+
+- **Tables are locked against earlier releases.** QuestDB 10.3.0 locks every
+  table it writes, including the system tables it writes at every start. After
+  a single start, even with no writes of your own, 10.2.0 refuses to start
+  with `metadata version does not match runtime version` until you unlock the
+  database. See [Downgrading from 10.3.0](#downgrading-from-1030).
+- **Live views are rebuilt.** Existing live views rebuild once, and can lose
+  rows. See [Live views](#live-views-10-3). The server logs
+  `live view upgrade rebuild restates rows the view retained` for each view
+  that loses rows. If you need those rows, export the view or back up before
+  upgrading.
+- **Some views become invalid.** After the upgrade, a view that uses a
+  `FILL` constant or `CASE` keys that this release rejects, see
+  [Behavior changes](#behavior-changes), is marked invalid. Find such views
+  with:
+
+  ```questdb-sql title="Find views invalidated by the upgrade"
+  SELECT view_name, invalidation_reason
+  FROM views()
+  WHERE view_status = 'invalid';
+  ```
+
+  Fix the definition with
+  [`CREATE OR REPLACE VIEW`](/docs/concepts/views/#create-or-replace).
+
+#### Behavior changes
+
+These changes can change query results or make existing SQL fail:
+
+- **`SAMPLE BY` FILL constants must fit the column type.** A constant out of
+  range, such as `FILL(300)` on a `BYTE` aggregate or `FILL(1e300)` on a
+  `FLOAT` one, fails with `inconvertible value`. Earlier releases wrapped it,
+  filling `44` for `300`, or filled `NULL`. `FILL(1.5)` on an `INT` aggregate,
+  which failed before, now fills `1`.
+- **Nanosecond `SAMPLE BY` strides on microsecond tables.** On a `TIMESTAMP`
+  column, a stride that is not a whole number of microseconds, such as
+  `1500n`, is rejected together with `FILL` or `ALIGN TO FIRST OBSERVATION`,
+  and in `CREATE MATERIALIZED VIEW`. Plain `SAMPLE BY 1500n` still works,
+  with or without `FROM ... TO`. An existing materialized view with such a
+  stride keeps refreshing, but you cannot create it again from its SQL. See
+  [Sample units](/docs/query/sql/sample-by/#sample-units).
+- **`CASE` on `FLOAT` and `DOUBLE` values.** `CASE f WHEN 0.1` no longer
+  matches a `FLOAT` value of `0.1`, consistent with `f = 0.1`. `WHEN 0.0`
+  together with `WHEN -0.0` now fails with `duplicate branch`.
+- **A single date in `IN (...)` matches the whole day.** With the JIT filter
+  compiler, which is on by default, a filter such as
+  `tm IN ('2024-01-02')` on a `TIMESTAMP` or `DATE` column other than the
+  designated timestamp matched only midnight, and now matches the whole day,
+  like `tm IN '2024-01-02'`. Queries and dashboards using this form return
+  more rows. A list of two or more dates still matches those exact instants.
+- **Row order of keyed `SAMPLE BY`.** Without `ORDER BY`, the rows within a
+  time bucket can come back in a different order. The values are the same. Add
+  `ORDER BY` when the order matters.
+- **`cairo.sql.sort.value.max.bytes` is enforced exactly.** If you lowered
+  this setting, sorts that fit before can fail with
+  `Maximum number of pages (32) breached in VirtualMemory`. Raise it.
+- **Merge-append partitions are on by default.**
+  [Merge-append partitions](/docs/concepts/merge-append-partitions/) reduce the
+  data copied by out-of-order writes, at the cost of extra disk space until
+  compaction reclaims superseded rows. To keep the previous layout, set
+  `cairo.o3.partition.merge.append.enabled=false`. QuestDB 10.2.0 reads these
+  partitions after a downgrade.
+- **ILP over UDP.** For users of the
+  [deprecated UDP receiver](/docs/configuration/ingestion/#udp-deprecated):
+  - A line with a duplicate field, or with a field named `timestamp`, no
+    longer creates a corrupt table. Tables already corrupted this way stay
+    unreadable: drop and recreate them.
+  - A value such as `+1.5` creates a `DOUBLE` column in a new table, instead
+    of a `SYMBOL` one. Existing columns keep their type.
+  - Quoted values are stored in `DECIMAL`, `SYMBOL`, and `UUID` columns,
+    instead of dropping the line.
+  - A quoted string sent to an array column drops the line, instead of storing
+    `NULL`.
+
+#### HTTP host and browser checks
+
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced the
+[HTTP host and browser checks](/docs/configuration/http-server/#security).
+They apply on both the main HTTP port and the minimal HTTP port used for
+health checks, metrics, and lifecycle operations. When upgrading from an
+earlier release, have any required settings in place before starting each
+upgraded server:
+
+- **Web applications on another origin.** Requests now get `403 Forbidden`,
+  even with valid credentials, unless the application's origin is listed in
+  [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins)
+  (`QDB_HTTP_BROWSER_ALLOWED_ORIGINS`). List only trusted applications. QWP
+  WebSockets keep using `qwp.browser.allowed.origins` instead.
+- **Clients using custom host names without authentication.** Names such as
+  `questdb.example.com` and the Kubernetes short name `questdb.monitoring`
+  must be listed in
+  [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts)
+  (`QDB_HTTP_ALLOWED_HOSTS`). This affects ILP-over-HTTP and QWP clients, REST
+  scripts, Prometheus scrapes, probes, and callers of
+  `POST /lifecycle/switch`. IP addresses, single-label names, and special-use
+  domains such as `.local` and `.internal` remain accepted. With HTTP
+  authentication enabled, including Enterprise's default `acl.enabled=true`,
+  this host-name check does not apply.
+- **Links to API URLs from other websites.** When following a link to an API
+  URL such as `/exp`, the browser normally sends no `Origin`. Without an
+  `Origin` to match, QuestDB rejects the link if `Sec-Fetch-Site` reaches it
+  with the value `same-site` or `cross-site`, even if the referring origin is
+  listed. Modern browsers send this header to HTTPS and localhost URLs;
+  preserve it at the proxy. For a known, trusted read-only export, use your
+  own bookmark. Do not open unverified API URLs directly, since SQL requests
+  can change data. Links to Web Console static pages still work.
+- **Web Console behind a reverse proxy.** Preserve the browser's `Host`,
+  including its port, so same-origin CSV imports and settings saves keep
+  working. Without HTTP authentication, list forwarded names not accepted by
+  default in `http.allowed.hosts`. If the proxy rewrites `Host`, it must
+  reject unexpected client-facing names itself. Listing the console's origin
+  can fix an origin mismatch but cannot replace that host check. See
+  [Reverse proxies](/docs/connect/compatibility/rest-api/#reverse-proxies).
+- **TLS termination.** `qwp.browser.tls.termination.enabled` is now a
+  deprecated alias for [`browser.tls.termination.enabled`](/docs/configuration/http-server/#browsertlsterminationenabled).
+  Unless overridden by the new key, an existing `true` value now affects REST
+  requests without `Sec-Fetch-Site`, not just QWP upgrades. Keep it enabled
+  only when every enabled HTTP listener, including the minimal listener, is
+  reachable exclusively through a trusted TLS terminator.
+
+:::warning Configure host names before upgrading
+
+For QWP store-and-forward without HTTP authentication, list the host names
+used by your senders before upgrading the server. A rejected host can prevent
+the initial connection or leave a running sender buffering and retrying.
+Some clients report the `403` as an authentication failure. If the server
+reports `host name rejected`, correct `http.allowed.hosts` on the affected
+server rather than changing the sender's credentials.
+
+An orphan drainer that receives this `403` can report data loss and write a
+`.failed` marker in the sender directory. Fixing the host list alone does
+not make that directory eligible for replay. Preserve the directory and
+read `.failed` to confirm the reason. Once the host rejection is fixed,
+[clear the marker](/docs/high-availability/store-and-forward/operating-and-tuning/#failed)
+so the next orphan scan can retry the directory. For Node.js, use
+[`retryQwpNodeOrphanSlot(directory)`](/docs/connect/clients/nodejs/#store-and-forward).
+Verify the drainer completes and the buffered rows arrive before continuing
+the rollout.
+
+:::
+
+File-backed allowlists can be reloaded without a restart. If an environment
+variable overrides a list, restart QuestDB with the updated environment.
+[Verify the active allowlists](/docs/configuration/http-server/#security) after
+the change. See
+[HTTP request rejections](/docs/connect/compatibility/rest-api/#http-request-rejections)
+for the error messages and corrective actions, and
+[Browser requests and reverse proxies](/docs/connect/compatibility/rest-api/#browser-requests-and-reverse-proxies)
+for the protection limits over plain HTTP.
+
+#### Live views {#live-views-10-3}
+
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 change the format of
+[live view](/docs/concepts/live-views/) checkpoints. Existing live views
+rebuild once after the upgrade, and some live views created after the upgrade
+must be dropped before you can roll back.
+
+:::warning Upgrading and rolling back can drop live view rows
+
+- **The upgrade rebuild can delete view rows.** Each live view created before
+  the upgrade rebuilds from its base table on its first refresh. View rows whose
+  base rows were already removed by TTL, `DROP PARTITION`, `DETACH PARTITION`,
+  or `TRUNCATE` are deleted, and running values, such as cumulative sums,
+  restart from the base rows that remain.
+- **Some new views block a rollback.** Before rolling back to an earlier 10.x
+  or 4.x release, drop every live view created after the upgrade whose window
+  functions partition by a single `SYMBOL` column that the view selects. These
+  views have hidden deduplication keys. QuestDB 10.2.0 reads them as ordinary
+  deduplication keys and silently merges view rows that share a timestamp and
+  symbol. Save their definitions first, as described in
+  [Downgrade QuestDB](#downgrade-questdb).
+
+:::
+
+After the upgrade:
+
+- **Existing views rebuild once.** Live views created before the upgrade
+  rebuild automatically on their first refresh. Until the rebuild finishes, a
+  view stays `active`, serves its old rows, and shows
+  `checkpoint_recovery_phase = 'upgrade_rebuild_pending'` in
+  [`live_views()`](/docs/query/functions/meta/#live_views). The rebuild takes
+  longer for larger base tables and more complex queries. If the server
+  restarts before the rebuild finishes, it starts over. If the rebuild keeps
+  failing, the view is invalidated.
+- **Later rebuilds don't delete view rows.** After the one-time rebuild, if a
+  rebuild would delete view rows because their base rows are gone, QuestDB
+  stops the view instead (`checkpoint_recovery_phase = 'rebuild_blocked'`).
+  Live views over materialized views are exempt. See
+  [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views)
+  and
+  [`cairo.live.view.rebuild.restatement.guard.enabled`](/docs/configuration/live-views/#cairoliveviewrebuildrestatementguardenabled).
+- **Late-row repairs get cheaper.** Upgraded anchored views can repair one
+  anchor period at a time, and in closed periods, only the affected symbols.
+  Because they don't have the hidden deduplication keys, a repair still
+  rewrites the whole recomputed time range, and symbol-limited repairs in the
+  open anchor period aren't available. To get these, drop and recreate the
+  view. See
+  [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled).
+- **On Enterprise, upgrade replicas first.** Each node rebuilds its own live
+  views and checkpoints. Upgrade all replicas before the primary, so that the
+  replicas can handle the hidden deduplication keys on live views created on
+  the upgraded primary. See [Upgrading to 4.2.2](#upgrading-to-422).
+- **`live_views()` and `CREATE LIVE VIEW` change.**
+  [`live_views()`](/docs/query/functions/meta/#live_views) has 13 new columns
+  at the end, so `SELECT *` returns a different shape. The hidden deduplication
+  keys don't appear in `tables()`, `SHOW COLUMNS`, or `table_columns()`, and
+  `CREATE TABLE ... (LIKE ...)` doesn't copy them.
+  [`CREATE LIVE VIEW`](/docs/query/sql/create-live-view/) now rejects bind
+  variables and output columns of types a table can't store, such as an untyped
+  `NULL` or an `INTERVAL`.
+
+To roll back to an earlier release, follow
+[Downgrade QuestDB](#downgrade-questdb).
+
+From 10.3.0 and 4.2.2 on, a version that finds checkpoints written by a newer
+version stops the view (`checkpoint_recovery_phase = 'blocked'`) and leaves the
+checkpoint files untouched. See
+[Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
 
 ## QuestDB Enterprise
 
@@ -109,6 +358,14 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 
 ### Upgrading to 4.2.2
 
+QuestDB Enterprise 4.2.2 includes two changes from QuestDB 10.3.0: the
+[HTTP host and browser checks](#http-host-and-browser-checks) and the
+[live view checkpoint changes](#live-views-10-3). Review both before upgrading.
+With access control enabled, the default, the HTTP host-name check does not
+apply, but the browser check does. In a replicated cluster, upgrade replicas
+before the primary, so that they can handle live views created on the upgraded
+primary.
+
 Check QWP senders that authenticate as
 [external (OIDC) users](/docs/security/oidc/#user-permissions). Before 4.2.2,
 ingestion could add a column for an external user without issuing the usual
@@ -136,10 +393,8 @@ QuestDB Enterprise 4.2.1 adds
   before the last transaction in the object store. Earlier releases started
   and diverged from the replicas. See
   [A primary refuses to start after a power loss](/docs/high-availability/disaster-recovery/#a-primary-refuses-to-start-after-a-power-loss).
-- 4.1.0 and earlier refuse to open tables that 4.2.1 has written. To go back,
-  first restart 4.2.1 once with `cairo.commit.mode=nosync` and
-  `cairo.commit.mode.adaptive.downgrade=true`, see
-  [Downgrade to an earlier release](/docs/concepts/durability/#downgrade).
+- 4.1.0 and earlier refuse to open tables that 4.2.1 has written. See
+  [Downgrading from QuestDB Enterprise 4.2.1 or later](#downgrading-from-questdb-enterprise-421-or-later).
 
 QuestDB Enterprise 4.2.1 also changes `SHOW CREATE` output and restricts
 administrative operations in views. Check schema-export scripts and stored
@@ -387,3 +642,50 @@ For QuestDB Enterprise BYOC customers, QuestDB manages the upgrade process. The
 QuestDB team will reach out to coordinate when a new version is available. If
 you would like to upgrade sooner, contact
 [support@questdb.com](mailto:support@questdb.com).
+
+## Downgrade QuestDB
+
+### Downgrading from 10.3.0
+
+1. **Drop or convert sub-hour partitioned tables.** QuestDB 10.2.0 does not
+   support sub-hour partitions. Before downgrading, drop every table and
+   materialized view partitioned by 5, 10, 15, 20, or 30 `MINUTES`, or copy
+   its data into a table partitioned by `HOUR` or coarser. Save their DDL on
+   10.3.0 first: 10.2.0 prints `PARTITION BY UNKNOWN`. If you downgrade
+   without this step, 10.2.0 starts and reads these tables, but writes fail
+   or suspend the table until you upgrade again.
+2. **Drop live views that block a rollback.** QuestDB 10.2.0 keeps refreshing
+   live views created on 10.3.0 whose window functions partition by a single
+   `SYMBOL` column that the view selects, but merges view rows that share a
+   timestamp and symbol, so they silently lose rows. On 10.3.0:
+   1. Find these views. Their hidden deduplication keys don't show up in the
+      schema. When 10.3.0 creates such a view, it logs
+      `live view carries sparse publication dedup keys [view=...]`, so search
+      the server log, or check `view_sql` in
+      [`live_views()`](/docs/query/functions/meta/#live_views) or your
+      deployment records.
+   2. For each view, save its definition with `SHOW CREATE LIVE VIEW` and
+      note its `view_lower_bound_timestamp` from `live_views()`.
+   3. Drop the views.
+3. **Unlock the database.** Restart 10.3.0 once to unlock it, following the
+   [unlock steps](/docs/concepts/durability/#downgrade) on the Durability and
+   commit modes page. Without the unlock, 10.2.0 does not start.
+4. **Start 10.2.0.** The remaining live views rebuild from their base tables.
+   Rows dropped on upgrade do not come back. Views invalidated by the upgrade
+   become valid again.
+5. **Recreate the dropped live views** from the saved definitions, as
+   described in
+   [Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views).
+
+### Downgrading from QuestDB Enterprise 4.2.1 or later
+
+QuestDB Enterprise 4.2.1 and later lock every table they write against
+earlier releases. To go back to 4.1.0 or earlier, unlock the database first,
+following the [unlock steps](/docs/concepts/durability/#downgrade) on the
+Durability and commit modes page.
+
+To go back from QuestDB Enterprise 4.2.2 or later, first drop the live views
+that block a rollback, as in step 2 of
+[Downgrading from 10.3.0](#downgrading-from-1030). Before dropping them, also
+save their grants with `SHOW CREATE DATABASE INCLUDE (PERMISSIONS)`, and
+restore the grants when you recreate the views.
