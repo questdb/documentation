@@ -72,6 +72,8 @@ your original command with the new image tag and any required settings.
 
 ### Upgrading to 10.3.0
 
+#### HTTP host and browser checks
+
 QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 introduced the
 [HTTP host and browser checks](/docs/configuration/http-server/#security).
 They apply on both the main HTTP port and the minimal HTTP port used for
@@ -151,18 +153,22 @@ for the protection limits over plain HTTP.
 QuestDB 10.3.0 enables
 [merge-append partitions](/docs/concepts/merge-append-partitions/) by default
 for partitioned WAL tables
-([`cairo.o3.partition.merge.append.enabled=true`](/docs/configuration/cairo-engine/#cairoo3partitionmergeappendenabled));
-QuestDB Enterprise 4.2.2 keeps `false`.
+([`cairo.o3.partition.merge.append.enabled`](/docs/configuration/cairo-engine/#cairoo3partitionmergeappendenabled)
+defaults to `true`). In QuestDB Enterprise 4.2.2, it still defaults to `false`.
 
-- **Opt-out.** Set the flag to `false` and restart for purely in-order workloads
-  or to avoid dead space until compaction runs.
-- **Converting to `BYPASS WAL`.** Disable the flag, restart, and run
+- **Opting out.** Set `cairo.o3.partition.merge.append.enabled=false` before
+  starting 10.3.0 (or later with a restart) for purely in-order workloads, which
+  bypass the in-order fast-append path under merge-append, or to avoid dead
+  space until compaction runs.
+- **Converting to `BYPASS WAL`.** Disable merge-append, restart, and run
   `ALTER TABLE <table> SQUASH PARTITIONS` first; see
   [`ALTER TABLE SET TYPE`](/docs/query/sql/alter-table-set-type/).
-- **Downgrading.** Unlock tables first
-  ([Downgrade to an earlier release](/docs/concepts/durability/#downgrade)).
-  On 10.1.0 or 10.2.0, set the flag to `true` so tables do not rewrite
-  partitions on open; below 10.1.0, follow
+- **Downgrading.** To downgrade to 10.1.0 or 10.2.0, unlock tables on 10.3.0
+  first ([Downgrade to an earlier release](/docs/concepts/durability/#downgrade)),
+  then start the older release with
+  `cairo.o3.partition.merge.append.enabled=true` so tables do not rewrite
+  partitions on open. To downgrade below 10.1.0, fold all merge-append
+  partitions while unlocking; see
   [Downgrade safely](/docs/concepts/merge-append-partitions/#downgrade-safely).
 
 ## QuestDB Enterprise
@@ -227,9 +233,9 @@ to resource groups.
 
 QuestDB Enterprise 4.2.2 introduced the same HTTP host and browser checks as
 QuestDB 10.3.0. Before upgrading, review
-[Upgrading to 10.3.0](#upgrading-to-1030). With access control
-enabled, the default, the host-name check does not apply, but the browser
-check does.
+[HTTP host and browser checks](#http-host-and-browser-checks). With access
+control enabled, the default, the host-name check does not apply, but the
+browser check does.
 
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
