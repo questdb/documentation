@@ -981,10 +981,11 @@ PARTITION BY MONTH;
 
 ## CREATE TABLE LIKE
 
-The `LIKE` keyword clones the table schema of an existing table or materialized
-view without copying the data. Table settings and parameters such as designated
-timestamp, symbol column indexes, and deduplication keys and mode will be
-cloned, too.
+The `LIKE` keyword clones the table schema of an existing table, materialized
+view, or live view without copying the data. Table settings and parameters such
+as designated timestamp, symbol column indexes, and deduplication keys and mode
+are cloned too. The hidden deduplication keys that QuestDB adds to some live
+views are not copied.
 
 ```questdb-sql title="Create table like"
 CREATE TABLE new_table (LIKE my_table);

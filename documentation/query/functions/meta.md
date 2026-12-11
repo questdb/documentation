@@ -142,10 +142,7 @@ group, while `null` says the feature was not in force for that query.
 
 The group is resolved when the query starts and stays fixed for its lifetime,
 including across the pages of a suspended cursor. Changing a mapping affects the
-next query, never one already running. A session that chose a group with
-[`SET RESOURCE GROUP`](/docs/query/sql/acl/set-resource-group/), or a request
-that sent the `resource_group` parameter, sees the chosen group instead of the
-mapped one.
+next query, never one already running.
 
 **Confirming a mapping end to end:**
 
@@ -297,9 +294,9 @@ SELECT hydrate_table_metadata('*');
 
 ## live_views
 
-`live_views()` returns the list of all [live views](/docs/concepts/live-views/)
-in the database, along with their status, refresh lag, in-memory footprint, and
-seed progress.
+`live_views()` returns all [live views](/docs/concepts/live-views/) in the
+database, along with their status, refresh lag, in-memory footprint, seed
+progress, checkpoint and late-row repair statistics, and recovery state.
 
 **Arguments:**
 
@@ -316,7 +313,7 @@ Returns a `table` with the following columns:
 | `base_table_name`                              | STRING    | Base table name                                                                                                        |
 | `view_sql`                                     | STRING    | Query used to maintain the view                                                                                        |
 | `view_status`                                  | STRING    | Lifecycle status: `creating`, `active`, `seeding`, `invalid`, `dropping`, `version_unsupported`, or `state_unreadable`. A suspended WAL on the view still shows `active`; check [`wal_tables()`](#wal_tables) |
-| `invalidation_reason`                          | STRING    | Message explaining why the view was marked invalid                                                                     |
+| `invalidation_reason`                          | STRING    | Why the view was invalidated or stopped. If there were several causes, the first one                                   |
 | `flush_every_interval`                         | LONG      | `FLUSH EVERY` interval value                                                                                           |
 | `flush_every_interval_unit`                    | STRING    | `FLUSH EVERY` unit: `MILLISECOND`, `SECOND`, `MINUTE`, `HOUR`, or `DAY`                                                |
 | `in_memory_interval`                           | LONG      | `IN MEMORY` interval value                                                                                             |
@@ -364,6 +361,19 @@ Returns a `table` with the following columns:
 | `checkpoint_repair_last_disposition`           | STRING    | Last executor used: `localized rebuild`, `boundary rebuild`, or `resume from anchor`                                   |
 | `checkpoint_repair_last_denial`                | STRING    | Reason the last repair did not use a localized rebuild; otherwise `NULL`                                               |
 | `checkpoint_seal_failures`                     | LONG      | Failed checkpoint seals; growth means restart-recovery state is going stale; resets on restart                         |
+| `checkpoint_segment_repair_gate`               | STRING    | `available` if the view's query allows repairing one anchor period at a time, otherwise the reason it doesn't. `NULL` until the query is compiled |
+| `checkpoint_keyed_scan_gate`                   | STRING    | `available` if the view's query allows repairing only the affected symbols, otherwise the reason it doesn't. `NULL` until the query is compiled |
+| `checkpoint_row_count_mismatches`              | LONG      | Checkpoints QuestDB refused to write because the view's row count on disk didn't match the expected count. If it stays non-zero, drop and recreate the view. Resets on restart |
+| `o3_open_segment_keyed_resume_count`           | LONG      | Symbol-limited repairs in the open anchor period that started from a checkpoint before the late row. Resets on restart |
+| `o3_open_segment_cold_keyed_replay_count`      | LONG      | Symbol-limited repairs in the open anchor period that started from the beginning of the period, because no checkpoint before the late row was available. Resets on restart |
+| `checkpoint_effective_duration_micros`         | LONG      | Current interval between checkpoints, in microseconds. Equals `cairo.live.view.checkpoint.max.duration.micros` unless adaptive cadence shortened it |
+| `checkpoint_last_correction_depth_micros`      | LONG      | How far the latest late row was behind the newest row the view had processed, in microseconds, or `NULL`. Resets on restart |
+| `checkpoint_correction_depth_sample_count`     | LONG      | Number of late rows measured for adaptive cadence. Resets on restart                                                   |
+| `checkpoint_recovery_phase`                    | STRING    | Recovery state: `upgrade_rebuild_pending`, `rebuild_deferred`, `rebuild_blocked`, `blocked`, or `NULL` when there is none |
+| `checkpoint_recovery_reason`                   | STRING    | Details for `checkpoint_recovery_phase`, or `NULL`                                                                     |
+| `base_apply_wait_seqtxn`                       | LONG      | Base table transaction the view is waiting for the base table to apply, or `NULL` when not waiting                     |
+| `base_apply_wait_micros`                       | LONG      | How long the view has waited for `base_apply_wait_seqtxn`, in microseconds, or `NULL` when not waiting                 |
+| `o3_lost_rows_rebuild_count`                   | LONG      | Late-row repairs that recomputed the view after the base table lost rows the view still holds. Resets on restart       |
 
 The `in_mem_bytes` and `in_mem_rows` columns are complementary. `in_mem_bytes`
 is the peak-sticky arena footprint that does not shrink after a burst, while
@@ -381,16 +391,57 @@ normal flush-cycle baseline or keeps increasing across samples rather than on a
 universal fixed threshold. `lag_micros` measures flush activity and may grow
 while an idle view has `lag_seqtxn = 0`.
 
-The checkpoint columns describe the current persistent timeline, its storage and
-lookup cost, and out-of-order repair activity. Timeline fields are `NULL` before
-the first generation is published. The data-segment and obsolete-byte fields
-reflect the latest purge sweep and remain `NULL` until a sweep has run.
-`checkpoint_repair_plan` describes the query's available repair bounds, while
-the disposition and denial columns report what the most recent repair actually
-did.
+The checkpoint columns describe the view's saved checkpoints, their storage and
+lookup cost, and late-row repairs. The `checkpoint_timeline_*` columns are
+`NULL` until the first checkpoint is written. `checkpoint_data_segment_count`
+and `checkpoint_obsolete_segment_bytes` are `NULL` until the first cleanup
+sweep runs. `checkpoint_repair_plan` shows which kinds of repair the view's
+query allows, and the `checkpoint_repair_last_*` columns show what the most
+recent repair actually did.
+
+The two repair-gate columns show `available` when the view's query allows that
+kind of repair. Otherwise they show one of these reasons:
+
+| Reason | Meaning |
+| ------ | ------- |
+| `no anchor plan` | The view has no anchored window |
+| `bounded frame` | A window function with a bounded `ROWS` or `RANGE` frame sits beside the anchored one. Its frame crosses anchor boundaries, so one period can't be repaired on its own |
+| `incomplete dependency` | One of the view's window functions doesn't support localized repairs |
+| `compound key` | The window partitions by more than one column |
+| `mixed partition keys` | The view's window functions don't all partition by the same key |
+| `expression key` | The window partitions by an expression rather than a base column |
+| `key not symbol` | The partition key isn't a `SYMBOL` column |
+| `key not indexed` | The partition key is a `SYMBOL` column without an index |
+| `key not projected` | The view doesn't select the partition key column unchanged |
+| `scan not localizable` | The view reads the base table in a way that can't be narrowed to specific symbols, for example because the query already uses an index |
+
+`checkpoint_segment_repair_gate` reports only the first three reasons.
+`checkpoint_keyed_scan_gate` reports `no anchor plan` and the reasons after
+`incomplete dependency`.
+
+`checkpoint_recovery_phase` is `NULL` for a view that is refreshing normally.
+Otherwise, it shows one of these values, and `checkpoint_recovery_reason` gives
+the details:
+
+- `upgrade_rebuild_pending`: the view was created before QuestDB 10.3.0 or
+  Enterprise 4.2.2 and is waiting for its one-time rebuild after the upgrade.
+- `rebuild_deferred`: the view is waiting for the base table to apply its WAL
+  before it can restore, seed, or rebuild. `view_status` stays `active`.
+  `base_apply_wait_seqtxn` and `base_apply_wait_micros` show what it is
+  waiting for and for how long.
+- `rebuild_blocked`: the restatement guard stopped a rebuild, because the base
+  table lost rows the view still holds.
+- `blocked`: a newer QuestDB version wrote the view's checkpoints.
+
+In the two stopped states, `rebuild_blocked` and `blocked`, `view_status` is
+`invalid`, the view's existing rows stay queryable, and QuestDB checks the view
+again after a restart.
 
 For operational guidance, see
-[Monitoring live views](/docs/concepts/live-views/#monitoring).
+[Monitoring live views](/docs/concepts/live-views/#monitoring),
+[Stopped vs invalidated views](/docs/concepts/live-views/#stopped-vs-invalidated-views),
+[Upgrading live views](/docs/operations/upgrade/#live-views-10-3), and
+[Live views configuration](/docs/configuration/live-views/).
 
 **Examples:**
 
@@ -402,6 +453,27 @@ FROM live_views();
 | view_name | base_table_name | view_status | lag_seqtxn | lag_micros |
 | --------- | --------------- | ----------- | ---------- | ---------- |
 | trades_ma | trades          | active      | 0          | 0          |
+
+```questdb-sql title="Find views that aren't refreshing normally"
+SELECT
+  view_name,
+  view_status,
+  checkpoint_recovery_phase,
+  checkpoint_recovery_reason,
+  invalidation_reason,
+  base_apply_wait_seqtxn
+FROM live_views()
+WHERE view_status != 'active' OR checkpoint_recovery_phase IS NOT NULL;
+```
+
+```questdb-sql title="Check late-row repair options and checkpoint interval"
+SELECT
+  view_name,
+  checkpoint_segment_repair_gate,
+  checkpoint_keyed_scan_gate,
+  checkpoint_effective_duration_micros
+FROM live_views();
+```
 
 ## materialized_views
 
@@ -731,29 +803,12 @@ Returns a table with these columns:
 | `cpu_wait_nanos_total`     | `LONG`    | Cumulative time queries spent waiting for CPU, in nanoseconds                                |
 | `admission_rejections`     | `LONG`    | Cumulative queue-full rejections                                                             |
 | `admission_timeouts`       | `LONG`    | Cumulative admission timeouts                                                                |
-| `cpu_min_share_pct`        | `DOUBLE`  | The group's `cpu_weight` divided by the total weight of all groups, expressed as a percentage |
-| `cpu_limit_pct`            | `INT`     | CPU limit as a percentage of the node's CPUs; `0` when the group sets none                     |
-| `cpu_limit_cores`          | `DOUBLE`  | What `cpu_limit_pct` comes to in cores on this node; `0.0` when the group sets no limit         |
-| `scheduling_policy`        | `VARCHAR` | How the group divides its CPU between its users and queries: `fifo` or `fair`                 |
 
 The policy columns do not all report the same thing. `max_active_queries` and
 `max_queued_queries` show what the group itself sets, and are `null` when it sets
-nothing. `memory_limit_bytes`, `queue_timeout_millis`, `cpu_weight` and
-`scheduling_policy` show the effective value after instance defaults and the
-process budget have been applied, so they are never `null`. `cpu_limit_pct` and
-`cpu_limit_cores` report `0` for a group without a CPU limit.
-
-The `cpu_min_share_pct`, `cpu_limit_pct`, `cpu_limit_cores` and
-`scheduling_policy` columns are available from QuestDB Enterprise 4.2.2. They
-follow the existing columns, so a client that reads columns by position keeps
-working.
-
-`cpu_limit_cores` is computed from the CPUs available to the QuestDB process,
-so the same percentage reads differently on nodes of different sizes, or in a
-container with a CPU limit. `cpu_min_share_pct` changes whenever a group is
-created, dropped or reweighted. It describes the weight-based split when all
-groups compete for the same workers and have enough work to use their shares.
-The scheduler applies CPU limits separately.
+nothing. `memory_limit_bytes`, `queue_timeout_millis` and `cpu_weight` show the
+effective value after instance defaults and the process budget have been applied,
+so they are never `null`.
 
 **Inspecting group policy:**
 
@@ -800,40 +855,16 @@ A high `queued_queries` with a rising `oldest_queue_wait_millis` means work is
 being held at the admission gate rather than by a busy machine, which is the
 signal that distinguishes a concurrency limit from a slow query.
 
-**Inspecting CPU policy:**
-
-```questdb-sql title="Show each group's CPU weight, limit, and scheduling policy"
-SELECT name, cpu_weight, cpu_min_share_pct, cpu_limit_pct, cpu_limit_cores,
-       scheduling_policy
-FROM resource_groups()
-ORDER BY name;
-```
-
-With the `reporting` group above and a `tenant_a` group created with
-`cpu_limit = '25%'` and `scheduling_policy = 'fair'`, on a node with 16 CPUs:
-
-| name      | cpu_weight | cpu_min_share_pct | cpu_limit_pct | cpu_limit_cores | scheduling_policy |
-| --------- | ---------- | ----------------- | ------------- | --------------- | ----------------- |
-| DEFAULT   | 100        | 40.0              | 0             | 0.0             | fifo              |
-| reporting | 50         | 20.0              | 0             | 0.0             | fifo              |
-| tenant_a  | 100        | 40.0              | 25            | 4.0             | fair              |
-
-The `reporting` group has a fifth of the total weight. On this node, the 25%
-CPU limit normally lets `tenant_a` hold up to four workers, even when the other
-groups are idle. When all three groups compete for the same workers, that limit
-leaves more workers for `DEFAULT` and `reporting` to share.
-
 **Constraints and edge cases:**
 
 - Counters describe the current runtime. They reset when the instance restarts,
   and recreating a group under the same name starts it from zero.
 - `cpu_nanos_total` counts only CPU that managed scheduling actually measured, so
   it is a floor rather than a full account of query CPU. While `DEFAULT` is the
-  only group and has no CPU limit or `fair` policy, scheduling is disengaged and
-  nothing is sampled, so the column sits at `0` however busy the instance is. It
-  also undercounts once scheduling is engaged: a query already running when
-  scheduling engaged stays outside it until it next suspends or finishes, and a
-  scheduler that has
+  only group, scheduling is disengaged and nothing is sampled, so the column sits
+  at `0` however busy the instance is. It also undercounts once scheduling is
+  engaged: a query already running when a second group was created stays outside
+  scheduling until it next suspends or finishes, and a scheduler that has
   degraded after an internal fault stops sampling from then on, which
   `questdb_resource_groups_cpu_scheduler_degraded` reports as `1`.
 - `memory_used_bytes` can lag real usage, because workers accumulate allocation
@@ -1054,12 +1085,13 @@ WHERE state = 'pending';
 
 ## table_columns
 
-`table_columns('tableName')` returns the schema of a table or a materialized
-view.
+`table_columns('tableName')` returns the schema of a table, materialized view,
+or live view.
 
 **Arguments:**
 
-- `tableName` is the name of an existing table or materialized view as a string.
+- `tableName` is the name of an existing table, materialized view, or live view
+  as a string.
 
 **Return value:**
 
@@ -1079,7 +1111,8 @@ Returns a `table` with the following columns:
   table
 - `upsertKey` - if this column is a key column for table
   [deduplication](/docs/concepts/deduplication), in either the `UPSERT` or the
-  `SKIP` mode
+  `SKIP` mode. It stays `false` for the hidden deduplication keys that QuestDB
+  adds to some live views
 - `indexType` - the [index type](/docs/concepts/deep-dive/indexes/) (`POSTING`,
   `POSTING DELTA`, `POSTING EF`, `BITMAP`, or empty)
 - `indexInclude` - comma-separated names of columns included in a
@@ -1320,7 +1353,7 @@ Returns a `table` with the following columns:
 | `designatedTimestamp`  | STRING  | Name of the designated timestamp column, or `null`                 |
 | `partitionBy`          | STRING  | Partition strategy: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR` |
 | `walEnabled`           | BOOLEAN | Whether WAL (Write-Ahead Log) is enabled                           |
-| `dedup`                | BOOLEAN | Whether deduplication is enabled, in either mode. [`SHOW CREATE TABLE`](/docs/query/sql/show/#deduplication-clause) shows the mode |
+| `dedup`                | BOOLEAN | Whether deduplication is enabled, in either mode. [`SHOW CREATE TABLE`](/docs/query/sql/show/#deduplication-clause) shows the mode. Stays `false` for the hidden deduplication keys that QuestDB adds to some live views |
 | `ttlValue`             | INT     | TTL (Time-To-Live) value                                           |
 | `ttlUnit`              | STRING  | TTL unit: `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`                   |
 | `matView`              | BOOLEAN | Whether this is a materialized view                                |
