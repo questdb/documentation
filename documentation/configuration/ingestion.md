@@ -40,8 +40,7 @@ rejected.
 
 Table partition strategy for tables created automatically by ILP. Possible
 values are: `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`,
-`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, and `YEAR`. An unsupported value,
-such as `7 MINUTES`, falls back to `DAY`.
+`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, and `YEAR`.
 
 ### line.log.message.on.error
 

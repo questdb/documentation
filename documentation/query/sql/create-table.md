@@ -190,17 +190,6 @@ one of the following:
 - `DAY`
 - `HOUR`
 - `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`
-  (from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2; see
-  [Sub-hour partitions](/docs/concepts/partitions/#sub-hour-partitions))
-
-```questdb-sql title="Partition by 15 minutes"
-CREATE TABLE trades (
-  timestamp TIMESTAMP,
-  symbol SYMBOL,
-  price DOUBLE
-) TIMESTAMP(timestamp)
-PARTITION BY 15 MINUTES;
-```
 
 The partitioning strategy **cannot be changed** after the table has been
 created.

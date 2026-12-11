@@ -164,8 +164,7 @@ These options are provided as key-value pairs after the `WITH` keyword.
   [Date and Timestamp format](/docs/query/functions/date-time/#timestamp-format)
   for more information.
 - `DELIMITER`: Default setting is `,`.
-- `PARTITION BY`: Partition unit. For sub-hour partitions, use `5`, `10`, `15`,
-  `20` or `30 MINUTES`.
+- `PARTITION BY`: Partition unit.
 - `ON ERROR`: Define responses to data parsing errors. The valid values are:
     - `SKIP_ROW`: Skip the entire row
     - `SKIP_COLUMN`: Skip column and use the default value (`null` for nullable
@@ -299,7 +298,7 @@ Log table row retention is configurable through `cairo.sql.copy.log.retention.da
 All export options are specified using the `WITH` clause after the `TO` destination path.
 
 - `FORMAT PARQUET`: Specifies Parquet as the export format (currently the only supported format). Default: `PARQUET`.
-- `PARTITION_BY <unit>`: Partition the export by time unit. Valid values: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`. Sub-hour files are named like `2026-01-15T0915.parquet`. Default: matches the source table's partitioning, or `NONE` for queries.
+- `PARTITION_BY <unit>`: Partition the export by time unit. Valid values: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`. Default: matches the source table's partitioning, or `NONE` for queries.
 - `COMPRESSION_CODEC <codec>`: Parquet compression algorithm. Valid values: `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `LZ4`, `ZSTD`, `LZ4_RAW`. Default: `LZ4_RAW`.
 - `COMPRESSION_LEVEL <n>`: Compression level (codec-specific). Higher values mean better compression but slower speed. Default: varies by codec.
 - `ROW_GROUP_SIZE <n>`: Number of rows per Parquet row group. Larger values improve compression but increase memory usage. Default: `100000`.

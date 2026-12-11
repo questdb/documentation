@@ -49,8 +49,8 @@ column is stored as a separate file (`.d` for data, plus index files for
 ## Choosing a partition interval
 
 Available intervals: `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`,
-`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`. See
-[Sub-hour partitions](#sub-hour-partitions) for the minute intervals.
+`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`. The minute
+intervals are available from QuestDB 10.3.0 and QuestDB Enterprise 4.2.2.
 
 **Target 30-80 million rows per partition** for tables with average-sized rows.
 Tables with many columns should aim for the lower end; tables with few columns can
@@ -60,8 +60,7 @@ Choose your interval based on how much data you ingest:
 
 | Your data volume        | Recommended interval |
 | ----------------------- | -------------------- |
-| >2 billion rows/day     | `30 MINUTES` or less |
-| 1-2 billion rows/day    | `HOUR`               |
+| >1 billion rows/day     | `HOUR`               |
 | 30-500 million rows/day | `DAY`                |
 | 5-30 million rows/day   | `WEEK`               |
 | 1-5 million rows/day    | `MONTH`              |
@@ -75,6 +74,11 @@ Choose your interval based on how much data you ingest:
 - **Too few large partitions** can hurt out-of-order write performance. When late
   data arrives, QuestDB may need to rewrite portions of the partition. Smaller
   partitions limit how much data gets rewritten in worst-case scenarios.
+
+If partitions grow very large on disk, tens to hundreds of GB, consider
+smaller minute intervals such as `15 MINUTES`. Row count is not the only
+factor: row width matters too. Measure or estimate the on-disk size of a
+partition for your schema before choosing.
 
 **Other considerations:**
 - Match your most common query patterns (if you typically query by day, `DAY`
@@ -97,54 +101,6 @@ CREATE TABLE trades (
 ) TIMESTAMP(ts) PARTITION BY DAY;
 ```
 
-### Sub-hour partitions
-
-For very high ingestion rates, partition by `5`, `10`, `15`, `20` or
-`30 MINUTES`. Only sizes that divide an hour are accepted. Available from
-QuestDB 10.3.0 and QuestDB Enterprise 4.2.2.
-
-```questdb-sql
-CREATE TABLE trades (
-    ts TIMESTAMP,
-    symbol SYMBOL,
-    price DOUBLE
-) TIMESTAMP(ts) PARTITION BY 15 MINUTES;
-```
-
-Partitions start at UTC multiples of the size within each hour. With
-`15 MINUTES`, a row at `09:17:33` goes to the partition that starts at `09:15`:
-
-```
-09:00        09:15        09:30        09:45        10:00
-  |  T0900     |  T0915     |  T0930     |  T0945     |
-                   ^ 09:17:33
-```
-
-- `MINUTE` and `MINUTES` are both accepted, case-insensitive. The number and
-  the unit are separate words: `15m` is rejected.
-- The same syntax works in
-  [`CREATE MATERIALIZED VIEW`](/docs/query/sql/create-mat-view/),
-  [`CREATE LIVE VIEW`](/docs/query/sql/create-live-view/),
-  [`COPY`](/docs/query/sql/copy/) import and Parquet export, and
-  `CREATE TABLE AS SELECT`.
-- [`line.default.partition.by`](/docs/configuration/ingestion/#linedefaultpartitionby)
-  and the REST `/imp` `partitionBy` parameter accept the same values, for
-  example `15 MINUTES` or `15MINUTES`.
-- `SHOW CREATE TABLE`, `tables()` and `SHOW PARTITIONS` show the interval as
-  `15 MINUTES`.
-- [TTL](/docs/concepts/ttl/) is set in hours or larger units. Any whole number
-  of hours is valid with sub-hour partitions, for example `TTL 2 HOURS`.
-- In QuestDB Enterprise, backup, replication and
-  [cold storage](/docs/concepts/cold-storage/) support sub-hour partitions.
-
-:::warning
-
-Releases before QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 cannot open a
-table with sub-hour partitions. Before going back to an earlier release, drop
-these tables or copy their data into tables with another interval.
-
-:::
-
 ### Default behavior by creation method
 
 | Creation method                          | Default partition |
@@ -164,10 +120,7 @@ these tables or copy their data into tables with another interval.
 | `MONTH`       | `YYYY-MM`         | `2026-01`         |
 | `YEAR`        | `YYYY`            | `2026`            |
 
-For sub-hour partitions, `DROP PARTITION LIST` and `CONVERT PARTITION LIST`
-accept the directory name or any time within the partition: both
-`'2026-01-15T0917'` and `'2026-01-15T09:17:33'` select `2026-01-15T0915` on a
-`15 MINUTES` table.
+Minute partitions start at UTC multiples of the interval within each hour.
 
 ## Inspecting partitions
 

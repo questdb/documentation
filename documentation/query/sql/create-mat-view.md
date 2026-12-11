@@ -324,8 +324,7 @@ CREATE MATERIALIZED VIEW trades_hourly AS (
 ```
 
 Options: `YEAR`, `MONTH`, `WEEK`, `DAY`, `HOUR`, or `5`, `10`, `15`, `20` or
-`30 MINUTES` (see
-[Sub-hour partitions](/docs/concepts/partitions/#sub-hour-partitions)).
+`30 MINUTES`.
 
 If omitted, partitioning is
 [inferred from SAMPLE BY](/docs/concepts/materialized-views/#default-partitioning).
