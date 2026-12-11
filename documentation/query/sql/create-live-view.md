@@ -264,7 +264,11 @@ The view query is validated at creation time and must:
 - Not filter on the base table's designated timestamp. Other deterministic
   `WHERE` predicates are supported.
 - Not use non-deterministic functions such as `now()`, `sysdate()`,
-  `systimestamp()`, or `rnd_*()`.
+  `systimestamp()`, or `rnd_*()`, or bind variables.
+- Produce only storable table column types. Output expressions such as an
+  untyped `NULL` literal or `INTERVAL` are rejected at creation time; cast
+  `NULL` to a concrete type (for example `NULL::DOUBLE`) or project
+  `interval_start()` and `interval_end()`.
 - Not use
   [catalogue functions](/docs/query/sql/create-mat-view/#catalogue-functions)
   or catalogue `SHOW` statements, such as schema-only
@@ -479,7 +483,8 @@ the query.
 | `live view select cannot override the designated timestamp` | The designated timestamp is aliased |
 | `wildcard column select is not allowed in live view queries` | The top-level projection contains `*` |
 | `live view select cannot filter on the designated timestamp yet` | The `WHERE` clause filters the designated timestamp |
-| `non-deterministic function cannot be used in live view` | The query uses `now()`, `rnd_*()`, or a similar non-deterministic function |
+| `non-deterministic function cannot be used in live view` | The query uses `now()`, `rnd_*()`, another non-deterministic function, or a bind variable |
+| `cannot create <type>-type column` | A projected expression has a type that cannot be stored in a table, such as an untyped `NULL` literal or `INTERVAL` |
 | `administrative function cannot be used in live view: <function>` | The query calls an Enterprise administrative function, such as `permissions()` or `reload_tls()` |
 | `administrative statement cannot be used in live view: SHOW CREATE DATABASE` | The query includes an ACL dump (Enterprise); use `INCLUDE (SCHEMA)` under the [catalogue rules](/docs/query/sql/create-mat-view/#catalogue-functions) |
 

@@ -316,7 +316,7 @@ Returns a `table` with the following columns:
 | `base_table_name`                              | STRING    | Base table name                                                                                                        |
 | `view_sql`                                     | STRING    | Query used to maintain the view                                                                                        |
 | `view_status`                                  | STRING    | Lifecycle status: `creating`, `active`, `seeding`, `invalid`, `dropping`, `version_unsupported`, or `state_unreadable`. A suspended WAL on the view still shows `active`; check [`wal_tables()`](#wal_tables) |
-| `invalidation_reason`                          | STRING    | Message explaining why the view was marked invalid                                                                     |
+| `invalidation_reason`                          | STRING    | First reason the view became invalid, or the block reason for a stopped view (`blocked` or `rebuild_blocked`)          |
 | `flush_every_interval`                         | LONG      | `FLUSH EVERY` interval value                                                                                           |
 | `flush_every_interval_unit`                    | STRING    | `FLUSH EVERY` unit: `MILLISECOND`, `SECOND`, `MINUTE`, `HOUR`, or `DAY`                                                |
 | `in_memory_interval`                           | LONG      | `IN MEMORY` interval value                                                                                             |
@@ -364,6 +364,19 @@ Returns a `table` with the following columns:
 | `checkpoint_repair_last_disposition`           | STRING    | Last executor used: `localized rebuild`, `boundary rebuild`, or `resume from anchor`                                   |
 | `checkpoint_repair_last_denial`                | STRING    | Reason the last repair did not use a localized rebuild; otherwise `NULL`                                               |
 | `checkpoint_seal_failures`                     | LONG      | Failed checkpoint seals; growth means restart-recovery state is going stale; resets on restart                         |
+| `checkpoint_segment_repair_gate`               | STRING    | Static SQL eligibility for per-segment closed-anchor repairs: `available`, or the blocking reason; `NULL` before compile |
+| `checkpoint_keyed_scan_gate`                   | STRING    | Static SQL eligibility for keyed index-backed segment repairs: `available`, or the blocking reason; `NULL` before compile |
+| `checkpoint_row_count_mismatches`              | LONG      | Checkpoint seals refused because emitted and stored row counts disagreed; zero is the only healthy value; resets on restart |
+| `o3_open_segment_keyed_resume_count`           | LONG      | Keyed open-segment repairs resumed from a checkpoint below the late row; resets on restart                             |
+| `o3_open_segment_cold_keyed_replay_count`      | LONG      | Keyed open-segment repairs started from the open anchor segment's origin because no checkpoint stood below the late row; resets on restart |
+| `checkpoint_effective_duration_micros`         | LONG      | Effective checkpoint duration cadence in microseconds (configured ceiling when adaptive cadence is off or inapplicable) |
+| `checkpoint_last_correction_depth_micros`      | LONG      | Event-time depth of the latest observed out-of-order correction in microseconds, or `NULL`                             |
+| `checkpoint_correction_depth_sample_count`     | LONG      | Number of out-of-order correction depth samples observed for adaptive cadence; resets on restart                       |
+| `checkpoint_recovery_phase`                    | STRING    | Current recovery outcome: `blocked`, `rebuild_blocked`, `rebuild_deferred`, `upgrade_rebuild_pending`, or `NULL`       |
+| `checkpoint_recovery_reason`                   | STRING    | Detail message for `checkpoint_recovery_phase`, or `NULL` when no recovery phase is active                             |
+| `base_apply_wait_seqtxn`                       | LONG      | Base transaction the view is waiting for WAL apply to reach, or `NULL` when not waiting                                |
+| `base_apply_wait_micros`                       | LONG      | Microseconds spent waiting for `base_apply_wait_seqtxn` to apply, or `NULL` when not waiting                           |
+| `o3_lost_rows_rebuild_count`                   | LONG      | Late-row boundary rebuilds over a base table that lost rows the view retains; resets on restart                        |
 
 The `in_mem_bytes` and `in_mem_rows` columns are complementary. `in_mem_bytes`
 is the peak-sticky arena footprint that does not shrink after a burst, while
@@ -387,7 +400,20 @@ the first generation is published. The data-segment and obsolete-byte fields
 reflect the latest purge sweep and remain `NULL` until a sweep has run.
 `checkpoint_repair_plan` describes the query's available repair bounds, while
 the disposition and denial columns report what the most recent repair actually
-did.
+did. `checkpoint_segment_repair_gate` and `checkpoint_keyed_scan_gate` report
+`available` when the view's SQL admits per-segment and keyed repairs, or the
+blocking condition (`no anchor plan`, `bounded frame`, `compound key`,
+`expression key`, `key not symbol`, `key not indexed`, `key not projected`,
+`scan not localizable`, `mixed partition keys`, or `incomplete dependency`).
+
+`checkpoint_recovery_phase` reports non-normal recovery states: `blocked`
+(checkpoint timeline written by a newer QuestDB build) and `rebuild_blocked`
+(full rebuild stopped by the restatement guard) both stop refreshes, report
+`view_status = 'invalid'`, keep existing rows queryable, and re-evaluate on
+restart; `rebuild_deferred` waits cooperatively for base WAL apply (keeping
+`view_status = 'active'` and reporting progress in `base_apply_wait_seqtxn` and
+`base_apply_wait_micros`); `upgrade_rebuild_pending` indicates a pre-10.3.0 /
+pre-4.2.2 view awaiting its one-off post-upgrade rebuild.
 
 For operational guidance, see
 [Monitoring live views](/docs/concepts/live-views/#monitoring).

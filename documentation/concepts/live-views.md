@@ -106,10 +106,32 @@ waiting for a flush.
 
 The view is not append-only. When a base row arrives out of order, with a
 timestamp below rows the view has already emitted, QuestDB recomputes and
-replaces the view's rows at or after that timestamp. A consumer that polls the
-view only for rows newer than the last timestamp it has seen misses these
-corrections. If the base table receives out-of-order data, re-read a trailing
-time range that covers how late base rows can arrive.
+replaces the affected view rows. A consumer that polls the view only for rows
+newer than the last timestamp it has seen misses these corrections. If the base
+table receives out-of-order data, re-read a trailing time range that covers how
+late base rows can arrive.
+
+To keep checkpoints and late-row repairs fast at high key cardinality:
+
+- **Incremental checkpoint seals.** Seals image only the partition keys each
+  window function touched since the previous seal and are bounded by
+  [`cairo.live.view.refresh.memory.limit.bytes`](/docs/configuration/live-views/#cairoliveviewrefreshmemorylimitbytes)
+  rather than a 2 GiB ceiling. For anchored views whose functions all seal
+  incrementally, QuestDB shortens the checkpoint interval automatically toward
+  observed late-row depth (never below the longer of `FLUSH EVERY` and 1
+  minute); disable with
+  [`cairo.live.view.checkpoint.adaptive.cadence.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointadaptivecadenceenabled).
+- **Scoped and keyed late-row repairs.** Out-of-order repairs splice existing
+  checkpoint roots rather than retiring the whole timeline. For anchored views
+  whose stateful functions all reset at the anchor boundary, QuestDB repairs
+  only the anchor segments the late rows touch. When the base partition key is
+  an indexed `SYMBOL` column and the cost model prices it cheaper than a full
+  segment scan, QuestDB replays only the affected keys and publishes sparse
+  upserts on views created with
+  [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)
+  (enabled by default). Views created with sparse publication hide their
+  internal deduplication keys from `tables()`, `SHOW COLUMNS`,
+  `table_columns()`, and `CREATE TABLE ... (LIKE lv)`.
 
 Views over [deduplicated](/docs/concepts/deduplication/) base tables, and every
 live view on a QuestDB Enterprise read-only replica, work differently: they
@@ -344,8 +366,13 @@ FROM trades;
 ```
 
 The seed sweep is resumable: it checkpoints its progress and continues after a
-restart. `START FROM NOW` can still seed existing future-dated rows whose
-designated timestamps are at or above the resolved creation-time boundary.
+restart. If the base table dropped, evicted, or backfilled rows before a
+restarted seed resumes, QuestDB rebuilds the view from the base table behind
+the restatement guard (or stops the view, keeping its rows, if the base lost
+rows the view already holds). Transient read failures during seed resume retry
+under the flush retry budget before invalidating the view. `START FROM NOW` can
+still seed existing future-dated rows whose designated timestamps are at or
+above the resolved creation-time boundary.
 
 ## Base table lifecycle
 
@@ -354,7 +381,13 @@ base columns its query references, including columns used only in its `WHERE`
 filter:
 
 - Schema changes to columns the view does not reference pass through
-  transparently and the view keeps refreshing.
+  transparently and the view keeps refreshing. After an unreferenced `ADD`,
+  `DROP`, or `RENAME COLUMN`, the view restores in place from its checkpoints
+  instead of rebuilding, and subsequent late-row repairs also skip those
+  changes. `DEDUP` and column type changes on the base table still force a
+  boundary rebuild during late-row repair; if such a rebuild recomputes values
+  over base rows that were lost, it increments `o3_lost_rows_rebuild_count` in
+  [`live_views()`](/docs/query/functions/meta/#live_views).
 - Dropping, renaming, or changing the type of a referenced column invalidates the
   view.
 - Renaming or dropping the base table invalidates the view.
@@ -368,9 +401,14 @@ filter:
   during a refresh invalidates the view. Before setting that limit, measure
   what a refresh needs as described in
   [Sizing a limit](/docs/configuration/cairo-engine/#sizing-a-limit).
-- Refresh failures that exhaust the
+- Transient refresh failures retry with exponential backoff (1.5 to 60 seconds
+  under the defaults) until either
   [`cairo.live.view.flush.retry.max`](/docs/configuration/live-views/#cairoliveviewflushretrymax)
-  retry budget invalidate the view.
+  or
+  [`cairo.live.view.flush.retry.max.duration.micros`](/docs/configuration/live-views/#cairoliveviewflushretrymaxdurationmicros)
+  is exhausted, at which point the view is invalidated. Mid-drain faults
+  restore from the newest usable checkpoint when possible rather than
+  rebuilding.
 - `DROP PARTITION`, `TRUNCATE`, and base TTL eviction keep the view valid. Rows
   the view already emitted for the removed data stay in the view. Window state
   is not reset, so later rows can still reflect values from removed rows, and a
@@ -384,16 +422,39 @@ live view that is idle may keep reporting itself as active, and a refresh alread
 running may finish with the data it started from. Once noticed, the view stops
 refreshing, but it does not go back and remove rows it already produced.
 
-An invalid view keeps serving the data it already has and reports why in
-[`live_views()`](/docs/query/functions/meta/#live_views), for example
-`drop column operation [column=price]` or `update operation`. It stops
-refreshing. This is permanent: undoing the schema change or removing the
-source's expiry policy does not make the view valid again, and
-[`ALTER LIVE VIEW RESUME WAL`](/docs/query/sql/alter-live-view-resume-wal/) only
-restarts a suspended WAL writer.
+### Stopped vs. invalidated views
 
-To recover, check `invalidation_reason` and fix the cause first: repair the
-base-table schema, drop the source's `EXPIRE ROWS` policy, or raise
+When a live view stops refreshing, it keeps serving the rows it already has,
+releases its base WAL purge floor, and reports `view_status = 'invalid'` in
+[`live_views()`](/docs/query/functions/meta/#live_views). Check
+`checkpoint_recovery_phase` and `invalidation_reason` (which preserves the
+first reason the view stopped or became invalid) to tell a permanent
+invalidation from a recoverable stop:
+
+- **Invalidated (`checkpoint_recovery_phase` is `NULL`).** Caused by a
+  permanent break such as a dropped referenced column, a base `UPDATE` or
+  `REBASE WAL`, a memory limit breach, or an exhausted retry budget. Undoing
+  the schema change or removing an expiry policy does not make the view valid
+  again, and [`ALTER LIVE VIEW RESUME WAL`](/docs/query/sql/alter-live-view-resume-wal/)
+  only restarts a suspended WAL writer. You must drop and recreate the view.
+- **Stopped (`checkpoint_recovery_phase` is `rebuild_blocked` or `blocked`).**
+  A full rebuild from the base table would drop rows the view still holds after
+  base TTL eviction, `DROP PARTITION`, `DETACH PARTITION`, or `TRUNCATE`, so
+  the restatement guard stops the view (`rebuild_blocked`) rather than silently
+  dropping history. A checkpoint written by a newer QuestDB build also stops
+  the view (`blocked`) without touching its checkpoint files. Unlike permanent
+  invalidation, a stopped state is not persisted: restarting QuestDB
+  re-evaluates recovery (restoring from checkpoints if available, or retrying
+  the check). To resolve a `rebuild_blocked` view, drop and recreate it from
+  the remaining base rows, or set
+  [`cairo.live.view.rebuild.restatement.guard.enabled`](/docs/configuration/live-views/#cairoliveviewrebuildrestatementguardenabled)
+  to `false` and restart. Views over materialized views bypass the restatement
+  guard because materialized-view refreshes legitimately replace and remove
+  rows.
+
+To recover an invalidated view (or recreate a stopped one), check
+`invalidation_reason` and fix the cause first: repair the base-table schema,
+drop the source's `EXPIRE ROWS` policy, or raise
 [`cairo.live.view.refresh.memory.limit.bytes`](/docs/configuration/live-views/#cairoliveviewrefreshmemorylimitbytes)
 if the reason is a memory limit breach (a recreated view picks up the new value).
 Then save the definition before dropping the view:
@@ -446,12 +507,16 @@ The lag columns are meaningful only for an `active` view: during the seed,
 `lag_seqtxn` reads `0` while the view is still empty.
 
 `view_status` does not show a suspended WAL on the view itself: a view whose own
-WAL apply failed still reports `active`. QuestDB retries the apply on the view's
-next flush after a base commit, so a view whose base table is idle stays
-suspended. Find suspended live views with
-[`tables()`](/docs/query/functions/meta/#tables), or with
-[`wal_tables()`](/docs/query/functions/meta/#wal_tables) for the error details,
-and resume them with
+WAL apply failed, or that was suspended with `SUSPEND WAL` or
+[`cairo.wal.apply.suspended.tables`](/docs/configuration/wal/#cairowalapplysuspendedtables),
+still reports `active`. While suspended by `SUSPEND WAL` or
+`cairo.wal.apply.suspended.tables`, the refresh worker pauses refreshes for the
+view and holds the base table's WAL and pinned base snapshots until resumed.
+For an apply failure, QuestDB retries the apply on the view's next flush after
+a base commit, so a view whose base table is idle stays suspended. Find
+suspended live views with [`tables()`](/docs/query/functions/meta/#tables), or
+with [`wal_tables()`](/docs/query/functions/meta/#wal_tables) for the error
+details, and resume them with
 [`ALTER LIVE VIEW RESUME WAL`](/docs/query/sql/alter-live-view-resume-wal/):
 
 ```questdb-sql title="Find live views with a suspended WAL"
@@ -500,8 +565,31 @@ restart and out-of-order repair. In particular,
 shared, while `checkpoint_gc_lag_generations` and
 `checkpoint_obsolete_segment_bytes` can expose delayed cleanup. A growing
 `checkpoint_seal_failures` value means the view keeps serving correct results
-while its restart-recovery state goes stale. See
-[`live_views()`](/docs/query/functions/meta/#live_views) for the complete
+while its restart-recovery state goes stale, and a non-zero
+`checkpoint_row_count_mismatches` means a seal was refused because emitted and
+stored row counts disagreed.
+
+Additional diagnostic columns in
+[`live_views()`](/docs/query/functions/meta/#live_views) expose recovery state
+and repair eligibility:
+
+- `checkpoint_recovery_phase` and `checkpoint_recovery_reason` report
+  `upgrade_rebuild_pending` (waiting for a post-upgrade rebuild),
+  `rebuild_deferred` (waiting for base WAL apply; see `base_apply_wait_seqtxn`
+  and `base_apply_wait_micros`), `rebuild_blocked` (stopped by the restatement
+  guard), or `blocked` (stopped by an unsupported newer checkpoint format).
+- `checkpoint_segment_repair_gate` and `checkpoint_keyed_scan_gate` report
+  `available` or the SQL reason a view cannot use per-segment or keyed
+  late-row repairs.
+- `o3_open_segment_keyed_resume_count`, `o3_open_segment_cold_keyed_replay_count`,
+  and `o3_lost_rows_rebuild_count` track keyed open-segment repairs and
+  boundary rebuilds over lost base rows.
+- `checkpoint_effective_duration_micros`,
+  `checkpoint_last_correction_depth_micros`, and
+  `checkpoint_correction_depth_sample_count` expose the adaptive checkpoint
+  cadence.
+
+See [`live_views()`](/docs/query/functions/meta/#live_views) for the complete
 catalog.
 
 Live views also appear in [`tables()`](/docs/query/functions/meta/#tables) with
@@ -536,9 +624,14 @@ in [Base table lifecycle](#base-table-lifecycle).
   rolling VWAP" must pre-aggregate upstream.
 - **No designated-timestamp filter.** A `WHERE` clause may filter other columns,
   but cannot filter the base table's designated timestamp yet.
-- **Deterministic queries only.** Non-deterministic functions such as `now()`,
-  `sysdate()`, `systimestamp()`, and `rnd_*()` are rejected in the projection,
-  the `WHERE` filter, and window-function arguments.
+- **Deterministic queries only, no bind variables.** Non-deterministic
+  functions such as `now()`, `sysdate()`, `systimestamp()`, and `rnd_*()`, as
+  well as bind variables, are rejected in the projection, the `WHERE` filter,
+  and window-function arguments.
+- **Storable output column types only.** Output expressions whose type cannot
+  be stored in a table (such as an untyped `NULL` literal or `INTERVAL`) are
+  rejected at creation time. Cast `NULL` to a concrete type or project
+  `interval_start()` and `interval_end()`.
 - **Restricted catalogue functions.** Functions and `SHOW` statements that list
   objects, such as `tables()`, follow the
   [materialized view rules](/docs/query/sql/create-mat-view/#catalogue-functions):

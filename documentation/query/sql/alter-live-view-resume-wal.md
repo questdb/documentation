@@ -32,6 +32,11 @@ the view's WAL transactions fails, QuestDB suspends the view's WAL like that of
 any other WAL table. The view's next flush after a base-table commit retries
 the apply and clears the suspension if the cause is gone, but a view whose base
 table is idle stays suspended until you resume it.
+
+Suspending a live view explicitly with `SUSPEND WAL` or
+[`cairo.wal.apply.suspended.tables`](/docs/configuration/wal/#cairowalapplysuspendedtables)
+pauses its refreshes cleanly while holding the base table's WAL and pinned base
+snapshots until resumed.
 [`live_views()`](/docs/query/functions/meta/#live_views) still reports
 `view_status = 'active'` for a suspended view, so check
 [`wal_tables()`](/docs/query/functions/meta/#wal_tables) instead:
@@ -44,8 +49,9 @@ WHERE w.suspended;
 ```
 
 `RESUME WAL` only recovers a suspended WAL writer. It does not revalidate a view
-that has been [invalidated](/docs/concepts/live-views/#base-table-lifecycle);
-an invalid view must be dropped and recreated.
+that has been [invalidated or stopped](/docs/concepts/live-views/#stopped-vs-invalidated-views):
+an invalidated view must be dropped and recreated, and a stopped view
+re-evaluates on restart.
 
 ## Examples
 

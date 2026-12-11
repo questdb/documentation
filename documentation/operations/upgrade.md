@@ -146,6 +146,51 @@ for the error messages and corrective actions, and
 [Browser requests and reverse proxies](/docs/connect/compatibility/rest-api/#browser-requests-and-reverse-proxies)
 for the protection limits over plain HTTP.
 
+#### Live views
+
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 move live-view checkpoints to
+format version 2, add a restatement guard on full rebuilds, and add sparse
+keyed late-row repairs for single-`SYMBOL` partitioned views. Check the
+following when upgrading or rolling back instances with
+[live views](/docs/concepts/live-views/):
+
+- **One-off automatic rebuild on first refresh.** Live views created on
+  QuestDB 10.0.0 through 10.2.x (or QuestDB Enterprise 4.0.0 through 4.2.1)
+  rebuild from their base table automatically on their first refresh after the
+  upgrade, with no operator action needed. Until the rebuild commits, each view
+  stays `active`, serves its pre-upgrade rows, and reports
+  `upgrade_rebuild_pending` in `checkpoint_recovery_phase` of
+  [`live_views()`](/docs/query/functions/meta/#live_views). The rebuild scans
+  the base table (about 1 second per 10 million rows). A shutdown or crash
+  before it commits reruns it on the next start; a persistent fault invalidates
+  the view, which requires dropping and recreating it.
+- **Rows lost from the base table.** The one-off upgrade rebuild drops view
+  rows whose base rows were already removed by TTL eviction, `DROP PARTITION`,
+  `DETACH PARTITION`, or `TRUNCATE`, and restarts running window values from
+  the base rows that remain. Subsequent full rebuilds stop the view instead of
+  dropping lost rows (except over materialized views); set
+  [`cairo.live.view.rebuild.restatement.guard.enabled`](/docs/configuration/live-views/#cairoliveviewrebuildrestatementguardenabled)
+  to `false` to let rebuilds follow the base table instead.
+- **Faster late-row repairs on upgraded views.** Existing views continue
+  repairing late rows by full range replacement after the upgrade. Drop and
+  recreate a view if you want sparse keyed late-row repairs (see
+  [`cairo.live.view.checkpoint.repair.sparse.publication.enabled`](/docs/configuration/live-views/#cairoliveviewcheckpointrepairsparsepublicationenabled)).
+- **Catalogue and creation changes.** [`live_views()`](/docs/query/functions/meta/#live_views)
+  appends 13 new columns, so queries using `SELECT *` change shape. Live views
+  no longer expose internal deduplication keys in `tables()`, `SHOW COLUMNS`,
+  or `table_columns()`, and `CREATE TABLE ... (LIKE lv)` no longer copies them.
+  [`CREATE LIVE VIEW`](/docs/query/sql/create-live-view/) now rejects bind
+  variables and unstorable output column types (such as untyped `NULL` or
+  `INTERVAL`) at creation time.
+- **Rolling back.** Rolling back to an earlier 10.x or 4.x release rebuilds
+  each live view from its base table again. Before rolling back, drop any live
+  views created after the upgrade whose `PARTITION BY` is a single `SYMBOL`
+  column (created with sparse publication enabled, the default). Starting with
+  10.3.0 and Enterprise 4.2.2, if a build encounters checkpoints written by a
+  newer checkpoint format version, it stops the view
+  (`checkpoint_recovery_phase = 'blocked'`) and releases its base WAL floor
+  without altering the checkpoint files.
+
 ## QuestDB Enterprise
 
 :::tip QuestDB Enterprise BYOC
@@ -206,11 +251,14 @@ to resource groups.
   definitions. A replica upgraded before its primary reads that table without
   them until the primary has migrated it.
 
-QuestDB Enterprise 4.2.2 introduced the same HTTP host and browser checks as
-QuestDB 10.3.0. Before upgrading, review
-[Upgrading to 10.3.0](#upgrading-to-1030). With access control
-enabled, the default, the host-name check does not apply, but the browser
-check does.
+QuestDB Enterprise 4.2.2 also introduces the HTTP host and browser checks and
+the [live-view checkpoint format, upgrade rebuild, and rollback rules](#live-views)
+from QuestDB 10.3.0. Before upgrading, review
+[Upgrading to 10.3.0](#upgrading-to-1030). With access control enabled, the
+default, the HTTP host-name check does not apply, but the browser check does.
+In a replicated cluster, each node upgrades and rebuilds its own local live
+views and checkpoints; upgrade replicas before the primary so replicas
+recognize sparse-repair deduplication metadata on newly created live views.
 
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
