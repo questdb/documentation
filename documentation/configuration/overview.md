@@ -504,9 +504,17 @@ database to fail its startup.
 - **Default**: `false`
 - **Reloadable**: no
 
-When enabled, startup fails if there are configuration errors.
+When enabled, startup fails if there are configuration errors. The
+`server.conf` file shipped with QuestDB sets it to `true`; the `false` default
+applies only when the property is absent.
 
-_We recommend enabling strict validation._
+Configuration errors include unknown properties and, from QuestDB 10.3.0, a
+boolean property set to anything other than `true` or `false`, in any letter
+case, such as `1`, `yes`, or `on`. Both apply to `server.conf` and to
+`QDB_*` environment variables, except that unknown environment variables are
+ignored.
+
+_We recommend keeping strict validation enabled._
 
 ## Configuration reference
 
