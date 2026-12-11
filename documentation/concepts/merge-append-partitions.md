@@ -13,9 +13,8 @@ pieces in place.
 
 Merge-append helps most with repeated late data or corrections ingested through
 [deduplication](/docs/concepts/deduplication/) in narrow time ranges. It saves
-less when backdated rows are spread across the whole partition. With
-merge-append on, purely in-order workloads bypass the in-order fast-append
-path.
+less when backdated rows are spread across the whole partition, and gains
+nothing for purely in-order ingestion.
 
 The cost is extra disk space until compaction reclaims superseded rows, and
 more page frames for queries to scan at piece boundaries.
