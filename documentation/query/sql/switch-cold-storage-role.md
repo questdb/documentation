@@ -61,7 +61,7 @@ A role set this way does **not** survive a restart. Update `cold.storage.role` i
 
 ### Permissions
 
-Both statements, including with `FORCE`, require the `SYSTEM ADMIN` permission, which the built-in admin and `DATABASE ADMIN` holders have. There is no [RBAC](/docs/security/rbac/) permission for the switch alone.
+Both statements, including with `FORCE`, require the `SWITCH ROLE` permission, the same as [`SWITCH ROLE`](/docs/query/sql/switch-role/#permissions) for the replication role. `SYSTEM ADMIN` does not imply it; `DATABASE ADMIN` does. A denied session receives `Access denied for <principal> [SWITCH ROLE]`. When access control is disabled, both statements are open to every session. Releases before QuestDB Enterprise 4.3 require `SYSTEM ADMIN` instead.
 
 ## Examples
 

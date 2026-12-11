@@ -153,7 +153,7 @@ Many small transactions can pause WAL apply for a table. See [Batch your writes]
 
 ## Manager handoff
 
-The manager role moves between instances at runtime, with no restart. Role switching requires database administrator (system admin) privileges. See [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/) for the full syntax.
+The manager role moves between instances at runtime, with no restart. Role switching requires the `SWITCH ROLE` permission. See [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/) for the full syntax.
 
 :::note
 

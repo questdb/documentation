@@ -112,7 +112,10 @@ second primary. See [Restarts](/docs/high-availability/failover/#restarts).
 Both statements require the `SWITCH ROLE` permission, granted with
 `GRANT SWITCH ROLE TO entity`. `SYSTEM ADMIN` does not imply it; `DATABASE ADMIN`
 does. A denied session receives `Access denied for <principal> [SWITCH ROLE]`.
-When access control is disabled, both statements are open to every session. See
+When access control is disabled, both statements are open to every session. The
+same permission covers
+[`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions)
+and `SWITCH COLD STORAGE STATUS`. See
 [Failover operator](/docs/security/rbac/#failover-operator).
 
 Before version 4.0.0, both statements required `SYSTEM ADMIN`.

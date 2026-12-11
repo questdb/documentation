@@ -277,7 +277,9 @@ GRANT SWITCH ROLE TO failover_bot;  -- SWITCH ROLE, SWITCH STATUS, the endpoint
 ```
 
 `SYSTEM ADMIN` is neither required nor sufficient for a role switch, and
-`DATABASE ADMIN` includes `SWITCH ROLE`. Monitoring accounts do not need it:
+`DATABASE ADMIN` includes `SWITCH ROLE`. The same permission lets the account
+move the cold storage manager role with
+[`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/). Monitoring accounts do not need it:
 `node_role()` and `GET /lifecycle` are open to any authenticated principal. See
 [Failover and role switch](/docs/high-availability/failover/).
 
@@ -309,9 +311,7 @@ still cannot read rows: `SELECT * FROM trades` fails with `Access denied`.
 credentials like an administrator's. Besides visibility, it authorizes:
 
 - [`ALTER TABLE REBASE WAL`](/docs/query/sql/alter-table-rebase-wal/), which
-  discards a table's pending WAL,
-  [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/), and
-  the `cold_storage_*` functions, including
+  discards a table's pending WAL, and the `cold_storage_*` functions, including
   [`cold_storage_release_pins()`](/docs/query/functions/meta/#cold_storage_release_pins)
 - System functions, such as `hydrate_table_metadata()` and `reload_tls()`
 - `files()` and `glob()` on any directory of the server
@@ -1250,7 +1250,7 @@ SELECT * FROM all_permissions();
 | SETTINGS                  | Database                            | Change instance settings in Web Console |
 | SNAPSHOT                  | Database                            | Create snapshots                        |
 | SQL ENGINE ADMIN          | Database                            | List/cancel running queries             |
-| SWITCH ROLE               | Database                            | Switch the replication role, read SWITCH STATUS |
+| SWITCH ROLE               | Database                            | Switch the replication and cold storage roles, read SWITCH STATUS and SWITCH COLD STORAGE STATUS |
 | SYSTEM ADMIN              | Database                            | System functions (reload_tls, reader_pool, etc.); makes objects [visible](#object-visibility) |
 | TRUNCATE TABLE            | Database &#124; Table               | Truncate tables                         |
 | UPDATE                    | Database &#124; Table &#124; Column | Update data                             |
@@ -1292,16 +1292,17 @@ SELECT * FROM all_permissions();
 
 A few operations have no permission of their own. They require `SYSTEM ADMIN`, which the built-in admin and `DATABASE ADMIN` holders have:
 
-| Operation                                                               | Notes                                                                                       |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [`ALTER TABLE REBASE WAL`](/docs/query/sql/alter-table-rebase-wal/)     | Rebuilds a suspended WAL table under a fresh sequencer                                      |
-| [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/) | Moves the [cold storage](/docs/concepts/cold-storage/) manager role, including with `FORCE` |
-| [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions) | Lists this instance's compactions of late rows in cold storage |
+| Operation                                                                                                                                                  | Notes                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`ALTER TABLE REBASE WAL`](/docs/query/sql/alter-table-rebase-wal/)                                                                                        | Rebuilds a suspended WAL table under a fresh sequencer                        |
+| [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions)                                                                       | Lists this instance's compactions of late rows in cold storage                |
 | [`cold_storage_pin_owners()`](/docs/query/functions/meta/#cold_storage_pin_owners), [`cold_storage_pins()`](/docs/query/functions/meta/#cold_storage_pins) | List the cold storage [pins](/docs/operations/cold-storage/#pins) of the root |
-| [`cold_storage_release_pins()`](/docs/query/functions/meta/#cold_storage_release_pins) | Releases an owner's cold storage pins, irreversibly |
+| [`cold_storage_release_pins()`](/docs/query/functions/meta/#cold_storage_release_pins)                                                                     | Releases an owner's cold storage pins, irreversibly                           |
 
-By contrast, [`SWITCH ROLE`](/docs/query/sql/switch-role/), which moves the
-replication role, is an ordinary grantable permission.
+By contrast, moving the replication role with
+[`SWITCH ROLE`](/docs/query/sql/switch-role/), or the cold storage manager role
+with [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/),
+needs the `SWITCH ROLE` permission, which is ordinary and grantable.
 
 </details>
 
