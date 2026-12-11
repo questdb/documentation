@@ -60,9 +60,7 @@ Choose your interval based on how much data you ingest:
 
 | Your data volume        | Recommended interval         |
 | ----------------------- | ---------------------------- |
-| >8 billion rows/day     | `5 MINUTES` or `10 MINUTES`  |
-| 2-8 billion rows/day    | `15 MINUTES` or `30 MINUTES` |
-| 1-2 billion rows/day    | `HOUR`                       |
+| >1 billion rows/day     | `HOUR` or a minute interval  |
 | 30-500 million rows/day | `DAY`                        |
 | 5-30 million rows/day   | `WEEK`                       |
 | 1-5 million rows/day    | `MONTH`                      |
@@ -125,16 +123,17 @@ CREATE TABLE market_data (
 
 ### Partition directory naming
 
-| Interval      | Directory format  | Example           |
-| ------------- | ----------------- | ----------------- |
-| `<n> MINUTES` | `YYYY-MM-DDTHHmm` | `2026-01-15T0915` |
-| `HOUR`        | `YYYY-MM-DDTHH`   | `2026-01-15T09`   |
-| `DAY`         | `YYYY-MM-DD`      | `2026-01-15`      |
-| `WEEK`        | `YYYY-Www`        | `2026-W03`        |
-| `MONTH`       | `YYYY-MM`         | `2026-01`         |
-| `YEAR`        | `YYYY`            | `2026`            |
+| Interval     | Directory format  | Example           |
+| ------------ | ----------------- | ----------------- |
+| `15 MINUTES` | `YYYY-MM-DDTHHmm` | `2026-01-15T0915` |
+| `HOUR`       | `YYYY-MM-DDTHH`   | `2026-01-15T09`   |
+| `DAY`        | `YYYY-MM-DD`      | `2026-01-15`      |
+| `WEEK`       | `YYYY-Www`        | `2026-W03`        |
+| `MONTH`      | `YYYY-MM`         | `2026-01`         |
+| `YEAR`       | `YYYY`            | `2026`            |
 
-Minute partitions start at UTC multiples of the interval within each hour.
+All minute intervals use the `YYYY-MM-DDTHHmm` format. Minute partitions start
+at UTC multiples of the interval within each hour.
 
 ## Inspecting partitions
 
