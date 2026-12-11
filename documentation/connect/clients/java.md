@@ -1210,7 +1210,7 @@ import io.questdb.client.Query;
 
 try (Query q = db.borrowQuery()) {
     Completion c = q
-        .sql("SELECT ts, symbol, price FROM trades WHERE symbol = $1 LIMIT $2")
+        .sql("SELECT timestamp, symbol, price FROM trades WHERE symbol = $1 LIMIT $2")
         .binds(binds -> {
             binds.setVarchar(0, "EURUSD");
             binds.setLong(1, 100L);
@@ -1218,7 +1218,7 @@ try (Query q = db.borrowQuery()) {
         .handler(handler)
         .submit();
     try {
-        c.await();  // blocks until onEnd / onError / onExecDone resolves
+        c.await();  // wait for this submission's outcome
     } catch (QueryException e) {
         System.err.printf("query failed: status=0x%02X %s%n",
             e.getStatus() & 0xFF, e.getMessage());
@@ -1272,9 +1272,9 @@ cancelled.
 
 | Method | Returns | Notes |
 |--------|---------|-------|
-| `await()` | `void` | Blocks until the query finishes. Returns normally on success; throws `QueryException` if the server reported an error or the query was cancelled. |
-| `await(long, TimeUnit)` | `boolean` | Like `await()`, but gives up after the timeout and returns `false` — the query keeps running. |
-| `cancel()` | `void` | Asks the server to stop the query; safe to call more than once. The handler then sees `onError` with a cancel status, and `await()` throws `QueryException`. |
+| `await()` | `void` | Waits for the submission to finish. Returns normally on success; throws `QueryException` on failure or cancellation. |
+| `await(long, TimeUnit)` | `boolean` | Like `await()`, but returns `false` if the wait times out. The query keeps running. |
+| `cancel()` | `void` | Asks the server to stop the query; safe to call more than once. If cancellation wins, the handler receives `onError` with `CANCELLED`, and `await()` throws `QueryException`. |
 | `isDone()` | `boolean` | `true` once the query has finished — succeeded, failed, or been cancelled. |
 
 `QueryException.getStatus()` returns the QWP status code (see
@@ -1283,16 +1283,18 @@ the facade, such as an unexpected worker exception. Some client-side failures,
 including unsupported paging, use `INTERNAL_ERROR` (`0x06`) instead.
 `getPosition()` exposes a requested [SQL error position](#query-errors).
 
-`await()` returns (or throws) only after the handler's final callback —
-`onEnd`, `onError`, or `onExecDone` — has run, so whatever state that callback
-set is visible by the time `await()` returns.
+When the client delivers a terminal callback (`onEnd`, `onError`, or
+`onExecDone`), `await()` waits for it to finish before reporting the outcome.
+State written by that callback is then visible to the waiting thread. Some
+[query failures](#query-errors) have no terminal callback.
 
 ### Query options
 
 `QwpQueryOptions` controls the result window and requests metadata without
 changing the SQL text. It requires Java client **1.3.13 or later**. Paging,
 row counts, execution statistics, and SQL error positions are supported by
-QuestDB **10.3.0 or later**, advertised through `CAP_QUERY_DETAILS`.
+QuestDB **10.3.0 or later**. The server advertises the
+[`CAP_QUERY_DETAILS` capability](/docs/connect/wire-protocols/qwp-egress-websocket/#query_flags).
 
 The fluent setters are:
 
@@ -1301,7 +1303,9 @@ The fluent setters are:
 - `errorPosition(boolean)`: request a separate character position for SQL
   errors. Default: `false`. See [Query errors](#query-errors).
 - `maxRows(long)`: stream at most this many rows after skipping. Default:
-  `Long.MAX_VALUE` (unbounded). `0` returns the schema without data rows.
+  `Long.MAX_VALUE` (unbounded). For a result set, `0` returns only the schema.
+  This is not a dry run: a server that supports paging still executes writes;
+  on an older server the client rejects `maxRows(0)` before sending the SQL.
 - `resetSymbolDict(boolean)`: reset the connection-scoped SYMBOL dictionary
   before the query, limiting it to this query's symbols. Default: `false`.
   Requires `CAP_QUERY_FLAGS`; ignored when the server does not advertise it.
@@ -1324,10 +1328,10 @@ thread-safe; do not mutate the same instance from multiple threads.
 
 :::note Older servers and failover
 
-If the server does not advertise `CAP_QUERY_DETAILS`, a non-default
-`skipRows` or `maxRows` fails the query before it is sent, with
-`INTERNAL_ERROR` (`0x06`), rather than silently streaming every row. The
-handler receives `onError`, and `Completion.await()` throws `QueryException`.
+If the server does not advertise `CAP_QUERY_DETAILS`, the client rejects any
+non-default `skipRows` or `maxRows` before sending the SQL, even for DDL or
+DML. The handler receives `onError` with `INTERNAL_ERROR` (`0x06`); for a
+pooled query, `Completion.await()` throws `QueryException`.
 
 Requests for only counts, statistics, or error positions still run on older
 servers, but without those details. The client retains the original options
@@ -1338,9 +1342,10 @@ on failover and checks the new server's capabilities before each retry.
 ### Paging results
 
 Use `skipRows` and `maxRows` to retrieve a page without transferring the rest
-of the result. This example requests rows 101 through 150, then 151 through
-200, from the `trades` table used in the quick start. A page contains fewer
-rows if the result ends before its upper bound:
+of the result. Once the two [quick start](#quick-start) trades are visible,
+this example reads the first trade, then the second. If the table contains
+only those two trades, each request streams one row and reports a full count
+of two:
 
 ```java title="Read two pages with counts and execution statistics"
 import io.questdb.client.QuestDB;
@@ -1351,8 +1356,8 @@ import io.questdb.client.cutlass.qwp.client.QwpQueryDetails;
 import io.questdb.client.cutlass.qwp.client.QwpQueryOptions;
 
 QwpQueryOptions page = new QwpQueryOptions()
-        .skipRows(100)
-        .maxRows(50)
+        .skipRows(0)
+        .maxRows(1)
         .countRows(true)
         .stats(true)
         .errorPosition(true);
@@ -1397,7 +1402,7 @@ try (QuestDB db = QuestDB.connect("ws::addr=localhost:9000;");
      .handler(pageHandler);
 
     q.options(page).submit().await();
-    page.skipRows(150);
+    page.skipRows(1);
     q.options(page).submit().await();
 }
 ```
@@ -1410,8 +1415,8 @@ can change which rows fall into later pages.
 
 The window applies to the SQL result, including any SQL `LIMIT`, not to the
 underlying table. If the offset is past the end, the result contains no data
-rows. With `maxRows(0)`, `onBatch` receives a zero-row batch containing the
-schema: read `getColumnCount()`, `getColumnName(col)`, and
+rows. For a query with a result set, `maxRows(0)` delivers the schema in a
+zero-row `onBatch`: read `getColumnCount()`, `getColumnName(col)`, and
 `getColumnWireType(col)`. Combining it with `countRows(true)` also requests the
 full result count.
 
@@ -1462,7 +1467,7 @@ Parameterized queries use typed bind values, avoiding SQL injection and
 enabling server-side factory cache reuse across repeated calls:
 
 ```java
-String sql = "SELECT ts, symbol, price, amount FROM trades "
+String sql = "SELECT timestamp, symbol, price, amount FROM trades "
     + "WHERE symbol = $1 AND price >= $2 LIMIT 1000";
 
 try (Query q = db.borrowQuery()) {
@@ -1518,7 +1523,14 @@ new closure object each submit.
 
 ### Cancellation and timeouts
 
+Use `q.timeout(5, TimeUnit.SECONDS)` before `submit()` to set a
+[server-side timeout](/docs/connect/wire-protocols/qwp-client-behavior/#per-query-timeout).
+By contrast, a timed `Completion.await()` limits only how long the caller waits.
+If it returns `false`, the query is still running:
+
 ```java
+import io.questdb.client.cutlass.qwp.protocol.QwpConstants;
+
 try (Query q = db.borrowQuery()) {
     Completion c = q.sql("SELECT * FROM big_table ORDER BY ts")
                     .handler(handler)
@@ -1528,8 +1540,10 @@ try (Query q = db.borrowQuery()) {
         c.cancel();
         try {
             c.await();
-        } catch (QueryException cancelled) {
-            // status carries the cancel byte; handler also saw onError
+        } catch (QueryException e) {
+            if (e.getStatus() != QwpConstants.STATUS_CANCELLED) {
+                throw e;
+            }
         }
     }
 }
@@ -1570,12 +1584,13 @@ new QwpColumnBatchHandler() {
 };
 ```
 
-The client calls the most detailed terminal overload:
+When the client delivers a terminal event, it calls the most detailed overload:
 
 - `onEnd(long requestId, long totalRows, QwpQueryDetails details)` for a
   successful result set.
 - `onError(long requestId, byte status, String message, int position)` for a
-  query failure, including client-side failures.
+  server-reported error or a failure the client reports, such as unsupported
+  paging. Exceptions thrown by `onBatch` follow a different [error path](#query-errors).
 - `onExecDone(long requestId, short opType, long rowsAffected,
   QwpQueryDetails details)` for successful DDL/DML.
 
@@ -1657,10 +1672,9 @@ its details-aware overload to read statistics requested with `stats(true)`:
 
 ```java title="Execute DDL with timing information"
 try (Query q = db.borrowQuery()) {
-    q.sql("CREATE TABLE trades ("
-          + "ts TIMESTAMP, symbol SYMBOL, side SYMBOL, "
-          + "price DOUBLE, amount DOUBLE"
-          + ") TIMESTAMP(ts) PARTITION BY DAY")
+    q.sql("CREATE TABLE IF NOT EXISTS trade_timing_demo ("
+          + "timestamp TIMESTAMP, symbol SYMBOL, price DOUBLE"
+          + ") TIMESTAMP(timestamp) PARTITION BY DAY")
      .options(new QwpQueryOptions().stats(true))
      .handler(new QwpColumnBatchHandler() {
          @Override public void onBatch(QwpColumnBatch batch) {}
@@ -1687,12 +1701,14 @@ try (Query q = db.borrowQuery()) {
 }
 ```
 
-`rowsAffected` reports the count for INSERT/UPDATE/DELETE. Pure DDL
-(CREATE, DROP, ALTER, TRUNCATE) reports 0. Statements without result sets
-ignore `skipRows` and `maxRows` and do not report a `getRowCount()` value.
+`rowsAffected` counts rows inserted or updated; pure DDL reports `0`.
+On a server that supports paging, statements without result sets ignore the
+row window and execute normally, even with `maxRows(0)`. They never return a
+full result count (`details.hasRowCount()` is `false`). On older servers, a
+non-default window [prevents the statement from being sent](#query-options).
 
-Because `await()` blocks until the terminal callback returns, you can
-safely sequence DDL → DML → SELECT:
+Waiting for each submission to succeed orders the statements. It does not
+wait for a WAL write to [become visible to a subsequent read](#read-after-write):
 
 ```java
 try (Query q = db.borrowQuery()) {
@@ -1767,12 +1783,17 @@ the next borrow.
 
 ### Query errors
 
-Query errors surface in two places:
+For a server-reported error or a client-reported failure such as unsupported
+paging, the client calls `onError(long requestId, byte status, String message,
+int position)` once. Its default implementation delegates to the older
+[handler overloads](#result-handler). On a pooled `Query`, `Completion.await()`
+then throws a `QueryException` with the same status and position.
 
-1. The handler's `onError(long requestId, byte status, String message,
-   int position)` callback fires exactly once. Its default implementation
-   delegates to the older overloads (see [Result handler](#result-handler)).
-2. `Completion.await()` rethrows them as `QueryException`.
+If your `onBatch` throws, no terminal callback follows. The low-level
+`QwpQueryClient.execute()` propagates the original exception. With a pooled
+`Query`, `await()` throws a `QueryException` with status `0` and the original
+exception as its cause. A worker that fails before delivering a callback can
+also fail the submission without calling `onError`.
 
 Request SQL error positions with `errorPosition(true)`:
 
@@ -1801,8 +1822,8 @@ unchanged and may contain that prefix.
 A position of `-1` (`QwpEgressMsgKind.NO_ERROR_POSITION`) means unavailable:
 it was not requested, the server does not support it, or the failure has no
 SQL position. Client-side failures and client-requested cancellation use
-`-1`; server-side query timeouts and server-side cancellation report `0`
-when positions are enabled.
+`-1`. When positions are enabled, the SQL engine can report `0` if it has no
+more specific location, including for a server timeout or server-side cancellation.
 
 Status codes:
 
@@ -1812,8 +1833,9 @@ Status codes:
 | `0x05` | PARSE_ERROR     | SQL syntax error or malformed message             |
 | `0x06` | INTERNAL_ERROR  | Server execution failure or a client-reported query failure, such as unsupported paging |
 | `0x08` | SECURITY_ERROR  | Authorization failure                             |
-| `0x0A` | CANCELLED       | Query terminated by `Completion.cancel()`         |
-| `0x0B` | LIMIT_EXCEEDED  | Protocol limit hit                                |
+| `0x0A` | CANCELLED       | The query was cancelled by the client or on the server (for example, [`CANCEL QUERY`](/docs/query/sql/cancel-query/)). |
+| `0x0B` | LIMIT_EXCEEDED  | The default server `query.timeout` expired without a per-query override, or another server limit was hit (for example, a writer-lock timeout). |
+| `0x0E` | QUERY_TIMEOUT   | The server stopped the query at its explicit per-query timeout. `QueryException.isTimeout()` is `true`; the connection remains usable. |
 
 Errors can arrive before any data (parse failure) or mid-stream (storage
 failure, server shutdown). When `onError` is called, no more data arrives
@@ -1833,7 +1855,7 @@ What is and isn't carried on `onError`:
 | SQL error position | `position` on the four-argument `onError`, and `QueryException.getPosition()`. Requires `errorPosition(true)` and server support; `-1` when unavailable. |
 | Failing SQL | Not surfaced. Stash the string at the submit site if you need it on `onError`. |
 | Bind index (for `SCHEMA_MISMATCH`) | Not structurally surfaced. May be embedded in the free-form `message`; format is not part of the protocol contract. |
-| Message stability | `message` is server-supplied free-form text, not localized. Wording is not guaranteed across server releases — pattern-match on `status` instead. |
+| Message stability | The server or client supplies free-form text. Use `status` rather than matching the wording. |
 | PII / secret safety | `message` may echo back SQL fragments, bind values, and table or column names. Treat it as untrusted user-derived text; redact before logging at INFO. |
 
 ### Connection-level errors
