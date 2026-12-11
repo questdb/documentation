@@ -118,7 +118,7 @@ Objects are laid out Hive-style, one directory per partition, so external tools 
       _pm.a
 ```
 
-The date segments follow the table's `PARTITION BY` unit. `HOUR` adds an `hour=` segment, and sub-hour partitions add a `minute=` segment with the partition start, for example `year=2026/month=02/day=10/hour=14/minute=30/`. `data.parquet` is standard Parquet and can be catalogued into a data lake, for example by [registering it as Apache Iceberg tables](/docs/tutorials/questdb-to-iceberg/). Every underscore-prefixed object, whatever file extension it carries, is QuestDB control data: it is invisible to Hive readers and must not be edited.
+The date segments follow the table's `PARTITION BY` unit. `data.parquet` is standard Parquet and can be catalogued into a data lake, for example by [registering it as Apache Iceberg tables](/docs/tutorials/questdb-to-iceberg/). Every underscore-prefixed object, whatever file extension it carries, is QuestDB control data: it is invisible to Hive readers and must not be edited.
 
 :::danger
 
