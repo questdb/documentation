@@ -350,11 +350,13 @@ Enable `owned_by` only after every node in `addr` runs Enterprise 4.2.2 or later
 upgrade, including reconnects and failovers. On a blocking initial connect:
 
 - **Name refused (HTTP `403`).** Java stops trying endpoints and throws
-  `QwpAuthFailedException`. Its `auth-rejected:` message includes
-  `[reason=owned_by refused: …]`; `getReason()` returns the server text, for
-  example `owned_by refused: fxIngest does not exist`. Servers that recognize
-  the option but cannot issue grants (open source or Enterprise with access
-  control disabled) also refuse it.
+  `QwpAuthFailedException`. When available, `getReason()` returns sanitized
+  server text such as `owned_by refused: fxIngest does not exist`, also
+  included as `[reason=…]` in the `auth-rejected:` message. The reason is
+  best-effort: if a complete usable response body did not arrive with the
+  headers, `getReason()` returns `null` and the suffix is absent. Servers that
+  recognize the option but cannot issue grants (open source or Enterprise
+  with access control disabled) also refuse it.
 - **Name not confirmed (HTTP `101`).** Enterprise versions before 4.2.2
   ignore `owned_by`. If the `X-QWP-Owned-By` echo is missing or different and
   no other endpoint confirms it, Java throws `QwpOwnedByMismatchException`

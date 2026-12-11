@@ -1643,11 +1643,13 @@ What is and isn't carried on `onError`:
   message starts with `auth-rejected:`, `getStatusCode()` returns `401` or
   `403`, and `getBearerError()` returns the Bearer `error` of the response,
   or `null`. An ingestion `403` can mean the server refused `owned_by`, not
-  the credential. In that case `getReason()` returns text such as
-  `owned_by refused: fxIngest does not exist`, also shown as `[reason=…]` in
-  the message. Check the name and group membership rather than refreshing
-  the token. A sender that has connected before keeps retrying. A query fails
-  on a credential rejection, as described in
+  the credential. When available, `getReason()` returns sanitized text such
+  as `owned_by refused: fxIngest does not exist`, also shown as `[reason=…]`
+  in the message. The reason is best-effort: if a complete usable response
+  body did not arrive with the headers, `getReason()` returns `null` and the
+  suffix is absent. For an owner refusal, check the name and group membership
+  rather than refreshing the token. A sender that has connected before keeps
+  retrying. A query fails on a credential rejection, as described in
   [How the client handles token failures](#how-the-client-handles-token-failures).
 - **Unconfirmed `owned_by` (ingestion)**: the writable endpoint returned
   `101` but the `X-QWP-Owned-By` echo is missing or names a different

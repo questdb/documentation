@@ -432,17 +432,20 @@ terminal. See
 
 Java orphan drainers share one retry budget for unsupported durable
 acknowledgements and, from client 1.3.13, a missing or different
-`X-QWP-Owned-By` echo. Each endpoint walk that ends in either gap counts once
-toward this budget, so alternating between the two gaps does not reset it.
-The budget is exhausted after **16 capability-gap walks** or
-`reconnect_max_duration_millis` of uninterrupted capability-gap time,
-whichever is reached first. Transport failures and role rejections reset the
-capability-gap episode; they are retried indefinitely and do not consume
-this budget. Acknowledgement progress also resets the attempt count; merely
-opening a connection without delivering data does not.
+`X-QWP-Owned-By` echo. Each endpoint walk made by the drainer's retry loop
+that ends in either gap counts once toward this budget, so alternating
+between the two gaps does not reset it. The budget is exhausted after
+**16 budgeted drainer walks** or `reconnect_max_duration_millis` of
+uninterrupted capability-gap time, whichever is reached first. Transport
+failures and role rejections reset the capability-gap episode; they are
+retried indefinitely and do not consume this budget. Acknowledgement
+progress also resets the attempt count; merely opening a connection without
+delivering data does not.
 
 This policy applies both to the initial orphan connection and to reconnects
-after a drain connection drops. On exhaustion, the drainer writes `.failed`
+after a drain connection drops. On a mid-drain reconnect, the send loop's
+first failed capability-gap walk hands control back to the drainer and does
+not count toward the 16-walk limit. On exhaustion, the drainer writes `.failed`
 in the orphan directory, reports `DATA_LOSS` with policy `ABANDONED`, releases
 the directory lock, and stops. The queued bytes remain on disk, but later
 orphan scans skip the directory even after the server supports the requested

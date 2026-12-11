@@ -938,6 +938,17 @@ those groups:
   width={550}
 />
 
+:::note QWP ingestion
+
+To auto-create tables or columns through QWP, an external user must name one
+of its mapped QuestDB groups as the grant recipient with
+[`owned_by`](/docs/connect/clients/connect-string/#owned-by). This requires
+QuestDB Enterprise 4.2.2 or later and Java client 1.3.13 or later, regardless
+of the identity provider. Without `owned_by`, create all required tables and
+columns in advance and grant the user's group `INSERT` on the tables.
+
+:::
+
 ### Mapping user permissions
 
 The mappings between external and QuestDB groups are managed with the following
