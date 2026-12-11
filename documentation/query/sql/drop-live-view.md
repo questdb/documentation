@@ -74,3 +74,4 @@ as `[name=trades_ma]`.
 - [Live views concept](/docs/concepts/live-views/)
 - [CREATE LIVE VIEW](/docs/query/sql/create-live-view/)
 - [ALTER LIVE VIEW RESUME WAL](/docs/query/sql/alter-live-view-resume-wal/)
+- [ALTER LIVE VIEW SUSPEND WAL](/docs/query/sql/alter-live-view-suspend-wal/)
