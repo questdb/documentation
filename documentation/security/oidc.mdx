@@ -938,6 +938,17 @@ those groups:
   width={550}
 />
 
+:::note QWP ingestion
+
+To auto-create tables or columns through QWP, an external user must name one
+of its mapped QuestDB groups as the grant recipient with
+[`owned_by`](/docs/connect/clients/connect-string/#owned-by). This requires
+QuestDB Enterprise 4.2.2 or later and Java client 1.3.13 or later, regardless
+of the identity provider. Without `owned_by`, create all required tables and
+columns in advance and grant the user's group `INSERT` on the tables.
+
+:::
+
 ### Mapping user permissions
 
 The mappings between external and QuestDB groups are managed with the following
@@ -2046,9 +2057,14 @@ GRANT HTTP TO fxIngest;
 GRANT INSERT ON fx_trades TO fxIngest;
 ```
 
-Ingestion cannot create a table or add a column for an external user, so
-create the table, with every column that the service writes, in advance, as a
-database user such as the built-in admin:
+An external user cannot receive grants directly. For ingestion to create a
+table or add a column, name one of its mapped QuestDB groups as the grant
+recipient with [`owned_by`](/docs/connect/clients/connect-string/#owned-by),
+for example `owned_by=fxIngest`. This needs QuestDB Enterprise 4.2.2 or later
+and the Java client 1.3.13 or later. The service needs `CREATE TABLE` for a
+new table or `ADD COLUMN` on an existing table through its groups. To write
+without `owned_by`, create the table and all the columns the service writes
+in advance, as a database user such as the built-in admin:
 
 ```questdb-sql title="Create the table that the service ingests into"
 CREATE TABLE fx_trades (

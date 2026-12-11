@@ -366,6 +366,34 @@ apply, but the browser check does. In a replicated cluster, upgrade replicas
 before the primary, so that they can handle live views created on the upgraded
 primary.
 
+QuestDB Enterprise 4.2.2 also changes table and column auto-creation for QWP
+senders that authenticate as
+[external (OIDC) users](/docs/security/oidc/#user-permissions). When QWP
+creates a table or adds a column, the creator normally receives
+[owner grants](/docs/security/rbac/#owner-grants) on it, but an external user
+cannot receive grants directly. Before 4.2.2, QWP could add a column for an
+external user without issuing those grants. From 4.2.2, to create a table or
+add a column, the sender must name one of the user's mapped QuestDB groups
+with [`owned_by`](/docs/connect/clients/connect-string/#owned-by), and that
+group receives the grants.
+
+After the upgrade, such a sender can still connect and write to existing
+columns without `owned_by`, but the first batch that needs a new table or
+column fails with `SECURITY_ERROR`. By default, this stops the Java sender,
+not just the batch.
+
+- **Before upgrading.** Create the tables and columns these senders need, and
+  grant `INSERT` on new tables to the users' mapped groups.
+- **To auto-create after the upgrade.** Use the Java client 1.3.13 or later,
+  the only client that supports `owned_by`. Once every node in the sender's
+  `addr` runs Enterprise 4.2.2 or later, set `owned_by` to one of the user's
+  mapped groups. Do not set it before then: earlier versions ignore
+  `owned_by`, and the Java sender does not send data to a node that does not
+  confirm the name. The user also needs `CREATE TABLE` for new tables, or
+  `ADD COLUMN` on each table that gains columns, through any of its groups.
+  Senders that cannot set `owned_by` must keep using pre-created tables and
+  columns.
+
 ### Upgrading to 4.2.1 {#upgrading-to-420}
 
 QuestDB Enterprise 4.2.1 adds

@@ -107,6 +107,7 @@ using custom headers.
 | `X-QWP-Max-Version` | No       | Maximum QWP version the client supports (positive integer). Defaults to 1 if absent. |
 | `X-QWP-Client-Id`   | No       | Free-form client identifier (e.g., `java/1.0.2`, `zig/0.1.0`).                      |
 | `X-QWP-Request-Durable-Ack` | No | Durable-ack tiers to request: `local`, `replicated`, `local,replicated`, or `true` (the original value, same as `replicated`). See [Durable acknowledgement](#durable-acknowledgement). |
+| `X-QWP-Owned-By` | No | Percent-encoded UTF-8 name of the user, group, or service account to receive grants on auto-created tables and columns. QuestDB Enterprise only. See [Auto-create grants](#owner-of-auto-created-tables). |
 
 **Server response headers:**
 
@@ -115,6 +116,7 @@ using custom headers.
 | `X-QWP-Version`        | The QWP version selected for this connection.                                                                                                                                                                                                                              |
 | `X-QWP-Max-Batch-Size` | Server's effective per-message payload cap in bytes, computed as `min(http.recv.buffer.size − 14, 16 MiB)` (the protocol ceiling clamped by the actual WebSocket recv buffer minus the worst-case frame header). Clients should size batches to stay under this value. Absent on servers older than the introduction of this header — clients fall back to their locally configured byte budget. |
 | `X-QWP-Durable-Ack`    | The granted durable-ack tiers: `local`, `replicated`, or `local,replicated`, or `enabled` for a `true` request. Sent only when the client opted in via `X-QWP-Request-Durable-Ack` *and* the server can grant every requested tier. Absent in every other case. |
+| `X-QWP-Owned-By`       | The grant recipient, in the canonical encoding described in [Auto-create grants](#owner-of-auto-created-tables). Sent only when the client supplied a name and the server accepted it. |
 
 The server selects the version as `min(clientMax, serverMax)`. The selected
 version is never higher than either side's maximum. The server may also
@@ -157,6 +159,56 @@ one on its next connect, such as a reconnect or a failover. The Java client
 client 6.1.0 or later can request and renew tokens with a token provider for
 this; see [Rotating bearer tokens](/docs/security/oidc/#rotating-bearer-tokens).
 
+### Grants on auto-created tables and columns {#owner-of-auto-created-tables}
+
+The `X-QWP-Owned-By` request header carries the
+[`owned_by`](/docs/connect/clients/connect-string/#owned-by) connect-string
+option (QuestDB Enterprise 4.2.2 or later). Like SQL
+[`OWNED BY`](/docs/query/sql/create-table/#owned-by), it directs all
+permissions on each auto-created table or column, with the `GRANT` option,
+to the named user, group, or service account instead of the creator.
+QuestDB stores no owner: the entity named in `owned_by` receives ordinary
+grants, which can be revoked like any other.
+
+- **Encoding.** The value is the name as UTF-8, percent-encoded as in
+  [RFC 3986](https://datatracker.ietf.org/doc/html/rfc3986#section-2.1): the
+  unreserved characters `A`–`Z`, `a`–`z`, `0`–`9`, `-`, `.`, `_`, and `~`
+  stay as they are, and every other byte becomes `%XX`, with upper-case hex
+  digits. `+` stands for itself, not for a space. The server reads the
+  `qwp_owned_by` query parameter only when the request header is absent.
+  URL-encode the name in the query parameter (for example, with `encodeURIComponent()`).
+- **Confirmation.** The server checks the name before completing the upgrade,
+  by the rules of `OWNED BY`. A local principal may name itself or one of its
+  groups; an external user may name only one of its groups. The built-in
+  admin may name any existing group, local user, or service account. The
+  `101` response echoes the accepted name in `X-QWP-Owned-By`, in the header
+  encoding above. If your client can read the upgrade response headers,
+  check the echo whether you sent the name by header or by query parameter.
+  If it is absent or names another recipient, fail the connection before
+  sending data. Report an `owned_by` negotiation failure even if another host
+  returned `421`: the host that returned `101` accepts writes, so the endpoint
+  walk found a primary.
+- **Browser clients.** Browser JavaScript cannot set the request header or
+  read the `101` response headers. The server-info frame does not report the
+  accepted owner either. Even if a browser sends `qwp_owned_by`, a successful
+  upgrade does not confirm the owner: an older server can ignore the parameter
+  and still accept the connection. If the grants must go to a specific
+  recipient, use a client that can verify the response header.
+- **Refusal.** A malformed value gets `400 Bad Request`. A server that
+  recognizes the header returns `403 Forbidden` if the principal may not name
+  the recipient or if the server cannot issue grants (open source or Enterprise
+  with access control disabled). Like a failed authentication, the `403` ends
+  the endpoint walk. Both responses carry the reason as a `text/plain` body.
+- **Each auto-create.** The server checks the name again before creating
+  each table or column. If the principal may no longer name the recipient, the
+  batch fails with `SECURITY_ERROR` and that table or column is not created.
+  The same applies when an [external user](/docs/security/oidc/#user-permissions)
+  named no group: it cannot receive grants directly. If another connection
+  creates the table or column first, this one writes to the existing schema
+  instead. While the other connection still holds the name of a table it is
+  creating, the server refuses the batch with `WRITE_ERROR`, which a client
+  retries.
+
 ## Client lifecycle
 
 The end-to-end shape of a QWP client session, before the encoding details:
@@ -169,8 +221,11 @@ The end-to-end shape of a QWP client session, before the encoding details:
    - Authentication header (`Authorization: Basic …` or `Authorization: Bearer …`).
    - `X-QWP-Request-Durable-Ack: <tiers>` — optional, opt-in for durable
      acks: `local`, `replicated`, `local,replicated`, or `true`.
-2. **Verify the upgrade.** On `101 Switching Protocols`, read the response
-   headers:
+   - `X-QWP-Owned-By: <owner>` — optional, the percent-encoded name of the
+     grant recipient for auto-created tables and columns (Enterprise). See
+     [Auto-create grants](#owner-of-auto-created-tables).
+2. **Verify the upgrade.** If your client can inspect the upgrade response,
+   check these headers on `101 Switching Protocols`:
    - `X-QWP-Version` — the version the connection runs on. Use it for the
      `version` byte in every outgoing message header. Reject the connection
      if it's outside the range your client supports.
@@ -178,6 +233,9 @@ The end-to-end shape of a QWP client session, before the encoding details:
      you opted in. It must name exactly the requested tiers (`enabled` for
      `true`). If you opted in and this header is absent or different, fail the
      connection (don't silently wait for acks the server will never send).
+   - `X-QWP-Owned-By` — if you requested an owner, fail the connection unless
+     this header names that owner. Browser JavaScript cannot perform this
+     check, even when it sends `qwp_owned_by`.
    - `X-QWP-Max-Batch-Size` (optional, older servers omit it) — server's
      effective per-message payload cap in bytes. Clients should clamp their
      batch-size triggers to fit under this value (a safety margin of ~10%
@@ -1240,6 +1298,19 @@ Key behaviors:
   [Authentication failures and token providers](/docs/connect/wire-protocols/qwp-client-behavior/#authentication-failures-and-token-providers).
 - **`421 + X-QuestDB-Role`** is a role reject: transient if the role is
   `PRIMARY_CATCHUP`, topology-level otherwise.
+- **An unconfirmed `owned_by` fails Java startup.** If a `101` response
+  omits `X-QWP-Owned-By` or names a different recipient, Java rejects that
+  endpoint and continues the same endpoint walk. If no endpoint confirms the
+  requested name, the failure is terminal before the first successful
+  connection, whatever the `initial_connect_retry` mode. With `async`, it
+  reaches the error handler and stops the sender. A live sender that has
+  connected before instead retries with backoff, without sending data until an
+  endpoint confirms the requested name. An orphan drainer instead uses a
+  [bounded capability-gap budget](/docs/connect/wire-protocols/qwp-client-behavior/#orphan-capability-gaps),
+  then preserves the queued data but marks the directory `.failed` and stops
+  replay. This also applies to reconnects after a successful orphan connection.
+  See [Auto-create grants](/docs/connect/clients/connect-string/#owned-by) for
+  configuration and [replay recovery](/docs/connect/clients/connect-string/#owned-by-replay).
 - **Other upgrade errors are transient** in the Java, C, C++, Rust, and Python
   clients and feed into the reconnect loop, including `404`, `426`, `503`,
   generic 4xx/5xx, TCP/TLS failures, mid-stream send/recv errors, and an
