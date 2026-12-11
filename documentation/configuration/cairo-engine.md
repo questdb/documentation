@@ -350,7 +350,7 @@ writers.
 ## Out-of-order (O3) ingestion
 
 These settings control out-of-order buffering, partition splits and the
-opt-in [merge-append layout](/docs/concepts/merge-append-partitions/).
+[merge-append layout](/docs/concepts/merge-append-partitions/).
 Buffer size adjusts to the shape of incoming data within the configured bounds.
 
 ### cairo.o3.column.memory.size
@@ -407,9 +407,9 @@ Target folder count for all WAL partitions and the latest non-WAL partition, fal
 
 ### cairo.o3.partition.merge.append.enabled
 
-**Default**: `false`; **Reloadable**: no
+**Default**: `true`; **Reloadable**: no
 
-Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for WAL tables to reduce copying during backdated writes.
+Enables [merge-append partitions](/docs/concepts/merge-append-partitions/) for partitioned WAL tables to reduce copying during backdated writes. Enabled by default from QuestDB 10.3.0 (`false` in QuestDB 10.1.0, 10.2.0, and QuestDB Enterprise 4.1.0 through 4.2.2).
 
 ### cairo.o3.partition.merge.append.frame.cache.size
 
