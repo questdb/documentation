@@ -288,8 +288,9 @@ each base commit to disk separately instead of batching several commits
 together. If write throughput matters more than cheap late-row repairs, set
 this to `false` before creating the view.
 
-Versions before QuestDB 10.3.0 and Enterprise 4.2.2 can't open views with these
-keys. See [Upgrading live views](/docs/operations/upgrade/#live-views-10-3)
+QuestDB 10.2.0 reads these keys as ordinary deduplication keys and silently
+merges view rows that share a timestamp and symbol. See
+[Downgrading from 10.3.0](/docs/operations/upgrade/#downgrading-from-1030)
 before rolling back.
 
 ## Partition compaction
