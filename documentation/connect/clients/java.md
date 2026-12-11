@@ -41,7 +41,9 @@ Key capabilities:
 - **Ingestion**: column-oriented batched writes with automatic table creation,
   schema evolution, and optional store-and-forward durability.
 - **Querying**: streaming SQL result sets, DDL/DML execution, bind parameters,
-  async [`Completion`](#completion) handles, and byte-credit flow control.
+  [server-side paging](#paging-results), row counts, execution statistics,
+  SQL error positions, async [`Completion`](#completion) handles, and
+  byte-credit flow control.
 - **Failover**: multi-endpoint connections with automatic reconnect across
   rolling upgrades and primary migrations.
 
@@ -1243,22 +1245,24 @@ the SQL has any — then call `submit()` to run it:
 
 | Method | Required | Sets |
 |--------|----------|------|
-| `sql(CharSequence)` | yes | The SQL text. Copied internally, so you can reuse or change your source string after `submit()`. |
 | `binds(QwpBindSetter)` | no | A callback that fills in the query's `$1`, `$2`, … parameters (see [Bind parameters](#bind-parameters)). |
 | `handler(QwpColumnBatchHandler)` | yes | A callback that receives the query's row batches and its outcome (see [Result handler](#result-handler)). |
+| `options(QwpQueryOptions)` | no | Per-query paging and metadata requests (see [Query options](#query-options)). Copies the values; `null` restores the defaults. |
+| `sql(CharSequence)` | yes | The SQL text. Copied internally, so you can reuse or change your source string after `submit()`. |
 
 - **`submit()`** sends the query and returns a [`Completion`](#completion) you
   use to wait for it. It throws if the SQL or handler is missing, or if this
   `Query`'s previous query is still running.
-- **`abandon()`** clears the SQL, binds, and handler without sending anything —
-  use it to back out of a query you started building.
+- **`abandon()`** clears the SQL, binds, handler, and options without sending
+  anything. Use it to back out of a query you started building.
 
 - **`close()`** returns the handle's pooled query client. Use
   try-with-resources.
 
 A borrowed `Query` runs one query at a time. To run several at once, borrow one
 handle per query; the [query pool](#the-connection-pool) runs up to
-`queryPoolMax` in parallel.
+`queryPoolMax` in parallel. Do not change the handle's SQL, binds, or handler
+until `await()` returns. Options are copied separately, as described below.
 
 ### `Completion`
 
@@ -1273,13 +1277,184 @@ cancelled.
 | `cancel()` | `void` | Asks the server to stop the query; safe to call more than once. The handler then sees `onError` with a cancel status, and `await()` throws `QueryException`. |
 | `isDone()` | `boolean` | `true` once the query has finished — succeeded, failed, or been cancelled. |
 
-`QueryException.getStatus()` returns the QWP status code the server sent (see
-[Query error status codes](#query-errors)). `0` means the failure was
-client-side — for example, the connection dropped before the server replied.
+`QueryException.getStatus()` returns the QWP status code (see
+[Query error status codes](#query-errors)). `0` indicates a failure raised by
+the facade, such as an unexpected worker exception. Some client-side failures,
+including unsupported paging, use `INTERNAL_ERROR` (`0x06`) instead.
+`getPosition()` exposes a requested [SQL error position](#query-errors).
 
 `await()` returns (or throws) only after the handler's final callback —
 `onEnd`, `onError`, or `onExecDone` — has run, so whatever state that callback
 set is visible by the time `await()` returns.
+
+### Query options
+
+`QwpQueryOptions` controls the result window and requests metadata without
+changing the SQL text. It requires Java client **1.3.13 or later**. Paging,
+row counts, execution statistics, and SQL error positions are supported by
+QuestDB **10.3.0 or later**, advertised through `CAP_QUERY_DETAILS`.
+
+The fluent setters are:
+
+- `countRows(boolean)`: request the full SQL result count before applying the
+  row window. Default: `false`.
+- `errorPosition(boolean)`: request a separate character position for SQL
+  errors. Default: `false`. See [Query errors](#query-errors).
+- `maxRows(long)`: stream at most this many rows after skipping. Default:
+  `Long.MAX_VALUE` (unbounded). `0` returns the schema without data rows.
+- `resetSymbolDict(boolean)`: reset the connection-scoped SYMBOL dictionary
+  before the query, limiting it to this query's symbols. Default: `false`.
+  Requires `CAP_QUERY_FLAGS`; ignored when the server does not advertise it.
+- `skipRows(long)`: omit this many rows from the start of the SQL result.
+  Default: `0`.
+- `stats(boolean)`: request execution statistics, including whether the
+  filter used JIT compilation. Default: `false`. Reported only on success.
+
+`skipRows` and `maxRows` must be non-negative; a negative value throws
+`IllegalArgumentException`. A new options instance leaves the existing query
+behavior and wire format unchanged. `clear()` restores all defaults, and
+`copyFrom(other)` copies another instance's values (`null` restores defaults).
+
+`Query.options(options)` copies the values immediately. They apply to every
+`submit()` on that handle until replaced, cleared with `options(null)`, or
+reset by `abandon()`. Each submission takes its own snapshot, so preparing
+options for the next page cannot change an in-flight query. After changing an
+options instance, call `q.options(options)` again to apply it. Options are not
+thread-safe; do not mutate the same instance from multiple threads.
+
+:::note Older servers and failover
+
+If the server does not advertise `CAP_QUERY_DETAILS`, a non-default
+`skipRows` or `maxRows` fails the query before it is sent, with
+`INTERNAL_ERROR` (`0x06`), rather than silently streaming every row. The
+handler receives `onError`, and `Completion.await()` throws `QueryException`.
+
+Requests for only counts, statistics, or error positions still run on older
+servers, but without those details. The client retains the original options
+on failover and checks the new server's capabilities before each retry.
+
+:::
+
+### Paging results
+
+Use `skipRows` and `maxRows` to retrieve a page without transferring the rest
+of the result. This example requests rows 101 through 150, then 151 through
+200, from the `trades` table used in the quick start. A page contains fewer
+rows if the result ends before its upper bound:
+
+```java title="Read two pages with counts and execution statistics"
+import io.questdb.client.QuestDB;
+import io.questdb.client.Query;
+import io.questdb.client.cutlass.qwp.client.QwpColumnBatch;
+import io.questdb.client.cutlass.qwp.client.QwpColumnBatchHandler;
+import io.questdb.client.cutlass.qwp.client.QwpQueryDetails;
+import io.questdb.client.cutlass.qwp.client.QwpQueryOptions;
+
+QwpQueryOptions page = new QwpQueryOptions()
+        .skipRows(100)
+        .maxRows(50)
+        .countRows(true)
+        .stats(true)
+        .errorPosition(true);
+
+QwpColumnBatchHandler pageHandler = new QwpColumnBatchHandler() {
+    @Override
+    public void onBatch(QwpColumnBatch batch) {
+        batch.forEachRow(row -> System.out.printf(
+            "%d %s %.4f%n", row.getLongValue(0),
+            row.getSymbol(1), row.getDoubleValue(2)));
+    }
+
+    // Required abstract methods; the detailed overloads below handle them.
+    @Override public void onEnd(long totalRows) {}
+    @Override public void onError(byte status, String message) {}
+
+    @Override
+    public void onEnd(long requestId, long totalRows, QwpQueryDetails details) {
+        System.out.println("Rows streamed: " + totalRows);
+        if (details.hasRowCount()) {
+            System.out.println("Full result count: " + details.getRowCount());
+        }
+        if (details.hasStats()) {
+            System.out.println("Execution ns: " + details.getExecuteNanos());
+        }
+    }
+
+    @Override
+    public void onError(long requestId, byte status, String message,
+                        int position) {
+        if (position >= 0) {
+            System.err.println("SQL error at character " + position);
+        }
+        System.err.printf("error: 0x%02X %s%n", status & 0xFF, message);
+    }
+};
+
+try (QuestDB db = QuestDB.connect("ws::addr=localhost:9000;");
+     Query q = db.borrowQuery()) {
+    q.sql("SELECT timestamp, symbol, price FROM trades "
+          + "ORDER BY timestamp, symbol")
+     .handler(pageHandler);
+
+    q.options(page).submit().await();
+    page.skipRows(150);
+    q.options(page).submit().await();
+}
+```
+
+As with other `await()` examples, the enclosing method must declare or handle
+`InterruptedException`. Use a deterministic `ORDER BY` for paging, adding a
+unique tie-breaker if the ordering columns can repeat. Each page executes the
+SQL again; separate submissions do not share a snapshot, so concurrent writes
+can change which rows fall into later pages.
+
+The window applies to the SQL result, including any SQL `LIMIT`, not to the
+underlying table. If the offset is past the end, the result contains no data
+rows. With `maxRows(0)`, `onBatch` receives a zero-row batch containing the
+schema: read `getColumnCount()`, `getColumnName(col)`, and
+`getColumnWireType(col)`. Combining it with `countRows(true)` also requests the
+full result count.
+
+### Query details
+
+On success, `QwpQueryDetails` reaches
+`onEnd(long requestId, long totalRows, QwpQueryDetails details)` for a result
+set, or `onExecDone(long requestId, short opType, long rowsAffected,
+QwpQueryDetails details)` for [DDL/DML](#ddl-and-dml-statements).
+
+`totalRows` is the number of rows streamed for this request, bounded by the
+page size. `details.getRowCount()` is the full SQL result count, including
+rows skipped or left out of the page. Request it with `countRows(true)` and
+check `hasRowCount()` before reading it. Counting can require the server to
+scan the remaining results without transmitting them, delaying completion.
+A SQL `LIMIT` still bounds this count. Statements that do not produce a result
+set report no full-result count; their affected-row count remains in
+`rowsAffected`.
+
+| Accessor | Meaning |
+|----------|---------|
+| `getClientWaitNanos()` | Time waiting for the client to read results or grant credit. Part of execution time. |
+| `getCompileNanos()` | SQL compilation time. Zero for a cached compiled query. Part of execution time. |
+| `getCountNanos()` | Time counting rows outside the window. Zero if counting was not requested or needed no extra work. Part of execution time. |
+| `getExecuteNanos()` | Total server elapsed time from request arrival to the last frame, including compilation, counting, and client wait. |
+| `getRowCount()` | Full SQL result count, before applying the options' row window. |
+| `hasRowCount()` | Whether the server reported a full result count. |
+| `hasStats()` | Whether the server reported execution statistics. |
+| `isJitCompiled()` | Whether the query filter ran as JIT-compiled native code. |
+
+All timing values are in **nanoseconds**. Check `hasStats()` before reading
+them or `isJitCompiled()`. Absent counts and timings return `-1`;
+`isJitCompiled()` returns `false` when statistics are absent. A failed query
+reports no `QwpQueryDetails`.
+
+:::warning Callback lifetime
+
+`details` is never `null`, but it is pooled and valid only during its callback.
+Copy any scalar values you need to retain into application-owned state. Do not
+store the `QwpQueryDetails` reference for use after the callback or after
+`await()` returns.
+
+:::
 
 ### Bind parameters
 
@@ -1366,8 +1541,9 @@ status. If the query finished first, `await()` returns normally.
 
 ### Result handler
 
-The handler interface is unchanged from the lower-level
-[`QwpQueryClient`](#qwpqueryclient-low-level-primitive):
+The facade and the lower-level
+[`QwpQueryClient`](#qwpqueryclient-low-level-primitive) use the same
+`QwpColumnBatchHandler` interface:
 
 ```java
 import io.questdb.client.cutlass.qwp.client.QwpColumnBatch;
@@ -1393,6 +1569,21 @@ new QwpColumnBatchHandler() {
     }
 };
 ```
+
+The client calls the most detailed terminal overload:
+
+- `onEnd(long requestId, long totalRows, QwpQueryDetails details)` for a
+  successful result set.
+- `onError(long requestId, byte status, String message, int position)` for a
+  query failure, including client-side failures.
+- `onExecDone(long requestId, short opType, long rowsAffected,
+  QwpQueryDetails details)` for successful DDL/DML.
+
+By default, each delegates to the existing request-ID overload, then to the
+shorter callback, so existing handlers keep working. Overriding a detailed
+method replaces that delegation; simpler methods do not also fire for the
+same event. You must still implement the abstract `onEnd(long)` and
+`onError(byte, String)` methods, as in the [paging example](#paging-results).
 
 The `QwpColumnBatch` object is valid only during the `onBatch` callback.
 Copy values out if you need them after the callback returns.
@@ -1461,14 +1652,16 @@ Alternatively, extract individual elements in SQL (e.g.,
 
 Non-SELECT statements (CREATE TABLE, INSERT, UPDATE, ALTER, DROP, TRUNCATE)
 go through the same `submit()` path. The server replies with `EXEC_DONE`
-instead of result batches; override the `onExecDone(opType, rowsAffected)`
-callback:
+instead of result batches. Override `onExecDone(opType, rowsAffected)`, or
+its details-aware overload to read statistics requested with `stats(true)`:
 
-```java
+```java title="Execute DDL with timing information"
 try (Query q = db.borrowQuery()) {
     q.sql("CREATE TABLE trades ("
-          + "ts TIMESTAMP, symbol SYMBOL, side SYMBOL, price DOUBLE, amount DOUBLE"
+          + "ts TIMESTAMP, symbol SYMBOL, side SYMBOL, "
+          + "price DOUBLE, amount DOUBLE"
           + ") TIMESTAMP(ts) PARTITION BY DAY")
+     .options(new QwpQueryOptions().stats(true))
      .handler(new QwpColumnBatchHandler() {
          @Override public void onBatch(QwpColumnBatch batch) {}
          @Override public void onEnd(long totalRows) {}
@@ -1479,8 +1672,14 @@ try (Query q = db.borrowQuery()) {
          }
 
          @Override
-         public void onExecDone(short opType, long rowsAffected) {
-             System.out.printf("done: opType=%d rows=%d%n", opType, rowsAffected);
+         public void onExecDone(long requestId, short opType,
+                                long rowsAffected, QwpQueryDetails details) {
+             System.out.printf("done: opType=%d rows=%d%n",
+                 opType, rowsAffected);
+             if (details.hasStats()) {
+                 System.out.printf("Execution ns: %d%n",
+                     details.getExecuteNanos());
+             }
          }
      })
      .submit()
@@ -1489,7 +1688,8 @@ try (Query q = db.borrowQuery()) {
 ```
 
 `rowsAffected` reports the count for INSERT/UPDATE/DELETE. Pure DDL
-(CREATE, DROP, ALTER, TRUNCATE) reports 0.
+(CREATE, DROP, ALTER, TRUNCATE) reports 0. Statements without result sets
+ignore `skipRows` and `maxRows` and do not report a `getRowCount()` value.
 
 Because `await()` blocks until the terminal callback returns, you can
 safely sequence DDL → DML → SELECT:
@@ -1569,22 +1769,40 @@ the next borrow.
 
 Query errors surface in two places:
 
-1. The handler's `onError(byte status, String message)` callback fires
-   exactly once with the QWP status and server text.
-2. `Completion.await()` rethrows them as `QueryException`:
+1. The handler's `onError(long requestId, byte status, String message,
+   int position)` callback fires exactly once. Its default implementation
+   delegates to the older overloads (see [Result handler](#result-handler)).
+2. `Completion.await()` rethrows them as `QueryException`.
 
-```java
+Request SQL error positions with `errorPosition(true)`:
+
+```java title="Read a SQL error position from QueryException"
 try (Query q = db.borrowQuery()) {
-    q.sql(sql).handler(handler).submit().await();
+    q.sql("SELECT unknown_price FROM trades")
+     .options(new QwpQueryOptions().errorPosition(true))
+     .handler(handler)
+     .submit()
+     .await();
 } catch (QueryException e) {
-    if (e.getStatus() == 0) {
-        // client-side failure: transport drop before any server response
-    } else {
-        System.err.printf("server reported 0x%02X: %s%n",
-            e.getStatus() & 0xFF, e.getMessage());
+    System.err.printf("query failed: status=0x%02X %s%n",
+        e.getStatus() & 0xFF, e.getMessage());
+    if (e.getPosition() >= 0) {
+        System.err.println("SQL error at character " + e.getPosition());
     }
 }
 ```
+
+The callback's `position` and `QueryException.getPosition()` are the same
+zero-based Java `char` index into the SQL text, not a UTF-8 byte offset.
+When requested and supported, the server sends the position separately and
+leaves the `[position]` prefix out of the message. Otherwise, the message is
+unchanged and may contain that prefix.
+
+A position of `-1` (`QwpEgressMsgKind.NO_ERROR_POSITION`) means unavailable:
+it was not requested, the server does not support it, or the failure has no
+SQL position. Client-side failures and client-requested cancellation use
+`-1`; server-side query timeouts and server-side cancellation report `0`
+when positions are enabled.
 
 Status codes:
 
@@ -1592,7 +1810,7 @@ Status codes:
 |--------|-----------------|---------------------------------------------------|
 | `0x03` | SCHEMA_MISMATCH | Bind parameter type incompatible with placeholder |
 | `0x05` | PARSE_ERROR     | SQL syntax error or malformed message             |
-| `0x06` | INTERNAL_ERROR  | Server-side execution failure                     |
+| `0x06` | INTERNAL_ERROR  | Server execution failure or a client-reported query failure, such as unsupported paging |
 | `0x08` | SECURITY_ERROR  | Authorization failure                             |
 | `0x0A` | CANCELLED       | Query terminated by `Completion.cancel()`         |
 | `0x0B` | LIMIT_EXCEEDED  | Protocol limit hit                                |
@@ -1601,15 +1819,9 @@ Errors can arrive before any data (parse failure) or mid-stream (storage
 failure, server shutdown). When `onError` is called, no more data arrives
 for that query.
 
-`onError(long requestId, byte status, String message)` is a
-correlation-aware overload — the request id matches
-`QwpColumnBatch.requestId()` from any prior `onBatch`. Similarly,
-`onEnd(long requestId, long totalRows)`,
-`onExecDone(long requestId, short opType, long rowsAffected)`, and
-`onFailoverReset(long requestId, QwpServerInfo newNode)` are
-default-method overloads of the corresponding completion callbacks; all
-default to the shorter signatures, so existing handlers compile
-unchanged.
+The `requestId` in terminal callbacks and
+`onFailoverReset(long requestId, QwpServerInfo newNode)` matches
+`QwpColumnBatch.requestId()` from any prior `onBatch` for that request.
 
 #### Diagnostics surface
 
@@ -1617,7 +1829,8 @@ What is and isn't carried on `onError`:
 
 | Diagnostic | Surfaced? |
 |------------|-----------|
-| Request id | Yes — `requestId` argument on the 3-arg overload. Also available mid-stream on `QwpColumnBatch.requestId()`. `-1` when the failure is raised before a request was assigned (closed client, bind-encode failure, latched terminal failure from a prior generation). |
+| Request id | `requestId` argument on the request-ID overloads. Also available mid-stream on `QwpColumnBatch.requestId()`. `-1` when the failure is raised before a request was assigned (closed client, bind-encode failure, latched terminal failure from a prior generation). |
+| SQL error position | `position` on the four-argument `onError`, and `QueryException.getPosition()`. Requires `errorPosition(true)` and server support; `-1` when unavailable. |
 | Failing SQL | Not surfaced. Stash the string at the submit site if you need it on `onError`. |
 | Bind index (for `SCHEMA_MISMATCH`) | Not structurally surfaced. May be embedded in the free-form `message`; format is not part of the protocol contract. |
 | Message stability | `message` is server-supplied free-form text, not localized. Wording is not guaranteed across server releases — pattern-match on `status` instead. |
@@ -1932,14 +2145,26 @@ try (Sender sender = Sender.builder(Sender.Transport.WEBSOCKET)
 
 ### `QwpQueryClient` (low-level primitive)
 
-```java
+```java title="Execute a paged query without the pool"
 import io.questdb.client.cutlass.qwp.client.QwpQueryClient;
+import io.questdb.client.cutlass.qwp.client.QwpQueryOptions;
+
+QwpQueryOptions options = new QwpQueryOptions()
+        .maxRows(50)
+        .countRows(true);
 
 try (QwpQueryClient client = QwpQueryClient.newPlainText("localhost", 9000)) {
     client.connect();
-    client.execute(sql, handler);
+    client.execute(sql, handler, options);
 }
 ```
+
+`execute()` blocks until the query finishes and reports the outcome through
+the handler. Use `execute(sql, handler)` without options, or
+`execute(sql, binds, handler, options)` to combine options with a
+`QwpBindSetter`. The client reads the option values when `execute()` starts.
+The [options](#query-options), [details](#query-details), and
+[callback](#result-handler) contracts are the same as for the facade.
 
 This is the path the `QuestDB` facade uses internally. Direct usage gives
 you explicit control over `connect()` timing, per-query `withInitialCredit`
@@ -2107,10 +2332,8 @@ try (QuestDB db = QuestDB.builder()
                         row.getDoubleValue(3)));
                 }
 
-                // `onEnd(long)` and `onError(byte, String)` are the
-                // interface's abstract methods and must be implemented even
-                // when you only use the requestId overloads below, which are
-                // `default` and fire when queries are multiplexed.
+                // Required abstract methods. The request-ID overloads
+                // below handle completion and errors.
                 @Override
                 public void onEnd(long totalRows) { }
 
