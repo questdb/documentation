@@ -64,6 +64,24 @@ All ports are optional, you can pick only the ones you need. For example, it is
 enough to expose `8812` if you only plan to use
 [Postgres wire protocol](/docs/connect/compatibility/pgwire/overview/).
 
+#### Access the Web Console on a remote VM
+
+For a private evaluation on a remote VM, publish the HTTP port to the VM's
+loopback interface with `-p 127.0.0.1:9000:9000`. From your workstation, forward
+that port over SSH:
+
+```shell
+ssh -N -L 127.0.0.1:9000:127.0.0.1:9000 user@your-vm
+```
+
+Keep the SSH session open and visit `http://127.0.0.1:9000` on your workstation.
+This forwards the Web Console and REST API. You can leave the other QuestDB
+ports unpublished if you only need these interfaces.
+
+For a browser-based example with private HTTPS, see the
+[QuestDB recipe on Weeny Cloud](https://weeny.cloud/recipes/questdb), which
+imports a sample CSV and charts one-minute averages in the Web Console.
+
 ### `-v` parameter to mount storage
 
 This parameter will make a local directory available to QuestDB Docker
