@@ -1577,6 +1577,30 @@ try (Query q = db.borrowQuery()) {
 }
 ```
 
+### Service accounts
+
+In QuestDB Enterprise, `ASSUME SERVICE ACCOUNT` makes the later queries of a
+`Query` handle run as the service account, across reconnects and failover,
+until `EXIT SERVICE ACCOUNT` or `close()`:
+
+```java
+try (Query q = db.borrowQuery()) {
+    q.sql("ASSUME SERVICE ACCOUNT reporting_app").handler(ddlHandler).submit().await();
+    q.sql("SELECT * FROM trades").handler(selectHandler).submit().await();
+}
+```
+
+- The client names the account with every query. QuestDB checks with each query
+  that the user may still assume it. When the grant is revoked, or the account
+  is dropped or disabled, that query fails, and the handle runs as the user
+  again.
+- Every handle starts as the user: closing it discards the account.
+- The low-level `QwpQueryClient` reports the account as `getServiceAccount()`,
+  and `setServiceAccount()` sets it without SQL.
+- This needs a QuestDB release that speaks QWP version 3. With an older one,
+  `ASSUME SERVICE ACCOUNT` lasts for one connection, and a query that runs as a
+  service account fails before it is sent.
+
 ### Flow control
 
 For large result sets, byte-credit flow control prevents the server from

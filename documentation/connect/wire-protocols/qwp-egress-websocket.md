@@ -334,6 +334,8 @@ Client to server. Initiates a new query cursor.
 |                              with row_count = 1          |
 | (if using flags advertised by the server):               |
 |   query_flags:   varint      Optional trailer            |
+|   service_account: varint length, then UTF-8 bytes       |
+|                  If QUERY_FLAG_SERVICE_ACCOUNT (0x200)   |
 +----------------------------------------------------------+
 ```
 
@@ -377,6 +379,7 @@ apply, omit the trailer entirely to keep the baseline request layout.
 | `0x01` | `QUERY_FLAG_RESET_DICT` | `CAP_QUERY_FLAGS` | Reset the connection-scoped SYMBOL dictionary before running this query. |
 | `0x80` | `QUERY_FLAG_DESIGNATED_TIMESTAMP` | `CAP_QUERY_DETAILS` | Append the designated timestamp column index to [`RESULT_END`](#result_end-0x12). |
 | `0x100` | `QUERY_FLAG_OMIT_BINARY_VALUES` | `CAP_QUERY_DETAILS` | Send [empty values in place of BINARY payloads](#omitting-binary-values) in every batch. |
+| `0x200` | `QUERY_FLAG_SERVICE_ACCOUNT` | `CAP_QUERY_FLAGS`, version 3 | Run the query as the [service account](#service-accounts) it names, and report the account the connection runs as afterward. |
 
 The timestamp and BINARY flags work on either protocol version. Check the
 capabilities of each connection, including after failover. Without
@@ -389,6 +392,43 @@ varint bytes `80 03`.
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound
 [symbol dictionary](#symbol-dictionary) growth on a long-lived connection,
 which matters for BI-style workloads that run many queries over one session.
+
+Set `QUERY_FLAG_SERVICE_ACCOUNT` only on a connection that negotiated version
+3 with a server that advertises `CAP_QUERY_FLAGS`: servers that speak only
+version 1 don't know it. It adds the `service_account` field after
+`query_flags`: the UTF-8 byte length of the name as a varint, then its bytes.
+When `QUERY_FLAG_SKIP_ROWS` (`0x20`) or `QUERY_FLAG_MAX_ROWS` (`0x40`) is set
+too, their varints come first.
+
+### Service accounts
+
+With `QUERY_FLAG_SERVICE_ACCOUNT`, each query names the service account it runs
+as, the way HTTP `/exec` applies the `qdbServiceAccount` cookie to every
+request. Service accounts are a QuestDB Enterprise feature: the open-source
+server accepts the empty name and refuses any other.
+
+- A name makes the server assume that account for the query, as
+  `ASSUME SERVICE ACCOUNT` does, and check again that the user may assume it.
+  If the user may not, because the grant was revoked or the account was
+  dropped or disabled, the query fails with a `QUERY_ERROR`, and the
+  connection runs as the user.
+- An empty name runs the query as the account the connection opened as. That
+  is the user, unless the `qdbServiceAccount` cookie of a browser's
+  cookie-authenticated upgrade made the connection open as a service account,
+  which the server then checks the same way. A WebSocket can't clear that
+  cookie as an `/exec` response does, so on such a connection
+  `EXIT SERVICE ACCOUNT` lasts until the next query that names no account.
+- `RESULT_END`, `EXEC_DONE`, and `QUERY_ERROR` end with the account the
+  connection runs as after the query, in the same encoding, empty for the
+  user. `ASSUME SERVICE ACCOUNT` and `EXIT SERVICE ACCOUNT` change it, and so
+  does a failed check. A `QUERY_ERROR` for a request the server rejected
+  before reading its `query_flags` has no trailers.
+
+A client that sends the reported account with its next query keeps it on every
+connection it opens, across reconnects and failover, and a pool that sends the
+empty name with the first query of each lease starts every borrower as the
+account its connection opened as. Without the flag, `ASSUME SERVICE ACCOUNT`
+lasts for the rest of the connection, and the server reports nothing.
 
 ### Concurrency
 
@@ -485,6 +525,7 @@ Server to client. Signals successful end of stream.
 |   row_count: varint       If QUERY_FLAG_COUNT_ROWS       |
 |   stats block             If QUERY_FLAG_STATS            |
 |   designated_timestamp: i32   If requested (0x80)        |
+|   service_account          If requested (0x200)          |
 +----------------------------------------------------------+
 ```
 
@@ -499,6 +540,9 @@ or `-1` if the result has no designated timestamp. This matches the `timestamp`
 field of HTTP `/exec`, including for an empty result. A truncated index or a
 value outside `-1` through `2047` is a decode error. Without the flag, the
 field is absent. Neither `EXEC_DONE` nor `QUERY_ERROR` carries it.
+
+When `QUERY_FLAG_SERVICE_ACCOUNT` is set, `service_account` is the last field,
+see [Service accounts](#service-accounts).
 
 The header's `table_count` is `0`. After `RESULT_END`, the server has no
 further state for this `request_id` and the client may reuse it.
@@ -516,11 +560,16 @@ cancellation, server shutdown).
 | status:      uint8        See Status codes below         |
 | msg_length:  uint16       UTF-8 byte length              |
 | msg_bytes:   bytes        Human-readable error message   |
+| Optional trailers, in wire order:                        |
+|   position:  int32        If requested (0x04)            |
+|   service_account         If requested (0x200)           |
 +----------------------------------------------------------+
 ```
 
 The header's `table_count` is `0`. `QUERY_ERROR` is terminal: the client must
-not expect any further frames for this `request_id`.
+not expect any further frames for this `request_id`. A `QUERY_ERROR` for a
+request the server rejected before reading its `query_flags` has no trailers,
+whatever the request asked for.
 
 ## CANCEL (0x14)
 
@@ -568,6 +617,9 @@ UPDATE, ALTER, DROP, TRUNCATE, CREATE TABLE, CREATE MATERIALIZED VIEW). No
 | op_type:       uint8    Statement type discriminator     |
 | rows_affected: varint   Row count for INSERT/UPDATE;     |
 |                         0 for DDL                        |
+| Optional query details, in wire order:                   |
+|   stats block           If requested (0x08)              |
+|   service_account       If requested (0x200)             |
 +----------------------------------------------------------+
 ```
 
