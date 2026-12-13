@@ -46,6 +46,14 @@ to reject those writes instead of queueing them.
 Suspending and resuming share a single authorization, so a grant that allows
 one allows the other.
 
+:::note Live views
+
+`ALTER TABLE ... SUSPEND WAL` does not work on live views: it fails with
+`cannot modify live view`. To pause a live view, use
+[`ALTER LIVE VIEW SUSPEND WAL`](/docs/query/sql/alter-live-view-suspend-wal/).
+
+:::
+
 ## Examples
 
 Suspend a table and observe the effect through
@@ -99,5 +107,6 @@ which is reloadable and applies the same "hard suspend" from configuration.
 ## See also
 
 - [`ALTER TABLE RESUME WAL`](/docs/query/sql/alter-table-resume-wal/)
+- [`ALTER LIVE VIEW SUSPEND WAL`](/docs/query/sql/alter-live-view-suspend-wal/)
 - [`ALTER TABLE REBASE WAL`](/docs/query/sql/alter-table-rebase-wal/)
 - [Write-ahead log](/docs/concepts/write-ahead-log/)

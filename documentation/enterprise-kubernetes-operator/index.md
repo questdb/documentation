@@ -15,9 +15,9 @@ import { EnterpriseNote } from "@site/src/components/EnterpriseNote"
 
 :::warning Supported platforms
 
-The API is `questdb.io/v1alpha1` and may change between releases. Amazon EKS and
-Azure AKS are supported on the tested versions in the
-[support matrix](/docs/enterprise-kubernetes-operator/known-limitations/#supported-platforms-and-versions).
+The API is `questdb.io/v1alpha1` and may change between releases. Amazon EKS,
+Azure AKS, and Google Kubernetes Engine (GKE) Standard are supported on the
+tested versions in the [support matrix](/docs/enterprise-kubernetes-operator/known-limitations/#supported-platforms-and-versions).
 See [Support](/docs/enterprise-kubernetes-operator/support/) for support
 expectations.
 
@@ -31,8 +31,9 @@ status.
 You bring an existing object store. The operator has no cloud IAM or identity
 and performs no object-store I/O: it never creates, reads, or deletes buckets or
 containers. With static authentication, it reads the referenced Kubernetes
-Secret only to inject database pod configuration; ambient EKS IRSA avoids that
-static Secret. QuestDB database pods perform all object-store I/O.
+Secret only to inject database pod configuration. EKS IRSA and Workload Identity
+Federation for GKE avoid that static Secret. QuestDB database pods perform all
+object-store I/O.
 
 ## Choose your path
 
@@ -40,6 +41,8 @@ static Secret. QuestDB database pods perform all object-store I/O.
   [EKS onboarding guide](/docs/enterprise-kubernetes-operator/getting-started/aws/).
 - **Azure AKS:** follow the
   [AKS onboarding guide](/docs/enterprise-kubernetes-operator/getting-started/azure/).
+- **Google Kubernetes Engine:** follow the
+  [GKE onboarding guide](/docs/enterprise-kubernetes-operator/getting-started/gcp/).
 - **Shared install requirements:** see
   [Installation](/docs/enterprise-kubernetes-operator/installation/).
 - **Migrate an existing QuestDB:** follow the cloud-neutral

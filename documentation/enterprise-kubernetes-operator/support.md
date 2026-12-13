@@ -10,7 +10,7 @@ Before running any command, replace every `<angle-bracket>` value; an unreplaced
 ## Support scope
 
 - `questdb.io/v1alpha1` may change incompatibly between releases.
-- Amazon EKS and Azure AKS are supported only on the [tested version matrix](/docs/enterprise-kubernetes-operator/known-limitations/#supported-platforms-and-versions).
+- Amazon EKS, Azure AKS, and GKE Standard are supported only on the [tested version matrix](/docs/enterprise-kubernetes-operator/known-limitations/#supported-platforms-and-versions).
 - Only the latest release receives fixes; there are no backports.
 - Response times have no contractual SLA.
 

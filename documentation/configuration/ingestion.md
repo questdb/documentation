@@ -39,7 +39,8 @@ rejected.
 - **Reloadable**: no
 
 Table partition strategy for tables created automatically by ILP. Possible
-values are: `HOUR`, `DAY`, `WEEK`, `MONTH`, and `YEAR`.
+values are: `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`,
+`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, and `YEAR`.
 
 ### line.log.message.on.error
 

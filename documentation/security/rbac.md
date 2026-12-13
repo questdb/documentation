@@ -381,7 +381,7 @@ GRANT ASSUME SERVICE ACCOUNT trading_app TO developer;
 ASSUME SERVICE ACCOUNT trading_app;
 -- Now operating with trading_app's exact permissions
 -- Test what works and what doesn't...
-EXIT SERVICE ACCOUNT;
+EXIT SERVICE ACCOUNT trading_app;
 ```
 
 This makes service accounts ideal for applications where you need predictable,
@@ -799,7 +799,7 @@ GRANT ASSUME SERVICE ACCOUNT ingest_app TO developer;
 -- Developer can now switch context
 ASSUME SERVICE ACCOUNT ingest_app;
 -- ... debug with app's permissions ...
-EXIT SERVICE ACCOUNT;
+EXIT SERVICE ACCOUNT ingest_app;
 ```
 
 ### Access control on replicas {#replicas}

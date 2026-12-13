@@ -307,28 +307,33 @@ lists every option.
 
 QuestDB accepts a browser's WebSocket upgrade on its QWP routes, `/write/v4`
 and `/read/v1`, when the page has the same origin as QuestDB, or when the
-page's origin is listed in `qwp.browser.allowed.origins`. It treats a page as
-same-origin when the upgrade's `Origin` header matches its `Host` header. It
-rejects every other origin, which protects the server from cross-site
-WebSocket hijacking.
+page's origin is listed in `qwp.browser.allowed.origins`. The same-origin
+check compares `Origin` with the HTTP(S) scheme, host, and port of the
+upgrade. Rejecting other origins protects against cross-site WebSocket
+hijacking.
+
+QuestDB 10.3.0 and QuestDB Enterprise 4.2.2 added two HTTP request checks.
+The [HTTP browser origin list](/docs/configuration/http-server/#httpbrowserallowedorigins)
+applies to REST endpoints; listing an origin there does not allow QWP
+connections. The host check applies to every WebSocket upgrade when HTTP
+authentication is disabled. List custom names such as `questdb.example.com`
+or `questdb.monitoring` in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts),
+including when a proxy forwards the browser's `Host`. Otherwise the upgrade
+returns `403 Forbidden` even if the origin is allowed. Earlier releases have
+the QWP origin check but not these HTTP browser and host checks.
 
 :::warning Enable authentication before you expose QuestDB
 
-The origin check is not access control:
-
-- It covers only the QWP routes. `/exec` and QuestDB's other REST endpoints
-  do not check the origin: any web page can make a visitor's browser send them
-  a request, and without authentication QuestDB runs it.
-- It compares the `Origin` header with the `Host` header, so a DNS-rebinding
-  attack, which reaches QuestDB under the attacker's own host name, gets
-  through.
-- Clients other than browsers can leave out the `Origin` header or send any
-  value.
+The browser and host checks are not access control. Non-browser clients can
+omit `Origin` and `Sec-Fetch-Site` or send any header values. Browser checks
+also have [limits over plain HTTP](/docs/connect/compatibility/rest-api/#browser-requests-and-reverse-proxies).
 
 A reverse proxy or an allowed origin makes QuestDB reachable from wherever
 your application is. Without authentication, anyone who reaches it there can
-read, change, and drop every table, through `/exec` or a QWP query. QuestDB
-open source runs without authentication unless
+read, change, and drop every table, through the REST API's
+[`/execute`](/docs/connect/compatibility/rest-api/#execute) endpoint or a QWP
+query. QuestDB open source runs without authentication unless
 [`http.user` and `http.password`](/docs/configuration/http-server/#authentication)
 are set. Enable authentication before you expose QuestDB beyond a trusted
 network, and choose credentials as
@@ -366,11 +371,22 @@ Set `proxy_read_timeout` above QuestDB's own idle limit of 5 minutes. nginx
 otherwise closes a WebSocket that carries no traffic after 60 seconds, so the
 client reconnects every minute. See [Idle connections](#idle-connections).
 
-`/exec` is needed only for [session cookies](#session-cookies). When the proxy
-terminates TLS and reaches QuestDB over plain HTTP, set
-[`qwp.browser.tls.termination.enabled=true`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled)
-on QuestDB, or the `https://` origin fails the same-origin check. Enable it only
-when QuestDB's HTTP port is reachable through the proxy alone.
+The proxy forwards `/exec` only for [session cookies](#session-cookies),
+because the client's session bootstrap requests that path by default. `/exec`
+is the older name of the REST API's
+[`/execute`](/docs/connect/compatibility/rest-api/#execute) endpoint.
+
+When the proxy terminates TLS and reaches QuestDB over plain HTTP, set
+[`browser.tls.termination.enabled=true`](/docs/configuration/http-server/#browsertlsterminationenabled)
+so the page's HTTPS origin matches the forwarded `Host`. Enable this setting
+only when the trusted proxy is the sole route to every enabled HTTP listener,
+both main (default port 9000) and minimal (default port 9003). Using its
+deprecated QWP alias does not narrow that scope.
+
+Before QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the setting is
+[`qwp.browser.tls.termination.enabled`](/docs/configuration/qwp/#qwpbrowsertlsterminationenabled),
+and it affects only WebSocket upgrades. On those releases, the proxy must be
+the sole route to the main HTTP listener.
 
 QuestDB sets its session cookie, `qdb_session`, with `HttpOnly`,
 `SameSite=Strict`, and a 30-day `Max-Age`, and adds `Secure` only when it

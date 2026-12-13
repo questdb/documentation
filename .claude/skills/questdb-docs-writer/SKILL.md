@@ -542,6 +542,25 @@ auto-expands:
 
 Prefer this, or a plain link in the overview body, over duplicating an entry.
 
+## SHOW and meta functions sync
+
+`query/sql/show.md` has a "SHOW and meta functions" section that maps the
+metadata available from `SHOW` statements against the
+[meta functions](/docs/query/functions/meta/): a table of what both provide,
+then a list of what only `SHOW` provides and a list of what only meta functions
+provide. The intro of `query/functions/meta.md` summarizes the same split.
+
+**Whenever you add, remove, or rename a `SHOW` form or a meta function, update
+that section in the same change, without asking:**
+
+- A new metadata source that the other side also covers goes in the table.
+  Keep table rows alphabetical by the Metadata column.
+- One that only one side covers goes in the matching "Only ..." list.
+- When a new `SHOW` form or meta function closes a gap, move the entry from
+  its "Only ..." list into the table.
+- If the change shifts what only `SHOW` covers, update the `meta.md` intro
+  sentence and the `show.md` intro paragraph too.
+
 ## Configuration page format
 
 Configuration pages live under `documentation/configuration/`. Each subsystem
@@ -840,6 +859,8 @@ When reviewing a documentation page, check:
 - [ ] Section overview page updated for any added, removed, or renamed page,
       with section and item order matching `sidebars.js`
 - [ ] No overview heading renamed without checking inbound anchors first
+- [ ] `SHOW` / meta function changes reflected in the SHOW and meta functions
+      section of `show.md`
 - [ ] New config properties carry a real **Default** and **Reloadable** value,
       confirmed against `SHOW PARAMETERS` on a running server
 - [ ] New keywords/functions/types checked against `questdb/sql-parser` repo

@@ -366,7 +366,7 @@ TO 'market_data_2024'
 WITH FORMAT PARQUET PARTITION_BY MONTH;
 ```
 
-Partitioning requires a designated timestamp column in the source table or query result. Valid values: `NONE`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`.
+Partitioning requires a designated timestamp column in the source table or query result. Valid values: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`.
 
 For the full list of export options, see the [COPY-TO documentation](/docs/query/sql/copy/#options-1).
 

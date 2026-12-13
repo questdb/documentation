@@ -62,6 +62,7 @@ Tables can be partitioned by one of the following:
 - `WEEK`
 - `DAY`
 - `HOUR`
+- `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`
 
 ```questdb-sql title="Creating a table and partitioning by DAY"
 CREATE TABLE my_table(ts TIMESTAMP, symb SYMBOL, price DOUBLE) timestamp(ts)
