@@ -366,9 +366,9 @@ apply, but the browser check does. In a replicated cluster, upgrade replicas
 before the primary, so that they can handle live views created on the upgraded
 primary.
 
-QuestDB Enterprise 4.2.2 also changes table and column auto-creation for QWP
-senders that authenticate as
-[external (OIDC) users](/docs/security/oidc/#user-permissions). When QWP
+QuestDB Enterprise 4.2.2 also changes table and column auto-creation for
+**all QWP clients**, regardless of language or version, when they authenticate
+as [external (OIDC) users](/docs/security/oidc/#user-permissions). When QWP
 creates a table or adds a column, the creator normally receives
 [owner grants](/docs/security/rbac/#owner-grants) on it, but an external user
 cannot receive grants directly. Before 4.2.2, QWP could add a column for an

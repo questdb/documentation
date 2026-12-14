@@ -306,8 +306,8 @@ client reference.
 
 ### Grants on auto-created tables and columns {#owned-by}
 
-*Applies to: ingress. Available in the Java client 1.3.13 or later only, with
-QuestDB Enterprise 4.2.2 or later.*
+*Applies to: ingress. The `owned_by` option is available in the Java client
+1.3.13 or later only, with QuestDB Enterprise 4.2.2 or later.*
 
 When ingestion creates a table or adds a column to an existing table, the
 creator normally receives [all permissions on that table or column](/docs/security/rbac/#owner-grants)
@@ -338,11 +338,18 @@ user's group `INSERT` on the tables. Writes to existing columns do not need
 
 :::warning Upgrading to QuestDB Enterprise 4.2.2
 
+This is a **server-side change affecting all QWP clients**, not only Java,
+when authenticating as external (OIDC) users.
+
 Before 4.2.2, QWP could add a column for an external user without issuing the
 column grants. From 4.2.2, that write without `owned_by` fails with
-`SECURITY_ERROR` and stops the Java sender by default. Create missing columns
-before [upgrading](/docs/operations/upgrade/#upgrading-to-422).
-Enable `owned_by` only after every node in `addr` runs Enterprise 4.2.2 or later.
+`SECURITY_ERROR`. In Java, this stops the sender by default.
+
+Create missing columns before
+[upgrading](/docs/operations/upgrade/#upgrading-to-422).
+Clients without `owned_by` support must continue using pre-created tables and
+columns. Enable `owned_by` only after every node in `addr` runs Enterprise
+4.2.2 or later.
 
 :::
 
