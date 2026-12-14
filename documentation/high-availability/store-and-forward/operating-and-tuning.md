@@ -72,15 +72,20 @@ primitives are incompatible.
 
 ### `.failed`
 
-Present iff a previous drainer attempt gave up on the sender directory —
-reconnect budget exhausted, terminal auth failure, or irrecoverable
-corruption. The file contents are a UTF-8 reason for human operators; the
-**presence** is the signal that the orphan scanner uses to exclude the
-directory from auto-drain on subsequent scans.
+Present when a previous drainer attempt gave up on the sender directory due
+to an exhausted capability-gap budget, terminal auth failure, or
+irrecoverable corruption. In Java 1.3.13 or later, this includes a persistently
+unconfirmed `owned_by`, not only unsupported durable acknowledgements. The
+file contents are a UTF-8 reason for human operators; the **presence** is the
+signal that the orphan scanner uses to exclude the directory from auto-drain
+on subsequent scans. Quarantine preserves the queued data on disk.
 
-**Operator action:** read the reason, fix the underlying cause (rotate
-credentials, restore the missing peer, etc.), then delete `.failed`. The
-next sender that scans `<sf_dir>` will pick the directory up again.
+**Operator action:** read the reason and fix the underlying cause, such as
+rotating credentials, upgrading nodes to support `owned_by`, or correcting
+the grant-recipient configuration. Then delete only the `.failed` sentinel,
+keeping the sender directory and its data. The next sender that scans
+`<sf_dir>` can pick the directory up again; fixing the cause without clearing
+`.failed` does not resume automatic replay.
 
 ### Segment files
 
@@ -247,17 +252,28 @@ lock — scans `<sf_dir>/*` for siblings that:
 
 Up to `max_background_drainers` drainers run concurrently. Each drainer
 opens its own engine and WebSocket connection, runs recovery + replay,
-and exits when the orphan's `ackedFsn ≥ publishedFsn`.
+and exits when the orphan's `ackedFsn ≥ publishedFsn`. In Java, these
+connections use the adopting sender's `owned_by`, not the original producer's
+recipient. When configuring `owned_by`, use the same explicit recipient
+across potential adopters, or separate `sf_dir` roots for different
+grant-recipient policies; see
+[Grant recipients during replay](/docs/connect/clients/connect-string/#owned-by-replay).
 
 ### Drainer failure modes
 
-- **Reconnect budget exhausted.** Drainer writes `.failed` with reason,
-  releases the lock, exits.
-- **Auth-terminal upgrade error.** Same.
+- **Capability-gap budget exhausted.** In Java, unsupported durable
+  acknowledgements and an unconfirmed `owned_by` share a bounded retry
+  budget, including on mid-drain reconnects. On exhaustion, the drainer writes
+  `.failed` with the reason, reports `DATA_LOSS` with policy `ABANDONED`,
+  releases the lock, and exits. The queued data stays on disk. See
+  [Orphan capability gaps](/docs/connect/wire-protocols/qwp-client-behavior/#orphan-capability-gaps)
+  for the attempt and time limits.
+- **Auth-terminal upgrade error.** Writes `.failed`, releases the lock, and
+  exits.
 - **Irrecoverable corruption.** Same.
 
 Sender directories with `.failed` are excluded from auto-drain on subsequent
-scans — operator action is required to clear the sentinel.
+scans. Follow the [sentinel recovery steps](#failed) after fixing the cause.
 
 ### Observing drainers
 
