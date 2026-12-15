@@ -32,7 +32,7 @@ Ingress and egress negotiate independently during the WebSocket upgrade. The
 client advertises its maximum in `X-QWP-Max-Version`, and the server returns
 the selected version in `X-QWP-Version`. Ingress uses version 1. Egress
 supports versions 1 and 3, skipping the retired version 2. Only version 3 can
-carry `INTERVAL` and untyped `NULL` result columns. See
+carry `INTERVAL`, `LONG128` and untyped `NULL` result columns. See
 [egress version negotiation](/docs/connect/wire-protocols/qwp-egress-websocket/#version-negotiation)
 for the browser URL parameter and compatibility with older servers.
 

@@ -21,13 +21,14 @@ QWP egress streams SQL query results to clients over
 [WebSocket](https://datatracker.ietf.org/doc/html/rfc6455). It reuses the
 columnar table blocks of [QWP ingress](/docs/connect/wire-protocols/qwp-ingress-websocket/)
 and adds query requests, result batches, and byte-credit flow control. Egress
-version 3 also has two [result-only column types](#version-3-result-types):
-`INTERVAL` and untyped `NULL`.
+version 3 also has three [result-only column types](#version-3-result-types):
+`INTERVAL`, `LONG128` and untyped `NULL`.
 
 A Web Console using version 3 can display `SELECT today()` and `SELECT NULL`
-without running them again over HTTP `/exec`. Two [query flags](#query_flags)
-let a result grid highlight the designated timestamp and display BINARY values
-as `[]` without downloading their contents.
+without running them again over HTTP `/exec`, and `LONG128` columns, which
+`/exec` cannot return at all. Two [query flags](#query_flags) let a result grid
+highlight the designated timestamp and display BINARY values as `[]` without
+downloading their contents.
 
 ## Why implement a QWP query client
 
@@ -157,8 +158,8 @@ A server with [egress version 3 support](https://github.com/questdb/questdb/pull
 selects version 3 for a client maximum of 3 or higher, and version 1 for a
 maximum of 1 or 2. A version 1 server still selects 1 when asked for 3.
 On a version 1 connection, nulls in typed columns work, but a result with an
-`INTERVAL` or untyped `NULL` column fails with `QUERY_ERROR`. Ingress stays
-at version 1.
+`INTERVAL`, `LONG128` or untyped `NULL` column fails with `QUERY_ERROR`.
+Ingress stays at version 1.
 
 Version 2 is retired. QuestDB 9.4.0 through 9.4.2 and QuestDB Enterprise 3.3.0
 through 3.3.1 reply with version 2 for an earlier, incompatible result format
@@ -491,7 +492,7 @@ followed by `RESULT_END`.
 ### Version 3 result types
 
 In addition to the [column types shared with ingress](/docs/connect/wire-protocols/qwp-ingress-websocket/#column-types),
-a version 3 result schema can contain the following two codes. Neither is
+a version 3 result schema can contain the following three codes. None is
 valid in writes or bind parameters.
 
 - `TYPE_INTERVAL` (`0x19`), for example `SELECT today()`: read the null flag
@@ -507,6 +508,15 @@ valid in writes or bind parameters.
   such as `CAST(NULL AS LONG)` still uses its declared column type. Decoders
   that build an all-null bitmap can share one across all `TYPE_NULL` columns
   in a batch.
+- `TYPE_LONG128` (`0x1C`), for example `SELECT to_long128(1, 2)`: a 128-bit
+  value in the layout of `TYPE_UUID`. Read the null flag and optional bitmap,
+  then, for each non-null row, the low half and then the high half as signed
+  little-endian 64-bit integers: the first and the second argument of
+  `to_long128(lo, hi)`. A value whose two halves are both `Long.MIN_VALUE` is
+  null; one such half alone leaves a value. QuestDB has no text form for the
+  type. The Web Console shows it in hex, as it shows `LONG256`: `0x`, then the
+  high half without leading zero bytes, then the low half as 16 digits, such
+  as `0x020000000000000001` for `to_long128(1, 2)`.
 
 For example, the column data after the schema for `SELECT 1:3, NULL` is:
 
@@ -516,6 +526,14 @@ For example, the column data after the schema for `SELECT 1:3, NULL` is:
 01 00 00 00 00 00 00 00  # lo = 1
 03 00 00 00 00 00 00 00  # hi = 3
                          # NULL column: no bytes
+```
+
+The column data after the schema for `SELECT to_long128(1, 2)` is:
+
+```text
+00                       # LONG128: no null bitmap
+01 00 00 00 00 00 00 00  # low half = 1
+02 00 00 00 00 00 00 00  # high half = 2
 ```
 
 ### Omitting BINARY values
@@ -794,6 +812,7 @@ marks null rows in the bitmap, and writes only non-null values. An
 | GEOHASH (all widths)                         | All-ones (`-1`)     |
 | INTERVAL (version 3)                         | `Long.MIN_VALUE` denotes a null bound; both bounds null denote a null interval. |
 | UUID                                         | Both halves `Long.MIN_VALUE` |
+| LONG128 (version 3)                          | Both halves `Long.MIN_VALUE` |
 | LONG256                                      | All four longs `Long.MIN_VALUE` |
 | BOOLEAN, BYTE, SHORT, CHAR                   | No null sentinel; these types cannot carry NULL in QuestDB |
 
@@ -1282,7 +1301,7 @@ QUERY_ERROR (server -> client):
 The reference client implementation is
 [`java-questdb-client`](https://github.com/questdb/java-questdb-client)
 at commit
-[`3257eef`](https://github.com/questdb/java-questdb-client/commit/3257eef5e63150e5a61e9899c6f7d20203d29137).
+[`e7ec940`](https://github.com/questdb/java-questdb-client/commit/e7ec94065d96ece6d881cf66c6da5547485588c0).
 
 The server-side egress handler lives in the QuestDB server repository.
 
@@ -1292,4 +1311,4 @@ The server-side egress handler lives in the QuestDB server repository.
 |------------|------------------------------------------------------------|
 | 1 (`0x01`) | Baseline result types. |
 | 2 (`0x02`) | Retired. Earlier incompatible format; a version 3 server never selects it. |
-| 3 (`0x03`) | Adds `TYPE_INTERVAL` and `TYPE_NULL` result columns. |
+| 3 (`0x03`) | Adds `TYPE_INTERVAL`, `TYPE_NULL` and `TYPE_LONG128` result columns. |

@@ -1361,6 +1361,7 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `CHAR`                             | `string` of one character                                                            |
 | `VARCHAR`, `STRING`, `SYMBOL`      | `string`                                                                             |
 | `UUID`                             | `{ high: bigint, low: bigint }`, the first and last 64 bits                          |
+| `LONG128`                          | `{ low: bigint, high: bigint }`, the signed halves of `to_long128(low, high)`        |
 | `LONG256`                          | `{ words: [w0, w1, w2, w3] }`, signed 64-bit `bigint` words, least significant first |
 | `IPV4`                             | `number`, the packed address as a signed 32-bit integer                              |
 | `GEOHASH`                          | `{ bits: bigint, precisionBits: number }`                                            |
@@ -1370,7 +1371,7 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 
 `NULL` reads as `null` for every other type. `batch.columns[i].type` is a
 numeric code that matches the `QWP_COLUMN_TYPE` constants. On a QWP version 1
-connection, returning an `INTERVAL` column fails the query. Use
+connection, returning an `INTERVAL` or `LONG128` column fails the query. Use
 `CAST(today() AS STRING)`, for example, to return the interval as text.
 Converting the less direct forms:
 

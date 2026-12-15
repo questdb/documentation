@@ -1255,6 +1255,7 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `CHAR`                           | `string` of one character                                                            |
 | `VARCHAR`, `STRING`, `SYMBOL`    | `string`                                                                             |
 | `UUID`                           | `{ high: bigint, low: bigint }`, the first and last 64 bits                          |
+| `LONG128`                        | `{ low: bigint, high: bigint }`, the signed halves of `to_long128(low, high)`        |
 | `LONG256`                        | `{ words: [w0, w1, w2, w3] }`, signed 64-bit `bigint` words, least significant first |
 | `IPV4`                           | `number`, the packed address as a signed 32-bit integer                              |
 | `GEOHASH`                        | `{ bits: bigint, precisionBits: number }`                                            |
@@ -1263,9 +1264,9 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `DOUBLE[]` and other arrays      | `{ dimensions: number[], values: number[] }`, values in row-major order              |
 
 `NULL` reads as `null` for every other type. On a QWP version 1 connection,
-returning an `INTERVAL` column fails the query. Use `CAST(today() AS STRING)`,
-for example, to return the interval as text. To chart a `TIMESTAMP`, convert
-it with `new Date(Number(micros / 1000n))`.
+returning an `INTERVAL` or `LONG128` column fails the query. Use
+`CAST(today() AS STRING)`, for example, to return the interval as text. To
+chart a `TIMESTAMP`, convert it with `new Date(Number(micros / 1000n))`.
 
 ### Cancellation, timeouts, and failover
 

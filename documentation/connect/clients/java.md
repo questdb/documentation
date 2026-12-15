@@ -1242,16 +1242,17 @@ of the `QuestDB` instance.
 
 :::note Query protocol compatibility
 
-The [INTERVAL and untyped NULL result types](#interval-and-untyped-null-columns)
-and [result options](#designated-timestamp-and-binary-values) require builds
+The [INTERVAL and untyped NULL result types](#interval-and-untyped-null-columns),
+[LONG128 columns](#long128-columns) and
+[result options](#designated-timestamp-and-binary-values) require builds
 that include [Java client #135](https://github.com/questdb/java-questdb-client/pull/135)
 and [QuestDB #8693](https://github.com/questdb/questdb/pull/8693). Java client
 1.3.12 and QuestDB 10.2.0 predate these changes.
 
 The query client requests QWP version 3 automatically. It can query a version
-1 server, but returning an `INTERVAL` or an untyped `NULL` column fails on
-that connection. If you need to support version 1, return a supported type,
-for example `SELECT CAST(today() AS STRING), CAST(NULL AS LONG)`.
+1 server, but returning an `INTERVAL`, a `LONG128` or an untyped `NULL` column
+fails on that connection. If you need to support version 1, return a supported
+type, for example `SELECT CAST(today() AS STRING), CAST(NULL AS LONG)`.
 
 QuestDB 9.4.0 through 9.4.2 and QuestDB Enterprise 3.3.0 through 3.3.1 reply
 with the retired version 2. The upgrade fails with `QwpVersionMismatchException`
@@ -1486,6 +1487,7 @@ leave the column out of the `SELECT` list.
 | `getBinary(col, row)` | BINARY (heap-allocating `byte[]`) |
 | `getUuid(col, row, Uuid)` | UUID (zero-allocation, into sink) |
 | `getUuidHi(col, row)` / `getUuidLo(col, row)` | UUID (individual 64-bit halves) |
+| `getLong128Hi(col, row)` / `getLong128Lo(col, row)` | LONG128 (high and low 64-bit halves) |
 | `getLong256(col, row, Long256Sink)` | LONG256, DECIMAL256 (into sink) |
 | `getLong256Word(col, row, wordIndex)` | LONG256, DECIMAL256 (individual 64-bit word) |
 | `getGeohashValue(col, row)` | GEOHASH (raw long value) |
@@ -1520,6 +1522,25 @@ batch.forEachRow(row -> {
 `INTERVAL_UNIT_NANOS` means `TIMESTAMP_NS` bounds; `INTERVAL_UNIT_RAW` means
 plain integers, as in `1:3`. `ColumnView` also exposes `getIntervalLo(row)`
 and `getIntervalHi(row)` for column-wise iteration.
+
+#### LONG128 columns
+
+For `SELECT to_long128(1, 2) AS id`, `getColumnWireType(0)` returns
+`QwpConstants.TYPE_LONG128`. `getLong128Lo` and `getLong128Hi` read the two
+halves of a value, the first and the second argument of `to_long128(lo, hi)`.
+QuestDB has no text form for the type; this prints it in hex, the high half
+first:
+
+```java title="Print id in hex inside onBatch"
+batch.forEachRow(row -> {
+    if (!row.isNull(0)) {
+        System.out.printf("0x%016x%016x%n", row.getLong128Hi(0), row.getLong128Lo(0));
+    }
+});
+```
+
+A value whose two halves are both `Long.MIN_VALUE` is null. `ColumnView`
+also exposes `getLong128Lo(row)` and `getLong128Hi(row)`.
 
 #### Reading array columns
 
