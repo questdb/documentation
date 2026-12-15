@@ -43,9 +43,11 @@ request bodies, such as ILP over HTTP, and to QWP ingestion over WebSocket.
 Because the limit is measured in time, connections get the same share of the
 network workers whatever their protocol, encoding or compression.
 
-A value of `0` or less still lets the worker receive once from the connection
-before it moves on. A reloaded value applies to connections opened after the
-reload.
+The value is a duration with a unit, such as `5ms` or `1s`. A plain number
+without a unit is implicitly in milliseconds. The value has millisecond
+precision, so `500us` is read as `0`. A value of `0` or less still lets the
+worker receive once from the connection before it moves on. A reloaded value
+applies to connections opened after the reload.
 
 ### http.server.keep.alive
 
