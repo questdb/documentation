@@ -207,6 +207,14 @@ curl -v http://127.0.0.1:9003/status
 For configuration options, see the
 [Minimal HTTP server](/docs/configuration/http-min-server/) reference.
 
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/configuration/http-server/#security)
+also apply to health checks, Prometheus scrapes, and lifecycle requests.
+Without HTTP authentication, list custom host names such as
+`questdb.monitoring` in
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts) to
+avoid `403 Forbidden`.
+
 :::warning
 
 On systems with

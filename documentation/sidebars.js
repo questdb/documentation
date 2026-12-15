@@ -374,7 +374,10 @@ module.exports = {
                 {
                   type: "category",
                   label: "ALTER LIVE VIEW",
-                  items: ["query/sql/alter-live-view-resume-wal"],
+                  items: [
+                    "query/sql/alter-live-view-resume-wal",
+                    "query/sql/alter-live-view-suspend-wal",
+                  ],
                 },
                 {
                   type: "category",
@@ -952,6 +955,11 @@ module.exports = {
                   type: "doc",
                   id: "enterprise-kubernetes-operator/getting-started/azure",
                   label: "Azure AKS",
+                },
+                {
+                  type: "doc",
+                  id: "enterprise-kubernetes-operator/getting-started/gcp",
+                  label: "Google Kubernetes Engine",
                 },
                 {
                   type: "doc",

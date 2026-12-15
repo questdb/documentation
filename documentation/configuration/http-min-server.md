@@ -17,6 +17,23 @@ section for the health check and lifecycle endpoints, and
 the switch endpoint. TLS for this port is configured with the `http.min.tls.*`
 settings on the [TLS](/docs/configuration/tls/) page.
 
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP host and browser checks](/docs/configuration/http-server/#security) also
+apply to this port. It has no allowlists of its own and uses the main HTTP
+server's
+[`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts) and
+[`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins)
+settings.
+
+When HTTP authentication is disabled, QuestDB checks the host name in the URL
+each client connects to, including health probes, Prometheus scrapes, and
+lifecycle calls. By default, it accepts IP addresses, names without dots such
+as `questdb`, and names ending in `.localhost`, `.local`, `.internal`,
+`.home.arpa`, or `.test`. In Kubernetes, the fully qualified service name
+`questdb.monitoring.svc.cluster.local` ends in `.local` and works without
+configuration. A client that connects to the short form `questdb.monitoring`
+receives `403 Forbidden` unless that name is listed in `http.allowed.hosts`.
+
 ## http.health.check.authentication.required
 
 - **Default**: `true`
@@ -24,8 +41,17 @@ settings on the [TLS](/docs/configuration/tls/) page.
 
 Whether `GET /status`, `GET /metrics`, and `GET /lifecycle` require
 authentication when the HTTP server does. Set to `false` to let a load balancer
-or a Kubernetes probe call them without credentials. `POST /lifecycle/switch`
-always requires credentials, regardless of this setting.
+or a Kubernetes probe call them without credentials.
+
+This setting does not govern Enterprise `POST /lifecycle/switch`. With
+access control enabled, the switch requires an authenticated principal with
+the `HTTP` and `SWITCH ROLE` permissions even when health checks are public.
+With access control disabled, it does not require credentials. Restrict
+network access to the minimal listener in that case.
+
+Making health checks public does not disable the browser request check. When HTTP
+authentication is enabled, the host-name check remains skipped even for
+endpoints that this setting makes accessible without credentials.
 
 ## http.min.bind.to
 

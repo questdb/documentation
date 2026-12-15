@@ -100,7 +100,8 @@ The `indexType` column shows the index type (`POSTING`, `POSTING DELTA`,
 `POSTING EF`, `BITMAP`, or empty for non-indexed columns). The `indexInclude`
 column lists the names of columns included in a
 [posting index's](/docs/concepts/deep-dive/posting-index/) covering sidecar, as
-a comma-separated string.
+a comma-separated string. `upsertKey` stays `false` for the hidden
+deduplication keys that QuestDB adds to some live views.
 
 ### SHOW CREATE DATABASE
 

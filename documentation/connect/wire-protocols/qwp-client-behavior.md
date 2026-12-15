@@ -216,6 +216,7 @@ callers block up to `acquire_timeout_ms` then throw.
 | `failover_backoff_initial_ms` | `50` |
 | `failover_backoff_max_ms` | `1000` |
 | `auth_timeout_ms` | `15000` |
+| `query_timeout_ms` | `0` (use server `query.timeout`) |
 | `serverInfoTimeoutMs` | `5000` (builder API only — no config key ⚠) |
 
 There is no "retry forever" setting to look for on the reconnect keys — a
@@ -264,6 +265,7 @@ surface — this matrix shows where each lives.
 | `sender_pool_*`/`query_pool_*` | ✅ | n/a | ✅ |
 | `acquire_timeout_ms`/`idle_timeout_ms`/`max_lifetime_ms` | ✅ | n/a | ✅ |
 | `query_close_timeout_ms` | ✅ | n/a | ✅ `queryCloseTimeoutMillis()` |
+| `query_timeout_ms` | ✅ | n/a | via conn string (per-query override: `Query.timeout()`) |
 | `lazy_connect` | ✅ | n/a | via conn string |
 
 ⚠ Two genuine gaps remain. **`serverInfoTimeoutMs`** has no config key, so a
@@ -393,9 +395,10 @@ the steady-state loop:
 
 1. The **blocking sync initial connect** (`initial_connect_retry=on` / `sync`),
    which gives up and throws when the budget expires.
-2. The background drainer's **durable-ack capability-gap budget**, used when
-   the connection that drains an orphan repeatedly lands on a node that cannot
-   serve durable acks.
+2. The background drainer's **capability-gap budget**, used when the
+   connection that drains an orphan cannot obtain the requested durable acks
+   or, in Java 1.3.13 or later, confirmation of its `owned_by`. See
+   [Orphan capability gaps](#orphan-capability-gaps).
 
 The practical consequence: what bounds your tolerance of a long outage is
 **buffer capacity, not time**. In SF mode that is `sf_max_total_bytes` against
@@ -424,6 +427,32 @@ like an outage, whatever its mode, and reports `endpoint-attempt-failed`
 rather than `auth-failed`. Other senders treat authentication failures as
 terminal. See
 [Authentication failures and token providers](#authentication-failures-and-token-providers).
+
+#### Orphan capability gaps {#orphan-capability-gaps}
+
+Java orphan drainers share one retry budget for unsupported durable
+acknowledgements and, from client 1.3.13, a missing or different
+`X-QWP-Owned-By` echo. Each endpoint walk made by the drainer's retry loop
+that ends in either gap counts once toward this budget, so alternating
+between the two gaps does not reset it. The budget is exhausted after
+**16 budgeted drainer walks** or `reconnect_max_duration_millis` of
+uninterrupted capability-gap time, whichever is reached first. Transport
+failures and role rejections reset the capability-gap episode; they are
+retried indefinitely and do not consume this budget. Acknowledgement
+progress also resets the attempt count; merely opening a connection without
+delivering data does not.
+
+This policy applies both to the initial orphan connection and to reconnects
+after a drain connection drops. On a mid-drain reconnect, the send loop's
+first failed capability-gap walk hands control back to the drainer and does
+not count toward the 16-walk limit. On exhaustion, the drainer writes `.failed`
+in the orphan directory, reports `DATA_LOSS` with policy `ABANDONED`, releases
+the directory lock, and stops. The queued bytes remain on disk, but later
+orphan scans skip the directory even after the server supports the requested
+capabilities again. Fix the underlying cause, then
+[clear `.failed`](/docs/high-availability/store-and-forward/operating-and-tuning/#failed)
+to allow a later scan to retry. This quarantine policy does not apply to the
+live sender's indefinite reconnect loop.
 
 ### Authentication failures and token providers
 
@@ -461,6 +490,11 @@ fails, or the token did not change, the phase decides what happens:
 | Orphan drain, token provider | retry indefinitely | retry indefinitely | ride out, then set the directory aside |
 | Orphan drain, fixed credential | n/a | n/a | set the directory aside |
 | Query | fail the query | fail the query | fail the query |
+
+A `101` response with a missing or different `X-QWP-Owned-By` echo is not an
+authentication rejection. Java orphan drainers apply the
+[capability-gap budget](#orphan-capability-gaps) to that failure, not the
+`401` / `403` policy in this table.
 
 *Retry indefinitely* means with capped exponential backoff for as long as the
 sender is open. No setting bounds it, because store-and-forward must not end a
@@ -566,9 +600,55 @@ With `failover=on`:
 - Auth failure during failover reconnect fails the query and is reported to the
   handler, after the same-endpoint retry with a new token that a `401` earns
   with a token provider. The next query connects again.
+- `QUERY_ERROR` with `STATUS_QUERY_TIMEOUT` (`0x0E`) does not trigger failover.
+  Transport-failure replays re-send the original `timeout_ms` (see
+  [Per-query timeout](#per-query-timeout)).
 
 With `failover=off`, a transport failure is reported to the handler with no
 reconnect/replay.
+
+### Per-query timeout
+
+See the
+[QWP egress per-query timeout spec](/docs/connect/wire-protocols/qwp-egress-websocket/#per-query-timeout)
+for the wire format (`QUERY_FLAG_TIMEOUT`, `timeout_ms:varint`) and server
+enforcement rules.
+
+**Configuration and per-query override:**
+
+- `query_timeout_ms` sets the pool or client default (`0 <= query_timeout_ms <= 2^63 - 1`,
+  default `0` = server `query.timeout`). Negative values and values exceeding
+  `2^63 - 1` fail validation. Ingest senders accept and ignore the key so one
+  connect string works for both directions.
+- A per-query override (such as `Query.timeout(long, TimeUnit)` or an
+  `execute()` overload taking `timeoutMs`) replaces `query_timeout_ms` for that
+  call. Passing `0` clears the default so the server's `query.timeout` applies;
+  negative values throw an invalid-argument error.
+- APIs accepting sub-millisecond durations must round positive values below
+  `1 ms` up to `1 ms` so they do not truncate to `0`.
+- On a leased `Query` handle, the timeout persists across `submit()` calls on
+  that borrow, is snapshotted at `submit()` (changing it mid-flight affects
+  only the next submission), and resets to `query_timeout_ms` on `abandon()` or
+  the next borrow.
+
+**Pool and connection state:**
+
+- `STATUS_QUERY_TIMEOUT` (`0x0E`) leaves connection health at `CONNECTED` and
+  returns the pooled connection to the pool rather than discarding it.
+- Failover replays re-send the original `timeout_ms` without deducting elapsed
+  time, after re-checking `CAP_QUERY_TIMEOUT` on the new endpoint.
+
+**Unsupported server (`CAP_QUERY_TIMEOUT` absent):**
+
+Clients must never send `QUERY_FLAG_TIMEOUT` or `timeout_ms` unless the bound
+server advertised both `CAP_QUERY_FLAGS` (`0x00000002`) and `CAP_QUERY_TIMEOUT`
+(`0x00000008`).
+
+| Client | Behaviour when a positive timeout is requested without `CAP_QUERY_TIMEOUT` |
+| --- | --- |
+| Java (reference) | Omits `QUERY_FLAG_TIMEOUT` / `timeout_ms` and lets the server apply `query.timeout` (no client-side timer or cancel). |
+| C, C++, Rust, Python (`c-questdb-client`) | Fails before writing with `UnsupportedServer` (including on failover onto an older server), leaving the connection intact. Never maps this to a timeout error. |
+| Node.js, Browser | Enforce `query_timeout_ms` / `queryTimeoutMs` with a client-side cancel timer rather than `QUERY_FLAG_TIMEOUT`; see [Node.js](/docs/connect/clients/nodejs/#cancellation-and-timeouts) and [Browser](/docs/connect/clients/browser/#cancellation-timeouts-and-failover). |
 
 ### Scenario matrix
 

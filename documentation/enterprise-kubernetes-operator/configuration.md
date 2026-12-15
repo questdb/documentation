@@ -13,8 +13,9 @@ source for every field, default, validation, and status property.
 
 ## Object storage
 
-`QuestDBObjectStore` is namespaced configuration for an existing S3 bucket or
-Azure Blob container. It has no controller. The operator never creates, lists,
+`QuestDBObjectStore` is namespaced configuration for an existing S3 bucket,
+Azure Blob container, or Google Cloud Storage bucket. GCS requires Operator
+v0.4.2 or later. The store has no controller. The operator never creates, lists,
 reads, or deletes objects and needs no cloud permissions; QuestDB pods perform
 all object-store I/O.
 
@@ -47,7 +48,24 @@ spec:
       name: azure-credentials
 ```
 
-Static credential Secrets use these keys:
+On GKE, use Workload Identity Federation and omit `credentialsSecret`:
+
+```yaml
+apiVersion: questdb.io/v1alpha1
+kind: QuestDBObjectStore
+metadata:
+  name: questdb-store
+spec:
+  provider: GCS
+  gcs:
+    bucket: my-questdb-bucket
+```
+
+See [GKE onboarding](/docs/enterprise-kubernetes-operator/getting-started/gcp/)
+for the bucket and ServiceAccount bindings. The GCS bucket and endpoint are
+immutable after creation.
+
+Static credential Secrets in the EKS and AKS configurations use these keys:
 
 | Provider | Keys                                                                       |
 | -------- | -------------------------------------------------------------------------- |
