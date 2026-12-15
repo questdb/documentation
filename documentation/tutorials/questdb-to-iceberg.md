@@ -12,17 +12,18 @@ whole Iceberg ecosystem (Spark, Trino, DuckDB, PyIceberg, and others) query
 QuestDB's data in place, with no copy and no rewrite: registration only writes
 Iceberg metadata that points at the files QuestDB already produced.
 
-The workflow has three parts: getting QuestDB's Parquet into object storage,
-registering it with Iceberg, and choosing between the Python and JVM paths. Two
-data types, nanosecond timestamps and UUIDs, decide that last choice.
+The workflow has three parts: getting QuestDB's Parquet where Iceberg can read
+it, registering it with Iceberg, and choosing between the Python and JVM paths.
+Nanosecond timestamps decide that last choice.
 
-## How QuestDB exposes Parquet to object storage
+## Where QuestDB's Parquet lives
 
 Iceberg registers files that already live in an object store (S3, GCS, Azure
-Blob, MinIO, and so on). How the Parquet gets there, and whether it arrives laid
+Blob, MinIO, and so on) or on a filesystem that every query engine can reach,
+such as an NFS share. How the Parquet gets there, and whether it arrives laid
 out one folder per partition, depends on your edition:
 
-- **QuestDB Enterprise** tiers partitions to object storage through [cold storage](/docs/concepts/cold-storage/), configured with the `TO REMOTE` stage of a [storage policy](/docs/concepts/storage-policy/). Cold storage lays out its objects for QuestDB, not for Iceberg: each version of a partition is a separate `data.parquet` under a key of its own, such as `fx_trades~3/1770706800000000000-5120-4/data.parquet`, and is not organized by partition folders. A partition can get a new object over time, for example when [late rows](/docs/concepts/cold-storage-late-rows/) are compacted, and the replaced object is deleted after a grace period. Late rows are not in any object until they are [compacted](/docs/query/sql/alter-table-compact/), so until then Iceberg queries miss them, and on a table with deduplication still return the rows they replaced. Objects uploaded before QuestDB Enterprise 5.0 keep their earlier folder paths.
+- **QuestDB Enterprise** tiers partitions to object storage (Amazon S3, Azure Blob Storage, Google Cloud Storage) or to a filesystem through [cold storage](/docs/concepts/cold-storage/), configured with the `TO REMOTE` stage of a [storage policy](/docs/concepts/storage-policy/). Cold storage lays out its objects for QuestDB, not for Iceberg: each version of a partition is a separate `data.parquet` under a key of its own, such as `fx_trades~3/1770706800000000000-5120-4/data.parquet`, and is not organized by partition folders. A partition can get a new object over time, for example when [late rows](/docs/concepts/cold-storage-late-rows/) are compacted, and the replaced object is deleted after a grace period. Late rows are not in any object until they are [compacted](/docs/query/sql/alter-table-compact/), so until then Iceberg queries miss them, and on a table with deduplication still return the rows they replaced. Objects uploaded before QuestDB Enterprise 5.0 keep their earlier folder paths.
 
   To register cold storage objects, take each partition's current object key from the `partition_path` column of [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions), and [keep the registration current](#keep-cold-storage-objects-registered). Keep only the `active` rows: a `pending` object is not durable yet, and a `deleting` one is about to be reclaimed. QuestDB Enterprise 4.x reports `live` and `sealed` instead of `active`: keep only `sealed` there, because 4.x re-uploads a `live` partition to the same key, so a registration made before it is sealed would keep outdated statistics.
 
@@ -34,7 +35,13 @@ out one folder per partition, depends on your edition:
 
   `table_cold_partitions()` takes the table name as a literal: a bind parameter is refused.
 
-  `partition_path` is relative to the cold storage root: with `cold.storage.object.store=s3::bucket=my-bucket;root=cold;`, the object above is `s3://my-bucket/cold/fx_trades~3/1770706800000000000-5120-4/data.parquet`.
+  `partition_path` is relative to the cold storage root: with `cold.storage.object.store=s3::bucket=my-bucket;root=cold;`, the object above is `s3://my-bucket/cold/fx_trades~3/1770706800000000000-5120-4/data.parquet`. The other backends follow the same pattern, with `B` the bucket, `C` the container, `A` the storage account and `R` the root:
+
+  - Google Cloud Storage: `gs://B/R/<partition_path>`
+  - Azure Blob Storage: `abfss://C@A.dfs.core.windows.net/R/<partition_path>`
+  - Filesystem, with `root=/mnt/cold`: `file:///mnt/cold/<partition_path>`
+
+  Iceberg records absolute paths, so with a filesystem every query engine must mount the share at the same path as QuestDB.
 
   :::warning
 
@@ -74,7 +81,9 @@ Two points shape the workflow:
 - **Match the partition transform to QuestDB's partitioning.** Partition the
   Iceberg table by the transform that mirrors the table's
   [partition unit](/docs/concepts/partitions/), such as `hour(timestamp)` for
-  hourly partitions, so partition pruning works.
+  hourly partitions, so partition pruning works. `hour` is Iceberg's finest
+  transform, so sub-hour partitions also use it: several files then share one
+  Iceberg partition, and their column statistics narrow the scan further.
 - **There is no automatic partition discovery.** Unlike Hive-style partition
   projection, Iceberg only sees files that have been committed to its metadata.
 
@@ -121,19 +130,17 @@ On QuestDB Enterprise, run the [sync below](#keep-cold-storage-objects-registere
 after the first registration instead of calling `add_files` directly: it also
 removes files QuestDB replaced or dropped.
 
-PyIceberg writes Iceberg format-version 2, which has two consequences for QuestDB
-data types (see [Type handling](#type-handling)): it cannot register nanosecond
-timestamp columns at all, since `add_files` rejects them even with
-`PYICEBERG_DOWNCAST_NS_TIMESTAMP_TO_US_ON_WRITE` set, and it registers UUIDs as a
-16-byte fixed type rather than the Iceberg `uuid` type.
+PyIceberg writes Iceberg format-version 2, so it cannot register nanosecond
+timestamp columns: `add_files` rejects them even with
+`PYICEBERG_DOWNCAST_NS_TIMESTAMP_TO_US_ON_WRITE` set. Use the JVM path below for
+those tables.
 
-## Register with the JVM for nanoseconds or UUID
+## Register with the JVM for nanoseconds
 
-For tables with nanosecond timestamps, or if you want the native Iceberg `uuid`
-type, use the JVM implementation, which can write Iceberg format-version 3 and
-keeps nanoseconds lossless. Nanoseconds are only a concern if a table actually
-uses them: QuestDB timestamps are microsecond by default, so many tables never
-hit this and the Python path is enough.
+For tables with nanosecond timestamps, use the JVM implementation, which can
+write Iceberg format-version 3 and keeps nanoseconds lossless. Nanoseconds are
+only a concern if a table actually uses them: QuestDB timestamps are microsecond
+by default, so many tables never hit this and the Python path is enough.
 
 No Spark or query engine is required. The
 [Apache Iceberg Java library](https://iceberg.apache.org/docs/latest/java-api-quickstart/)
@@ -196,7 +203,7 @@ and commits the removals and additions in one transaction:
 import questdb
 from pyiceberg.catalog import load_catalog
 
-ROOT = "s3://my-bucket/cold/"  # bucket and root of cold.storage.object.store
+ROOT = "s3://my-bucket/cold/"  # cold storage root: gs://, abfss:// or file:// on other backends
 TABLE = "market_data"
 
 table = load_catalog("my_catalog").load_table(f"analytics.{TABLE}")
@@ -232,36 +239,45 @@ With the Java library, do the same in one `table.newOverwrite()` commit:
 
 ## Type handling
 
-QuestDB's Parquet is otherwise Iceberg-friendly out of the box (canonically named
-list elements, no conflicting field IDs, and column statistics), so registration
-needs no workarounds. Only two types differ by path:
+QuestDB's Parquet carries the column statistics Iceberg uses for pruning, and
+most column types register as they are. Three types are worth knowing about.
 
-| QuestDB type         | PyIceberg (format-version 2)    | JVM (format-version 3) |
-| -------------------- | ------------------------------- | ---------------------- |
-| nanosecond timestamp | not supported, use the JVM path | native `timestamp_ns`  |
-| `uuid`               | stored as `fixed[16]`           | native `uuid`          |
+### Nanosecond timestamps
 
-The UUID difference is cosmetic, not a data loss: a UUID is 16 bytes either way,
-so the values are identical and complete. With the native `uuid` type, query
-engines return the column as a formatted UUID and accept UUID literals in filters
-and joins. As `fixed[16]`, the same bytes come back as raw binary, so you format
-them to the canonical `8-4-4-4-12` string yourself and compare on the raw value.
-Layout, statistics, partitioning, and the zero-copy guarantee are unaffected, and
-tables with no UUID columns are not affected at all.
+Iceberg added nanosecond timestamps in format-version 3. The
+[JVM path](#register-with-the-jvm-for-nanoseconds) registers them as native
+`timestamp_ns`, with no loss of precision; PyIceberg cannot register them.
+Microsecond timestamps, QuestDB's default, register on either path.
 
-:::tip
+### Array columns
 
-Pick the path by data, not by habit. Microsecond tables register cleanly either
-way. Reach for the JVM when a table has nanosecond timestamps, or UUIDs you want
-typed as `uuid`.
+Arrays do not depend on the registration path, but on how QuestDB writes them. By
+default QuestDB writes array columns, such as `DOUBLE[][]`, to Parquet in its own
+binary layout, which is faster for QuestDB to read back. Iceberg sees such a
+column as `binary`, not as an array.
 
-:::
+To expose arrays to Iceberg as nested lists (`list<list<double>>`), set
+[`cairo.partition.encoder.parquet.raw.array.encoding.enabled`](/docs/configuration/cairo-engine/#cairopartitionencoderparquetrawarrayencodingenabled)
+to `false` before the partitions are written. The setting applies to partitions
+written after the change; a partition written earlier keeps its encoding until
+QuestDB rewrites it. An Iceberg column has a single type, so all the files
+registered in one table must use the same encoding.
+
+### UUID columns
+
+QuestDB writes UUID columns with the Parquet `UUID` logical type, which is how
+Iceberg stores its own `uuid` type, so both paths register them as native `uuid`.
+
+Only older pyarrow releases need care: they read the column as a plain 16-byte
+value, so PyIceberg registers it as `fixed[16]`. The bytes are the same and
+nothing is lost, but query engines then return raw binary instead of a formatted
+UUID. Recent pyarrow releases (verified with 26.0.1) register `uuid`.
 
 ## Query the table
 
 Once registered, the table is a normal Iceberg table: query it from Spark, Trino,
-DuckDB, PyIceberg, or any Iceberg-aware engine, while the data stays in object
-storage. PyIceberg can read format-version 3 tables (including native nanosecond
+DuckDB, PyIceberg, or any Iceberg-aware engine, while the data stays where QuestDB
+wrote it. PyIceberg can read format-version 3 tables (including native nanosecond
 timestamps) even though it cannot write them, so a common pattern is to register
 with the JVM and query from anywhere.
 
@@ -269,12 +285,14 @@ with the JVM and query from anywhere.
 
 A [full example of Apache Iceberg integration, by one of our developer advocates](https://github.com/javier/iceberg-questdb)
 provides runnable Python and Java tools that register QuestDB Parquet as Iceberg
-tables, including the nanosecond and UUID handling described above.
+tables and keep them in sync with cold storage, including the nanosecond
+handling described above.
 
 :::
 
 :::info Related documentation
 
+- [Cold storage](/docs/concepts/cold-storage/)
 - [Storage policies](/docs/concepts/storage-policy/)
 - [Parquet export](/docs/concepts/parquet/)
 - [CREATE TABLE](/docs/query/sql/create-table/)

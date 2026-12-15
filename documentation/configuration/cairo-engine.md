@@ -1728,11 +1728,14 @@ uncompressed instead. A value of `0.0` disables the check.
 
 ### cairo.partition.encoder.parquet.raw.array.encoding.enabled
 
-- **Default**: `false`
+- **Default**: `true`
 - **Reloadable**: no
 
-When `true`, exports arrays in QuestDB-native binary format (less
-compatible). When `false`, uses Parquet-native format (more compatible).
+When `true`, partitions written as Parquet (converted partitions, Parquet tables
+and cold storage) store arrays in QuestDB's native binary layout, which QuestDB
+reads back faster but other Parquet readers see as plain binary. When `false`,
+arrays use the Parquet-native nested list format, which external engines such as
+Apache Iceberg, Spark and DuckDB read as arrays.
 
 ### cairo.partition.encoder.parquet.row.group.size
 
