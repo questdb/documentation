@@ -789,7 +789,7 @@ QuestDB Enterprise only.
 | `gap_from_txn`          | LONG      | Last source transaction applied before the most recent gap, see [`RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/#gaps). `null` without a gap |
 | `gap_to_txn`            | LONG      | First source transaction applied after the gap                                                       |
 | `gap_from_ts`           | TIMESTAMP | Commit time of `gap_from_txn`                                                                        |
-| `gap_to_ts`             | TIMESTAMP | Where following resumed: for `AT`, the commit time of `gap_to_txn`; for `FROM LATEST`, the commit time of the source's last transaction at the resume; for `FROM BACKUP`, the time of the backup |
+| `gap_to_ts`             | TIMESTAMP | Where following resumed: for `AT`, the commit time of `gap_to_txn` (or the supplied `AT` timestamp when `AT` is at or past the source's last transaction); for `FROM LATEST`, the commit time of the source's last transaction at the resume; for `FROM BACKUP`, the time of the backup |
 | `symbol_diverged`       | BOOLEAN   | `true` once the table's `SYMBOL` keys no longer match the source's, so the primary maps the source's values to its own by value. A `RESUME REMOTE` or a new seed can set it |
 | `error_message`         | STRING    | Why the table is suspended, cannot reach its source, or cannot be seeded                             |
 
@@ -800,7 +800,7 @@ QuestDB Enterprise only.
 | `FOLLOWING`    | The primary applies the source's transactions as they arrive                                             |
 | `SEEDING`      | The primary is giving the table its starting point                                                       |
 | `UNREACHABLE`  | The source cannot be read. The table keeps serving its data                                              |
-| `UNCONFIGURED` | This node does not declare the source location. Add it and run [`reload_config()`](#reload_config)        |
+| `UNCONFIGURED` | This node does not declare the source location. Add it in `server.conf` and restart, or run [`reload_config()`](#reload_config) followed by [`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/) |
 | `SUSPENDED`    | The table stopped following. `error_message` says why, see [Changes on the source side](/docs/query/sql/create-remote-table/#changes-on-the-source-side) |
 | `REPLICA`      | This node is a replica: it receives the table through `default`, and only the primary reads the source. A replica shows a table whose WAL apply is suspended as `SUSPENDED` |
 
@@ -822,8 +822,9 @@ its role and status. See
 [Replication destinations](/docs/high-availability/replication-destinations/#monitoring).
 It is available in QuestDB Enterprise only, and needs the `REPLICATION` or
 the `SYSTEM ADMIN` permission. On a replica, which uploads nothing, it lists
-only `default` and the declared locations, each as `ACTIVE`, with the number
-of tables that use them.
+only `default` and the locally declared locations, each as `ACTIVE`, with the
+number of tables that use them; it does not check `default` for missing or
+mismatched named locations before promotion.
 
 **Arguments:**
 
@@ -838,7 +839,7 @@ of tables that use them.
 | `status`                    | STRING | See below                                                                                            |
 | `epoch`                     | LONG   | Primary epoch under which this node writes the location, when it writes it                           |
 | `sync_id`                   | LONG   | Version of the location's index that this node last wrote, when it writes it                         |
-| `tables_count`              | INT    | Tables that replicate to the location, or for a source, remote tables that follow it                 |
+| `tables_count`              | INT    | User tables and materialized views that replicate to the location, or for a source, remote tables that follow it. Remote tables are counted only under their source, not under `default` |
 | `pending_wal_bytes`         | LONG   | Local WAL the primary keeps because the location has not received it yet                             |
 | `cleaner_blocking_instance` | STRING | A backup instance that has taken no backup for half of `replication.primary.cleaner.backup.instance.stale.ttl` and still holds the location's WAL cleanup back |
 | `last_error`                | STRING | Why the location is `UNREACHABLE`, `LAGGING_RELEASED`, `FENCED` or `CONFIG_MISMATCH`                 |
@@ -847,7 +848,7 @@ of tables that use them.
 
 | Status             | Meaning                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
-| `ACTIVE`           | The primary uploads to the location. Uploads may still fail and be retried: watch `questdb_replication_up_failing_tables`. `default` is always `ACTIVE`: losing it stops the primary |
+| `ACTIVE`           | The primary uploads to the location. Uploads may still fail and be retried: watch `questdb_replication_up_failing_tables`. `default` is always `ACTIVE`: losing it stops the primary. Locations with `role = 'source'` also stay `ACTIVE` here even when unreachable; check [`remote_tables()`](#remote_tables) and `questdb_replication_unreachable_remote_sources` |
 | `UNREACHABLE`      | The primary could not start uploading to the location, at start, promotion or reload. It retries. Local WAL is kept for the location, but past `replication.destination.max.local.wal.bytes` no longer for its tables that also replicate to `default` |
 | `LAGGING_RELEASED` | The local WAL kept for the location passed `replication.destination.max.local.wal.bytes`. The location catches up from `default` once it can be reached |
 | `CATCHING_UP`      | The location is filling its gap from `default`                                                  |
@@ -1565,18 +1566,19 @@ does not have them.
 
 | Value     | Meaning                                                                                                        |
 | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `ACTIVE`  | The table replicates to its destinations. A remote table is always `ACTIVE`: see `remote_tables()` for its state |
+| `ACTIVE`  | The table replicates to its destinations. A remote table is `ACTIVE` (unless listed in `replication.disabled.tables`, in which case `replication_state` is `null` while `replicate_to` remains `default`): see `remote_tables()` for its following state |
 | `SEEDING` | The table is getting its starting point in a destination it joined                                             |
 | `LOCAL`   | The table replicates nowhere                                                                                   |
 | `FROZEN`  | The table is a read-only [frozen table](/docs/high-availability/replication-destinations/#tables-without-high-availability) on this node |
 
-Views, live views and WAL system tables other than `sys.view_audit` replicate
-to `default`.
+Live views and WAL system tables other than `sys.view_audit` appear with
+`replicate_to` set to `default`. Regular SQL views also replicate to `default`,
+but are not listed by `tables()`.
 
 ```questdb-sql title="Tables that do not replicate"
 SELECT table_name, replication_state
 FROM tables()
-WHERE walEnabled AND replicate_to IS NULL AND remote_source IS NULL;
+WHERE walEnabled AND replicate_to IS NULL;
 ```
 
 ### Data precision and limitations

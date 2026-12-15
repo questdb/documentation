@@ -69,9 +69,9 @@ The statement fails, and the table keeps its set, when:
   'default' in SET REPLICATION TO or specify WITHOUT HA explicitly`
 - the primary is not uploading to the location yet, and it cannot be reached,
   does not support conditional writes, or holds another database's data
-- the location is `CONFIG_MISMATCH` in
-  [`replication_locations()`](/docs/query/functions/meta/#replication_locations):
-  this node does not declare it, or declares it at another place
+- the location is `CONFIG_MISMATCH` (this node does not declare it, or declares
+  it at another place) or `FENCED` (another writer took it over) in
+  [`replication_locations()`](/docs/query/functions/meta/#replication_locations)
 - the table is a frozen table on a node that took over the primary role
 - the node is a replica
 
@@ -85,7 +85,9 @@ statement, and logs an advisory only when the table then replicates nowhere.
 
 ### Permissions
 
-`SET REPLICATION` needs the database-level `REPLICATION` permission, see
+`SET REPLICATION` needs the database-level `REPLICATION` permission and
+visibility of the table (any permission on the table, `SYSTEM ADMIN`, or
+`DATABASE ADMIN`), see
 [Permissions](/docs/high-availability/replication-destinations/#permissions).
 
 ## Examples

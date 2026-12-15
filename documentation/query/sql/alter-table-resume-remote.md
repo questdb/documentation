@@ -93,8 +93,10 @@ then lacks the rows of the skipped transactions. The most recent gap is in
   applied before the gap, and its commit time
 - `gap_to_txn`: the first source transaction the table applied after the gap
 - `gap_to_ts`: for `AT`, the commit time of the first source transaction
-  applied after the gap; for `FROM LATEST`, the commit time of the source's
-  last transaction at the resume; for `FROM BACKUP`, the time of the backup
+  applied after the gap (or the supplied `AT` timestamp when `AT` is at or
+  past the source's last transaction); for `FROM LATEST`, the commit time of
+  the source's last transaction at the resume; for `FROM BACKUP`, the time of
+  the backup
 
 A resume without a gap clears them.
 

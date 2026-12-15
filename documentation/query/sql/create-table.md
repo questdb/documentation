@@ -91,7 +91,9 @@ A drop stage may not precede the write it depends on (`TO PARQUET` and
 `STORAGE POLICY` are mutually exclusive — see [Storage Policy](#storage-policy).
 
 ```questdb-sql title="Create from another table's structure (CREATE TABLE LIKE)"
-CREATE TABLE tableName (LIKE sourceTableName);
+CREATE TABLE [IF NOT EXISTS] tableName (LIKE sourceTableName)
+    [OWNED BY ownerName]
+    [REPLICATE TO { ( destination [, destination ...] ) [WITHOUT HA] | NONE }];
 ```
 
 :::note
@@ -1041,6 +1043,12 @@ views are not copied.
 ```questdb-sql title="Create table like"
 CREATE TABLE new_table (LIKE my_table);
 ```
+
+In QuestDB Enterprise, `CREATE TABLE LIKE` also accepts `OWNED BY` and
+`REPLICATE TO` (in either order). Without `REPLICATE TO`, the new table takes
+the destinations in
+[`replication.new.tables.replicate.to`](/docs/configuration/database-replication/#replicationnewtablesreplicateto)
+rather than copying the source table's destinations.
 
 ## WITH table parameter
 

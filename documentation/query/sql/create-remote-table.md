@@ -58,8 +58,9 @@ transactions as they arrive.
 
 Until this first seed is complete, a query on the primary fails with an error
 that says the table is being seeded, rather than returning partial or empty
-results. During a later seed, queries keep running while the seed replaces
-the data.
+results. On a replica, queries during the primary's first seed do not fail and
+may return empty or partial results until the seed replicates. During a later
+seed, queries keep running while the seed replaces the data.
 
 The statement fails when:
 
@@ -122,17 +123,21 @@ with the same rules as for any table partitioned like the source table.
 
 Only the primary reads the source. It writes what it reads into the remote
 table, an ordinary WAL table of this cluster, which replicates to the replicas
-through `default`, whatever `replication.new.tables.replicate.to` says. A
-remote table takes no `REPLICATE TO` clause, and its destinations cannot be
-changed. The source is read once, whatever the
-number of replicas, and the replicas need neither the source's address nor
-its credentials. Declare the source on the nodes that may be promoted: a new
-primary continues following from the last source transaction the old one
-applied. On a new primary that does not declare the source, the table keeps
-its data and stays queryable, and
+through `default`, whatever `replication.new.tables.replicate.to` says (on a
+node without `replication.object.store`, the remote table stays local to that
+node and does not replicate to named locations). A remote table takes no
+`REPLICATE TO` clause, and its destinations cannot be changed. The source is
+read once, whatever the number of replicas, and the replicas need neither the
+source's address nor its credentials. Declare the source on the nodes that may
+be promoted: a new primary continues following from the last source
+transaction the old one applied. On a new primary that does not declare the
+source, the table keeps its data and stays queryable, and
 [`remote_tables()`](/docs/query/functions/meta/#remote_tables) shows it as
-`UNCONFIGURED` until a [`reload_config()`](/docs/query/functions/meta/#reload_config)
-adds the location.
+`UNCONFIGURED`. Add the location in `server.conf` and restart the node (or run
+[`reload_config()`](/docs/query/functions/meta/#reload_config) followed by
+[`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/));
+`reload_config()` alone makes the location available to new statements but
+does not start polling existing `UNCONFIGURED` tables.
 
 A remote table is backed up with its data to `backup.object.store`, so a
 full-node restore brings back everything the table held, also data its source
@@ -152,7 +157,7 @@ remote table needs `backup.object.store`.
 | Source now holds another database                      | Suspended. Data from another database never mixes in                                               | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
 | Source holds fewer transactions than the table has     | Suspended                                                                                          | Find out why the source went back, then `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP` |
 | A source WAL segment is malformed                      | Suspended: `a source WAL segment is malformed or corrupt`. Other tables are not affected            | Repair the source, then `RESUME WAL`. Or skip the segment with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
-| An `UPDATE` that reads another table, through `FROM`, a join or a subquery; `ATTACH PARTITION`; an `UPDATE` of a `SYMBOL` column while `symbol_diverged` is `true` | Suspended: `the source table executed a SQL statement that cannot be replayed on a remote table` | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| An `UPDATE` that reads another table, through `FROM`, a join, or a subquery referencing another table; `ATTACH PARTITION`; an `UPDATE` of a `SYMBOL` column while `symbol_diverged` is `true` | Suspended: `the source table executed a SQL statement that cannot be replayed on a remote table` | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
 | `ALTER COLUMN ... TYPE SYMBOL`                         | Suspended, with the same reason                                                                    | Create the remote table again: `RESUME REMOTE` refuses a column whose type differs from the source's |
 | Writer runs a newer version with a WAL event this one does not know | Suspended                                                                             | Upgrade this cluster                                                |
 

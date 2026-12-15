@@ -36,7 +36,8 @@ stops replicating the view.
 Joining, leaving and the conditions under which the statement fails are the
 same as for
 [`ALTER TABLE SET REPLICATION`](/docs/query/sql/alter-table-set-replication/#description).
-The statement needs the `REPLICATION` permission.
+The statement needs the `REPLICATION` permission and visibility of the view
+(any permission on it, `SYSTEM ADMIN`, or `DATABASE ADMIN`).
 
 A view that replicates to `default` over a base table that does not cannot
 refresh on the node that takes over after a failover. QuestDB runs the

@@ -78,7 +78,10 @@ endpoint and `account_name`. The nodes that may be promoted must give a
 location the same identity as the primary; credentials and other parameters
 may differ. A reload may change the identity of a location only when no table
 replicates to it or follows it, or when this node shows it as
-`CONFIG_MISMATCH`.
+`CONFIG_MISMATCH`. Changing only credentials without changing the identity is
+accepted by `reload_config()` and applies to backups and newly started
+uploaders; already-running uploaders keep their previous credentials until the
+node restarts or switches roles.
 
 ### replication.locations
 
@@ -110,10 +113,16 @@ The destinations of a table or materialized view created without a
 write, and tables converted to WAL. Written like the `REPLICATE TO` clause but
 without parentheses: `default`, `none`, or a comma-separated list such as
 `default,archive`. On a node with `replication.object.store`, a list without
-`default` must end in `without ha`, such as `archive without ha`. Names and
-keywords are case-insensitive. Each name must be `default` or a
-declared location, and `none` must stand alone, or the node refuses to start.
-A location listed here cannot be the source of a remote table.
+`default` must end in `without ha`, such as `archive without ha`; without
+`replication.object.store`, `without ha` is optional. Names and keywords are
+case-insensitive. Each name must be `default` or a declared location, and
+`none` must stand alone, or the node refuses to start. A location listed here
+cannot be the source of a remote table.
+
+On a node without `replication.object.store` (such as an edge node), leaving
+this property unset keeps the default `default`, which means tables created
+without `REPLICATE TO` replicate nowhere; set it explicitly to the named
+location(s) you want new tables to use.
 
 The value applies when a table is created; changing it does not affect
 existing tables. Set it the same way on every node that may be promoted, or new

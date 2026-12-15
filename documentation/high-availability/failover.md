@@ -49,8 +49,11 @@ needs the `SWITCH ROLE` permission.
 - Both nodes configured for [replication](/docs/high-availability/setup/) with
   the same `replication.object.store`. When tables use
   [replication destinations](/docs/high-availability/replication-destinations/),
-  the node to promote also declares the same named locations, or it does not
-  upload to them until its configuration is fixed.
+  the node to promote should also declare the same named locations and
+  `replication.new.tables.replicate.to` setting, or it does not upload to
+  missing or mismatched locations until its configuration is fixed. Replicas
+  do not validate named locations before promotion, so verify them on
+  promotion candidates ahead of time.
 - The replica caught up. On the primary, the
   `questdb_replication_pending_upload_txn` metric reads `0`; on the replica, no
   table is suspended and the WAL lag is nil.

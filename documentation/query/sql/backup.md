@@ -66,7 +66,8 @@ A table backup gives its tables a newer restore point for
 starting point of a full-node restore, which needs a database backup.
 
 `BACKUP TABLE` needs the `BACKUP TABLE` permission on each table it names.
-Every other `BACKUP` statement needs `BACKUP DATABASE`.
+`BACKUP DATABASE` and `BACKUP ABORT` need `BACKUP DATABASE`.
+`BACKUP FORGET INSTANCE` needs `DATABASE ADMIN`.
 
 ### BACKUP FORGET INSTANCE
 
@@ -100,7 +101,8 @@ the instance as forgotten, as of now, in that location:
 - If the instance takes a backup again later, it takes part again from that
   backup on.
 
-The statement is refused on a replica and on a read-only instance.
+The statement needs `DATABASE ADMIN` and is refused on a replica and on a
+read-only instance.
 
 ### BACKUP ABORT
 

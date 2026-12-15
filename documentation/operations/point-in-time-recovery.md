@@ -171,8 +171,10 @@ database used:
 - In `server.conf`, declare the same names in `replication.locations`, each
   at a **new, empty** place. The recovered database is a new one and writes
   there once promoted, while the original database may still be writing its
-  own locations. A location that holds the original database's data makes the
-  node refuse to start.
+  own locations. A named location that holds the original database's data (or
+  an index without a data ID) makes the node refuse to start; a named location
+  holding another database's data, such as a remote table source, is left
+  untouched.
 - In step 1, when tables are backed up only to named locations, give their
   original places in `_backup_restore` with the same
   `replication.location.<name>.object.store` keys.

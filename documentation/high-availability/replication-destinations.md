@@ -99,7 +99,11 @@ Which nodes need the configuration:
   root, region, endpoint and `account_name`. Credentials and other parameters
   may differ. A promoted node that lacks a location, or has it at another
   place, still becomes primary, but does not upload to that location until its
-  configuration is fixed, see [Failover](#failover).
+  configuration is fixed, see [Failover](#failover). Replicas do not check
+  named locations before promotion, and `replication_locations()` on a replica
+  does not flag missing or mismatched locations, so verify
+  `replication.locations`, their addresses, and
+  `replication.new.tables.replicate.to` on promotion candidates in advance.
 
 The settings are reloadable with
 [`reload_config()`](/docs/query/functions/meta/#reload_config). A reload can
@@ -280,10 +284,14 @@ High availability works as before, with `default` as its only store:
   tables.
 - **Durable ACK.** The
   [`replicated`](/docs/connect/clients/connect-string/#durable-ack) tier is
-  reached once a transaction is in `default`. A QWP connection granted that
-  tier cannot write to a table without `default`: the server refuses the rows
-  with `cannot acknowledge a write as replicated to a table that replicates
-  nowhere`, and the client halts.
+  reached once a transaction is in `default` (or, on a primary without
+  `replication.object.store`, in a named destination). On a cluster with
+  `default`, a QWP connection granted that tier cannot write to a table
+  without `default`: the server refuses rows for a `WITHOUT HA` table with
+  `cannot acknowledge a write as replicated to a table that does not replicate
+  to default`, and for a `REPLICATE TO NONE` table with `cannot acknowledge a
+  write as replicated to a table that replicates nowhere`, and the client
+  halts.
 - **Cold storage** uploads a partition once `default` holds it, and does not
   wait for named locations.
 
@@ -403,10 +411,12 @@ cleanup back.
 After a table is dropped or leaves a destination, its WAL and backups there
 are kept until every backup instance of that destination has taken
 [`replication.primary.cleaner.backup.window.count`](/docs/configuration/database-replication/#replicationprimarycleanerbackupwindowcount)
-backups after the drop plus the
-[cooloff](/docs/configuration/database-replication/#replicationprimarycleanerdroppedtablecooloff).
-A dropped table also waits for a newer database backup. Until then,
-`RESTORE TABLE` can bring the table back.
+backups after the drop or leave plus the
+[cooloff](/docs/configuration/database-replication/#replicationprimarycleanerdroppedtablecooloff),
+and a newer full database backup has been taken past that threshold. A dropped
+table also waits until every other directory of the table in that destination
+and every other destination holding the table have recorded the drop. Until
+then, `RESTORE TABLE` can bring the table back.
 
 ## Restore
 
@@ -440,8 +450,11 @@ backup.enabled=true
 
 Its tables go to `central` from their first transaction, and its scheduled
 backups go to `central`'s `backup/`, where the central cluster can seed from
-them. Without `backup.object.store`, the edge's system tables, such as its
-users and permissions, are in no backup.
+them. Setting `replication.new.tables.replicate.to` is important here: without
+it, the setting stays at `default`, and tables created without `REPLICATE TO`
+replicate nowhere on a node without `replication.object.store`. Without
+`backup.object.store`, the edge's system tables, such as its users and
+permissions, are in no backup.
 
 The central cluster declares the same place as a location, on its primary and
 on the nodes that may be promoted, and follows the edge's table:
@@ -496,7 +509,7 @@ describe each table. Alert on these metrics when they stay above zero, see
 | Metric                                                 | What it means                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | `questdb_replication_up_failing_tables`                | Tables whose uploads to the destination keep failing. The destination cannot be reached           |
-| `questdb_replication_seeding_failed_tables`            | Tables that cannot get their starting point in a destination they joined                          |
+| `questdb_replication_seeding_failed_tables`            | Failed `(table, destination)` seed requests that cannot write a starting point in a joined destination |
 | `questdb_replication_leaving_directories`              | Destinations still receiving a table that left them, because its new destinations have not caught up. While it stays above zero, the table is uploaded twice |
 | `questdb_replication_unreadable_destinations_tables`   | Tables whose destination set cannot be read. They accept no writes and upload nothing             |
 | `questdb_replication_renamed_frozen_tables`            | Frozen tables renamed to `<name>_frozen_<txn>` to free their name                                 |
@@ -512,12 +525,12 @@ describe each table. Alert on these metrics when they stay above zero, see
 | Operation                                                                                   | Permission                                                     |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `REPLICATE TO` with a set other than the one in `replication.new.tables.replicate.to`, including `NONE` | `REPLICATION`                                       |
-| `SET REPLICATION`                                                                           | `REPLICATION`                                                  |
+| `SET REPLICATION`                                                                           | `REPLICATION` (plus visibility of the table or view: any permission on it, `SYSTEM ADMIN`, or `DATABASE ADMIN`) |
 | `CREATE REMOTE TABLE`                                                                       | `CREATE TABLE` and `REPLICATION`                               |
 | `ALTER TABLE RESUME REMOTE`                                                                 | `RESUME WAL` on the table, and `REPLICATION`                   |
 | `RESTORE TABLE`                                                                             | `RESTORE TABLE` and `CREATE TABLE`, plus `REPLICATION` when the restored table's set differs from the one in `replication.new.tables.replicate.to` |
 | `BACKUP TABLE`                                                                              | `BACKUP TABLE` on each table                                   |
-| `BACKUP FORGET INSTANCE`                                                                    | `BACKUP DATABASE`                                              |
+| `BACKUP FORGET INSTANCE`                                                                    | `DATABASE ADMIN`                                               |
 | `replication_locations()`                                                                   | `REPLICATION` or `SYSTEM ADMIN`                                |
 
 `REPLICATION` decides where data goes and where it comes from, so it is a data
@@ -532,8 +545,8 @@ prints for a table with that set.
 ## Upgrade and downgrade
 
 An upgraded cluster whose configuration is unchanged behaves as before, writes
-nothing new to disk or to the replication store, and can run side by side with
-older versions during a rolling upgrade.
+nothing new to the replication store, and can run side by side with older
+versions during a rolling upgrade.
 
 - **Upgrade every node before you use the new features**: named locations,
   `replication.new.tables.replicate.to` set to anything but `default`,
@@ -547,12 +560,15 @@ older versions during a rolling upgrade.
 - **`SHOW CREATE TABLE` prints `REPLICATE TO (default)`** for a table that
   replicates to `default` on a node with replication configured. Older
   versions cannot run that output.
-- **Node-local tables get new table ids** on the first start after you
-  configure named locations, change `replication.new.tables.replicate.to`, or
-  use any of the features above. The node's own non-WAL tables, which never
+- **Node-local tables get new table ids on the first start after upgrading**,
+  even before you configure named locations or use any of the features above
+  (including on `default`-only clusters and standalone nodes, unless
+  `cairo.read.only=true`). The node's own non-WAL tables, which never
   replicate, such as `sys.metrics`, `sys.text_import_log`, `_query_trace` and
-  the telemetry tables, move to ids of their own. Their `pg_class.oid` changes
-  once, and they can no longer be converted to WAL.
+  the telemetry tables, move to ids of their own; the node also creates a
+  `.node_id` file in its database directory. Those tables' `pg_class.oid`
+  changes once, and they can no longer be converted to WAL. Regular user
+  non-WAL tables keep cluster ids and can still be converted to WAL.
 
 A cluster that never used the new features downgrades in place. If it ran
 `BACKUP TABLE`, first take
@@ -599,7 +615,7 @@ named locations are no longer used.
   run a full-node restore.
 - For tables in [cold storage](/docs/concepts/cold-storage/), a destination is
   not self-contained: restoring from its backups also needs the cold storage
-  root. A replica does not restore a starting point that holds Delta cold
+  root. A replica does not restore a starting point that holds Delta
   partitions: the table stays where it is, logs why, and retries.
 - A node's database directory holds a node id that tells a restart of the
   same node from a failover. A copy of the volume made at the disk level keeps

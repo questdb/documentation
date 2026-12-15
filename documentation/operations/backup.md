@@ -184,13 +184,13 @@ SELECT * FROM backups();
 
 Example output:
 
-| status              | progress_percent | start_ts                    | end_ts                      | backup_error     | cleanup_error |
-| ------------------- | ---------------- | --------------------------- | --------------------------- | ---------------- | ------------- |
-| backup complete     | 100              | 2025-07-30T12:49:30.554262Z | 2025-07-30T16:19:48.554262Z |                  |               |
-| backup complete     | 100              | 2025-08-06T14:15:22.882130Z | 2025-08-06T17:09:57.882130Z |                  |               |
-| backup failed       | 35               | 2025-08-20T11:58:03.675219Z | 2025-08-20T12:14:07.675219Z | connection error |               |
-| backup in progress  | 10               | 2025-08-27T15:42:18.281907Z |                             |                  |               |
-| cleanup in progress | 100              | 2025-08-13T13:37:41.103729Z | 2025-08-13T16:44:25.103729Z |                  |               |
+| status              | progress_percent | start_ts                    | end_ts                      | backup_error     | cleanup_error | location | tables | instance_name   |
+| ------------------- | ---------------- | --------------------------- | --------------------------- | ---------------- | ------------- | -------- | ------ | --------------- |
+| backup complete     | 100              | 2025-07-30T12:49:30.554262Z | 2025-07-30T16:19:48.554262Z |                  |               | default  |        | door-echo-yoyo  |
+| backup complete     | 100              | 2025-08-06T14:15:22.882130Z | 2025-08-06T17:09:57.882130Z |                  |               | default  |        | door-echo-yoyo  |
+| backup failed       | 35               | 2025-08-20T11:58:03.675219Z | 2025-08-20T12:14:07.675219Z | connection error |               | default  |        | door-echo-yoyo  |
+| backup in progress  | 10               | 2025-08-27T15:42:18.281907Z |                             |                  |               | default  |        | door-echo-yoyo  |
+| cleanup in progress | 100              | 2025-08-13T13:37:41.103729Z | 2025-08-13T16:44:25.103729Z |                  |               | default  |        | door-echo-yoyo  |
 
 Status values:
 
@@ -590,7 +590,7 @@ SELECT start_ts FROM backups() WHERE status = 'backup complete';
 
 If no database backup exists at or before the specified timestamp, QuestDB
 fails to start with the error:
-`backup restore error: no BACKUP DATABASE in the database's locations at or before <timestamp>; a BACKUP TABLE backup cannot start a full-node restore`.
+`backup restore error: could not restore backup: no BACKUP DATABASE in the database's locations at or before <timestamp>; a BACKUP TABLE backup cannot start a full-node restore`.
 
 #### Restoring with replication destinations
 
@@ -650,11 +650,13 @@ backup.restore.locations=central
 
 When `replication.role` is set, a restored node starts as a replica, whatever
 the role says, on every start until it is promoted with
-[`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/) or a
+[`SWITCH ROLE TO PRIMARY`](/docs/query/sql/switch-role/) or, on a cluster with
+`replication.object.store`, a
 [primary migration with `_migrate_primary`](/docs/high-availability/disaster-recovery/#emergency-primary-migration).
 It follows `default` meanwhile, or on a node without `replication.object.store`
 the named locations it restored from, so it never writes before it has caught
-up.
+up. Nodes without `replication.object.store` must use `SWITCH ROLE TO PRIMARY`
+to promote (`_migrate_primary` requires `replication.object.store`).
 
 :::
 
