@@ -34,7 +34,7 @@ Sets the clock to always return zero. Used for internal testing.
 
 ### http.recv.time.slice
 
-- **Default**: `1ms`
+- **Default**: `10ms`
 - **Reloadable**: yes
 
 How long a network worker keeps receiving and processing data from one
