@@ -302,9 +302,9 @@ With QuestDB Enterprise [resource groups](/docs/concepts/resource-groups/), the
 part of a query that runs on the network pool runs only on the workers of the
 worker group that accepted its connection, and competes for CPU only with the
 queries in that worker group. CPU weights then balance network pool CPU within
-each worker group, not across the pool, so a resource group whose queries run in
-a quiet worker group gets that worker group's full capacity, whatever its
-weight. CPU that a resource group uses in one worker group still counts against
+each worker group. In a quiet worker group, a resource group can use all
+available workers unless its [CPU limit](/docs/concepts/resource-groups/#a-cpu-limit-is-a-ceiling-not-a-share)
+restricts it. CPU that a resource group uses in one worker group still counts against
 it in the others. Parallel tasks on the shared query pool compete across the
 whole query pool, which isn't split. See
 [CPU weight is a share, not a reservation](/docs/concepts/resource-groups/#cpu-weight-is-a-share-not-a-reservation).
