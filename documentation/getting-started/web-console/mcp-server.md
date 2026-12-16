@@ -177,7 +177,7 @@ Build a live FX Markets Desk dashboard in my QuestDB Web Console using the `fx_t
 Include these panels:
 
 1. **Prices:** Live stat tiles for the major FX pairs (`EURUSD`, `GBPUSD`, `USDJPY`, `USDCHF`) with sparklines and change percentages. Clicking a tile should update `@symbol`.
-2. **Candles & Volume (`@symbol`):** Candlestick chart with volume bars on a right axis scaled so volume stays cleanly in the bottom ~15% of the chart, plus a reference guide for the session VWAP.
+2. **Candles & Volume (`@symbol`):** Candlestick chart with volume bars on a right axis scaled so volume stays cleanly in the bottom ~15% of the chart.
 3. **Order book (`@symbol`):** Live L2 order book showing bid and ask depth from `market_data`.
 4. **Liquidity heatmap (`@symbol`):** Heatmap of traded volume across time and price levels over the last hour.
 5. **Volume profile (`@symbol`):** Horizontal volume distribution by price level, split by buy/sell side.
