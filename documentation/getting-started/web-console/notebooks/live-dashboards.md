@@ -141,35 +141,40 @@ You do not have to build every dashboard from scratch. From the [Table Details](
 
 ## Example: a live trading dashboard
 
-The dashboard pictured above, built on the demo `trades` table:
+The **Markets desk** dashboard shown below, built on the demo `fx_trades` and
+`market_data` tables:
 
-1. Add a markdown cell as the title, and define `@symbol := 'BTC-USDT'` and
-   `@window := '$now - 1h..$now'` under **Variables**.
-2. Add the price cell. Two statements in one cell draw candles with volume
-   bars behind them; assign the volume query to the right axis in
+1. Define `@symbol := 'EURUSD'` under **Variables**.
+2. Add the **Prices** cell as a **Stat tiles** chart (one tile per series, with
+   sparklines and change percentages) querying 5-second prices for `EURUSD`,
+   `GBPUSD`, `USDCHF`, and `USDJPY` from `fx_trades`.
+3. Add the **Candles · @symbol (5s)** cell. Two statements in one cell draw
+   5-second OHLC candles with volume bars behind them; assign the volume query
+   to the right axis in
    [Chart settings](/docs/getting-started/web-console/notebooks/charts#chart-settings)
    and cap that axis so the bars stay low:
 
-   ```questdb-sql title="1-minute candles and volume for the last hour"
-   SELECT timestamp, first(price) AS open, max(price) AS high,
+   ```questdb-sql title="5-second candles and volume for @symbol"
+   SELECT timestamp AS ts,
+     first(price) AS open, max(price) AS high,
      min(price) AS low, last(price) AS close
-   FROM trades
-   WHERE symbol = @symbol AND timestamp IN @window
-   SAMPLE BY 1m;
+   FROM fx_trades
+   WHERE symbol = @symbol AND timestamp >= dateadd('m', -3, now())
+   SAMPLE BY 5s;
 
-   SELECT timestamp, sum(amount) AS volume
-   FROM trades
-   WHERE symbol = @symbol AND timestamp IN @window
-   SAMPLE BY 1m;
+   SELECT timestamp AS ts, sum(quantity) AS volume
+   FROM fx_trades
+   WHERE symbol = @symbol AND timestamp >= dateadd('m', -3, now())
+   SAMPLE BY 5s;
    ```
 
-3. Add the supporting cells, pressing **Draw** on each: buy vs sell volume as
-   a stacked bar (`sum(amount)` sampled by 5 minutes, partitioned by `side`),
-   price vs a running session VWAP as two lines, and a per-symbol trade count
-   partitioned by `symbol`.
-4. Switch to the grid layout, arrange the cells, and hide the editors with
-   the **Hide editor** toggle.
-5. Set the notebook auto-refresh default to **1s**, then switch to **Preview**
+4. Add the two supporting cells for `@symbol`: an **Order book** chart reading
+   the latest `bids` and `asks` levels from `market_data`, and a **Liquidity
+   heatmap** aggregating `fx_trades` quantity across 5-second time and price
+   buckets.
+5. Switch to the grid layout, arrange the cells, and hide the SQL editors with
+   **Hide editor**.
+6. Set the notebook auto-refresh default to **1s**, then switch to **Preview**
    (and optionally **Fullscreen**) mode.
 
 <LazyVideo

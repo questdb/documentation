@@ -166,36 +166,32 @@ The agent builds and edits notebooks without taking over the console. New notebo
   width={373}
 />
 
-## Example: An FX dashboard from one prompt
+## Example: An FX Markets Desk dashboard from one prompt
 
 With the MCP server configured and QuestDB running, a single prompt is enough
-for a full technical-analysis dashboard:
+for a full interactive trading dashboard:
 
 ```text
-Build an FX technical-analysis dashboard for FX symbols ('GBPUSD' by default) for the last 12 hours in my QuestDB Web Console.
+Build a live FX Markets Desk dashboard in my QuestDB Web Console using the `fx_trades` and `market_data` tables (and related materialized views), defaulting to `'EURUSD'` with a `@symbol` variable so I can switch pairs.
 
-Use the fx_trades and market_data tables, along with the related
-materialized views.
+Include these panels:
 
-The charts I'd like to have in the dashboard:
+1. **Prices:** Live stat tiles for the major FX pairs (`EURUSD`, `GBPUSD`, `USDJPY`, `USDCHF`) with sparklines and change percentages. Clicking a tile should update `@symbol`.
+2. **Candles & Volume (`@symbol`):** Candlestick chart with volume bars on a right axis scaled so volume stays cleanly in the bottom ~15% of the chart, plus a reference guide for the session VWAP.
+3. **Order book (`@symbol`):** Live L2 order book showing bid and ask depth from `market_data`.
+4. **Liquidity heatmap (`@symbol`):** Heatmap of traded volume across time and price levels over the last hour.
+5. **Volume profile (`@symbol`):** Horizontal volume distribution by price level, split by buy/sell side.
+6. **Watchlist:** Live table of active FX pairs with formatted prices, in-cell volume bars, price sparklines, and live highlight rules for price moves. Clicking a row should also update `@symbol`.
+7. **Pair correlation:** A custom ECharts chart showing short-term return correlations across the major FX pairs.
 
-1. Price (OHLC @interval) & Volume: Full-width candlestick and volume chart.
-Add the necessary min/max values to the axes so that volume occupies only the bottom ~20% of the chart.
-2. Trend: SMA20 vs SMA50: Line chart showing the 20-bar and 50-bar moving averages of the close price, ordered properly.
-3. Bollinger Bands (20, 2σ): Line chart showing close, mid (SMA20), upper, and lower bands.
-4. VWAP vs Close
-5. Volume by Side: Stacked bar chart showing volumes categorized by side.
-6. RSI (14)
-7. MACD (12, 26, 9)
-8. ATR (14, bps)
-
-The dashboard should auto-refresh every second.
+Arrange everything in a clean grid layout with editors hidden, link the time charts, set auto-refresh to every second, and switch to Preview mode.
 ```
 
-The agent [pairs](#pairing) with the console, loads its QuestDB SQL guidance,
-validates each indicator query, and builds the whole dashboard in a
-[background tab](#background-edits). You approve the connection once, then
-click the notification when it is ready:
+The agent [pairs](#pairing) with the console, inspects the FX tables and
+materialized views, validates each query, and builds the whole dashboard in a
+[background tab](#background-edits). You approve the connection once, click the
+notification when it is ready, and click any pair tile to switch the entire
+dashboard live:
 
 <LazyVideo
   autoPlay
@@ -203,7 +199,7 @@ click the notification when it is ready:
   loop
   playsInline
   controls
-  label="Coding agent building a live foreign-exchange dashboard through MCP"
+  label="Coding agent building a live FX Markets Desk dashboard through MCP"
   poster="images/docs/console/mcp-fx-dashboard-poster.webp"
   src="images/docs/console/mcp-fx-dashboard.mp4"
   width="100%"
