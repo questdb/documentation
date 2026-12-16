@@ -87,7 +87,8 @@ and merges consecutive inserts into fewer local transactions:
 - **Replayed**: inserted rows, schema changes such as adding, dropping,
   renaming or retyping a column, index and symbol capacity changes,
   deduplication changes, `SQUASH PARTITIONS`, `TRUNCATE`, and `UPDATE`
-  statements that read no other table.
+  statements that read no other table, do not update `SYMBOL` columns, and do
+  not call metadata or node-local functions.
 - **Ignored**: renaming the source table, other partition operations such as
   `DROP PARTITION`, storage policies, TTL, cold storage moves, and
   `SET REPLICATION`. The remote table keeps its own name and partitions.
@@ -133,11 +134,8 @@ be promoted: a new primary continues following from the last source
 transaction the old one applied. On a new primary that does not declare the
 source, the table keeps its data and stays queryable, and
 [`remote_tables()`](/docs/query/functions/meta/#remote_tables) shows it as
-`UNCONFIGURED`. Add the location in `server.conf` and restart the node (or run
-[`reload_config()`](/docs/query/functions/meta/#reload_config) followed by
-[`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/));
-`reload_config()` alone makes the location available to new statements but
-does not start polling existing `UNCONFIGURED` tables.
+`UNCONFIGURED` until a [`reload_config()`](/docs/query/functions/meta/#reload_config)
+adds the location.
 
 A remote table is backed up with its data to `backup.object.store`, so a
 full-node restore brings back everything the table held, also data its source
@@ -157,7 +155,7 @@ remote table needs `backup.object.store`.
 | Source now holds another database                      | Suspended. Data from another database never mixes in                                               | `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP`           |
 | Source holds fewer transactions than the table has     | Suspended                                                                                          | Find out why the source went back, then `RESUME REMOTE` with `AT`, `FROM LATEST` or `FROM BACKUP` |
 | A source WAL segment is malformed                      | Suspended: `a source WAL segment is malformed or corrupt`. Other tables are not affected            | Repair the source, then `RESUME WAL`. Or skip the segment with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
-| An `UPDATE` that reads another table, through `FROM`, a join, or a subquery referencing another table; `ATTACH PARTITION`; an `UPDATE` of a `SYMBOL` column while `symbol_diverged` is `true` | Suspended: `the source table executed a SQL statement that cannot be replayed on a remote table` | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
+| An `UPDATE` that reads another table or view (through `FROM`, a join, or a subquery), updates a `SYMBOL` column, or calls metadata, cursor, or node-local functions; `ATTACH PARTITION` | Suspended: `the source table executed a SQL statement that cannot be replayed on a remote table` | Skip the statement with `RESUME REMOTE ... AT` a later time, or `FROM LATEST` |
 | `ALTER COLUMN ... TYPE SYMBOL`                         | Suspended, with the same reason                                                                    | Create the remote table again: `RESUME REMOTE` refuses a column whose type differs from the source's |
 | Writer runs a newer version with a WAL event this one does not know | Suspended                                                                             | Upgrade this cluster                                                |
 

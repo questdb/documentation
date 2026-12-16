@@ -176,13 +176,14 @@ target must be **after** this boundary.
 Backup manifests and checkpoint history records are stored per backup instance
 name. The cleaner computes the boundary as follows:
 
-1. For each backup instance name, collect the most recent N entries (backups or
-   checkpoints, regardless of source) that hold the table. N is
-   `replication.primary.cleaner.backup.window.count` (default 5).
-2. Skip any instance that has fewer than N such entries.
-3. From each eligible instance, take the entry with the lowest transaction of
-   the table. The lowest of these is the table's cleanup boundary: the table's
-   WAL up to and including that transaction is deleted.
+1. Evaluate backups and checkpoints as two independent streams. For each stream
+   and each backup instance name, collect the most recent N entries that hold
+   the table. N is `replication.primary.cleaner.backup.window.count` (default 5).
+2. Skip any instance that has fewer than N such entries in that stream.
+3. From each eligible instance in each stream, take the entry with the lowest
+   transaction of the table. The lowest across all eligible instances and
+   active streams is the table's cleanup boundary: the table's WAL up to and
+   including that transaction is deleted.
 
 Each table gets its own boundary, and entries are compared by transaction, not
 by time: a lagging replica's later backup can hold an earlier transaction of
@@ -286,16 +287,12 @@ checkpoint.history.enabled=true
 replication.primary.cleaner.checkpoint.source=true
 ```
 
-Backups and checkpoints are merged into a single list per backup instance name
-before the boundary is computed. The effect depends on your cluster topology:
-
-- **Same instance produces both backups and checkpoints** — more entries
-  accumulate per instance, crossing the N threshold sooner and pushing the
-  Nth-newest entry forward in time. This more eagerly reduces the time window
-  of data kept in the replication object store.
-- **Different instances produce backups vs checkpoints** — each instance has
-  fewer entries individually, and the cross-instance comparison in step 3 picks
-  the oldest boundary. This increases the time window of data retained.
+Backups and checkpoints are evaluated as independent streams per backup
+instance name, rather than merged into one list. Frequent entries in one stream
+cannot push the other stream's entries out of the window. When both streams
+have entries for a table, the cleaner keeps the table's WAL until each active
+stream reaches N entries on an eligible instance, and then uses the older
+(lower-transaction) boundary of the two.
 
 To restrict the cleaner to a single source, set
 `replication.primary.cleaner.checkpoint.source=false` to ignore checkpoint
@@ -321,10 +318,11 @@ history, or disable `backup.enabled` to ignore backup manifests.
    [Abandoned backup instance names](#abandoned-backup-instance-names).
 
 4. **Verify both sources are producing entries.** When both backups and
-   checkpoints are enabled, entries from both are merged per instance. If one
-   source stopped producing entries (e.g., scheduled backups are failing), the
-   total entry count per instance may drop below N, preventing cleanup. Check
-   that all configured sources are running on schedule.
+   checkpoints are enabled, each active stream is evaluated independently and
+   must reach N entries on an eligible instance before cleanup advances past
+   it. If one source has entries for a table but stopped producing them before
+   reaching N, cleanup holds that table's WAL. Check that all configured
+   sources are running on schedule.
 
 ### Abandoned backup instance names
 

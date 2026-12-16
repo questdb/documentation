@@ -66,12 +66,12 @@ fails when that is not possible, and asks for `AT`, `FROM LATEST` or
 ### FROM BACKUP
 
 `FROM BACKUP` fills a gap with the source's latest backup of the table, while
-keeping the remote table's other data. The remote table drops the partitions
-that the backup holds, in one transaction, then copies the backup's rows in
-their place, in transactions of up to 100,000 rows. Every partition the backup
-does not hold stays as it is. When the remote table holds no partition older
-than the backup, it replaces the whole table. Following then continues with
-the WAL after the backup.
+keeping the remote table's older data. The remote table drops every local
+partition from the backup's oldest partition onward, in one transaction, then
+copies the backup's rows in their place, in transactions of up to 100,000 rows.
+Partitions strictly older than the backup stay as they are. When the remote
+table holds no partition older than the backup, it replaces the whole table.
+Following then continues with the WAL after the backup.
 
 While the copy runs, queries see the dropped partitions empty, then filling.
 
@@ -84,9 +84,10 @@ views over the table are invalidated.
 ### Gaps
 
 `AT` and `FROM LATEST` can skip source transactions, and so can a backup that
-starts after the newest data of the remote table. With `AT` or `FROM LATEST`,
-following a different source table always counts as a gap. The remote table
-then lacks the rows of the skipped transactions. The most recent gap is in
+starts after the newest data of the remote table. With `AT`, `FROM LATEST`, or
+a partial `FROM BACKUP`, following a different source table always counts as a
+gap. The remote table then lacks the rows of the skipped transactions. The most
+recent gap is in
 [`remote_tables()`](/docs/query/functions/meta/#remote_tables):
 
 - `gap_from_txn` and `gap_from_ts`: the last source transaction the table

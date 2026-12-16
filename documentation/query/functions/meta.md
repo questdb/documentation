@@ -800,7 +800,7 @@ QuestDB Enterprise only.
 | `FOLLOWING`    | The primary applies the source's transactions as they arrive                                             |
 | `SEEDING`      | The primary is giving the table its starting point                                                       |
 | `UNREACHABLE`  | The source cannot be read. The table keeps serving its data                                              |
-| `UNCONFIGURED` | This node does not declare the source location. Add it in `server.conf` and restart, or run [`reload_config()`](#reload_config) followed by [`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/) |
+| `UNCONFIGURED` | This node does not declare the source location. Add it and run [`reload_config()`](#reload_config)        |
 | `SUSPENDED`    | The table stopped following. `error_message` says why, see [Changes on the source side](/docs/query/sql/create-remote-table/#changes-on-the-source-side) |
 | `REPLICA`      | This node is a replica: it receives the table through `default`, and only the primary reads the source. A replica shows a table whose WAL apply is suspended as `SUSPENDED` |
 
