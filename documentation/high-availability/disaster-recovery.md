@@ -134,6 +134,8 @@ automatically — see
 To recover the database to an arbitrary instant, for example to undo an
 accidental `DROP TABLE`, follow the
 [point-in-time recovery](/docs/operations/point-in-time-recovery/) procedure.
+To bring back one table without a restart, use
+[`RESTORE TABLE`](/docs/query/sql/restore-table/) instead.
 
 ## Next steps
 

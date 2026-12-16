@@ -91,11 +91,16 @@ This differs from
 
 ### Instances without replication
 
-The statement is accepted on an instance that has no
-`replication.object.store` configured. `SWITCH ROLE TO REPLICA` then leaves the
-instance read-only with nothing to replicate from. It is not a way to make a
-standalone instance read-only; use the read-only settings of the interfaces
-instead.
+When `replication.role` is not configured at all, the statement is still
+accepted and `SWITCH ROLE TO REPLICA` leaves the instance read-only with
+nothing to replicate from. It is not a way to make a standalone instance
+read-only; use the read-only settings of the interfaces instead.
+
+On a node where `replication.role` is set without `replication.object.store`
+(such as an edge primary writing only to
+[named replication locations](/docs/high-availability/replication-destinations/)),
+`SWITCH ROLE TO REPLICA` is refused because a replica follows the `default`
+store.
 
 :::warning
 
