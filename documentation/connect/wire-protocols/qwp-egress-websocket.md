@@ -390,17 +390,18 @@ zero, or `>= 2^63` value returns `QUERY_ERROR(PARSE_ERROR)`. To use the
 server's default `query.timeout`, omit `QUERY_FLAG_TIMEOUT` and `timeout_ms`.
 See [Per-query timeout](#per-query-timeout).
 
-QuestDB 10.3.0 advertises `CAP_QUERY_DETAILS` (`0x00000010`). Check the
-capabilities of the connected endpoint before sending any query-detail flags,
-including on a failover replay. If a row window was requested, do not replay
-it as an unbounded query. See [Java query options](/docs/connect/clients/java/#query-options)
+QuestDB 10.3.0 and later advertise `CAP_QUERY_DETAILS` (`0x00000010`). Check
+the capabilities of the connected endpoint before sending any query-detail
+flags, including on a failover replay. If a row window was requested, do not
+replay it as an unbounded query. See [Java query options](/docs/connect/clients/java/#query-options)
 for the Java client's older-server behavior.
 
 `skip_rows` and `max_rows` are unsigned LEB128 integers from `0` to `2^63 - 1`.
 Omitting them skips zero rows and leaves the result unbounded. The window
 applies **after** any SQL `LIMIT`. For a result set, `max_rows = 0` streams
-only the schema. For a statement without a result set, neither field limits or
-prevents its effects.
+only the schema. For a statement without a result set, such as
+`INSERT INTO ... SELECT` or `DROP TABLE`, neither field limits or prevents its
+effects.
 
 `QUERY_FLAG_RESET_DICT` reaches the same state as a server-initiated
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound

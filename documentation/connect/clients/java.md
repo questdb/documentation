@@ -1306,10 +1306,9 @@ The fluent setters are:
   row window. Default: `false`.
 - `errorPosition(boolean)`: request a separate character position for SQL
   errors. Default: `false`. See [Query errors](#query-errors).
-- `maxRows(long)`: stream at most this many rows after skipping. Default:
-  `Long.MAX_VALUE` (unbounded). For a result set, `0` returns only the schema.
-  This is not a dry run: a server that supports paging still executes writes;
-  on an older server the client rejects `maxRows(0)` before sending the SQL.
+- `maxRows(long)`: stream at most this many result rows after skipping.
+  Default: `Long.MAX_VALUE` (unbounded). For a query with a result set, `0`
+  returns only the schema.
 - `resetSymbolDict(boolean)`: reset the connection-scoped SYMBOL dictionary
   before the query, limiting it to this query's symbols. Default: `false`.
   Requires `CAP_QUERY_FLAGS`; ignored when the server does not advertise it.
@@ -1317,6 +1316,14 @@ The fluent setters are:
   Default: `0`.
 - `stats(boolean)`: request execution statistics, including whether the
   filter used JIT compilation. Default: `false`. Reported only on success.
+
+The row window (`skipRows` and `maxRows`) limits only the result rows streamed
+to the client. It does not limit the rows a statement writes, and `maxRows(0)`
+is not a dry run. On a server that supports paging, statements without a
+result set ignore the window and run in full: `INSERT INTO ... SELECT` inserts
+every selected row, and DDL such as `ALTER TABLE` or `DROP TABLE` still runs.
+On an older server, the client rejects a non-default window before sending the
+SQL, so the statement does not run.
 
 `skipRows` and `maxRows` must be non-negative; a negative value throws
 `IllegalArgumentException`. A new options instance leaves the existing query
