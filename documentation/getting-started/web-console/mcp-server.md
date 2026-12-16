@@ -189,9 +189,8 @@ Arrange everything in a clean grid layout with editors hidden, link the time cha
 
 The agent [pairs](#pairing) with the console, inspects the FX tables and
 materialized views, validates each query, and builds the whole dashboard in a
-[background tab](#background-edits). You approve the connection once, click the
-notification when it is ready, and click any pair tile to switch the entire
-dashboard live:
+[background tab](#background-edits). You approve the connection once, then click
+the notification when it is ready:
 
 <LazyVideo
   autoPlay
