@@ -408,7 +408,7 @@ When `fmt=parquet`, the following additional parameters are supported:
 | `data_page_size`       | No       | `1048576` | Size of data pages in bytes (default 1MB).                                                                         |
 | `statistics_enabled`   | No       | `true`    | Enable Parquet column statistics: `true` or `false`.                                                               |
 | `parquet_version`      | No       | `2`       | Parquet format version: `1` (v1.0) or `2` (v2.0).                                                                  |
-| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (lighter-weight, less compatible) or `false` (heavier-weight, more compatible) |
+| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (QuestDB binary, less compatible) or `false` (standard Parquet `LIST`, more compatible). See [Parquet array encoding](/docs/concepts/parquet/#array-encoding). |
 | `bloom_filter_columns` | No       | (none)    | Comma-separated column names for bloom filter generation.                                                          |
 | `bloom_filter_fpp`     | No       | `0.01`    | False positive probability for bloom filters (0.0 to 1.0). Lower values produce larger but more accurate filters.  |
 

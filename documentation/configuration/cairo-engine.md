@@ -1733,11 +1733,17 @@ uncompressed instead. A value of `0.0` disables the check.
 
 ### cairo.partition.encoder.parquet.raw.array.encoding.enabled
 
-- **Default**: `false`
+- **Default**: `true` (QuestDB Open Source), `false` (QuestDB Enterprise)
 - **Reloadable**: no
 
-When `true`, exports arrays in QuestDB-native binary format (less
-compatible). When `false`, uses Parquet-native format (more compatible).
+Controls how array columns are encoded in Parquet partitions and cold storage.
+When `true`, arrays are stored in QuestDB's native binary format (faster inside
+QuestDB and preserves full empty multi-dimensional array shapes, but external
+Parquet readers see binary bytes). When `false`, arrays are stored as standard
+Parquet `LIST` columns readable by external engines, at the cost of slower array
+scans and conversions and normalization of trailing dimensions after a zero in
+empty multi-dimensional arrays. See
+[Parquet array encoding](/docs/concepts/parquet/#array-encoding).
 
 ### cairo.partition.encoder.parquet.row.group.size
 
