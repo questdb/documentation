@@ -307,7 +307,7 @@ All export options are specified using the `WITH` clause after the `TO` destinat
 - `DATA_PAGE_SIZE <n>`: Size of data pages within row groups in bytes. Default: `1048576` (1MB).
 - `STATISTICS_ENABLED true/false`: Enable Parquet column statistics for better query performance. Default: `true`.
 - `PARQUET_VERSION <n>`: Parquet format version. Valid values: `1` (v1.0) or `2` (v2.0). Default: `2`.
-- `RAW_ARRAY_ENCODING true/false`: Use raw encoding for arrays (compatibility for parquet readers). Default: `true`.
+- `RAW_ARRAY_ENCODING true/false`: When `true`, stores arrays in QuestDB's native binary format; when `false`, uses standard Parquet `LIST` encoding for compatibility with external Parquet readers. Default: `false` (configured via `cairo.parquet.export.raw.array.encoding.enabled`). See [Parquet array encoding](/docs/concepts/parquet/#array-encoding).
 - `BLOOM_FILTER_COLUMNS '<cols>'`: Comma-separated list of column names for bloom filter generation. Default: none (no bloom filters generated).
 - `BLOOM_FILTER_FPP <value>`: False positive probability for bloom filters. Lower values produce larger but more accurate filters. Default: `0.01`.
 
