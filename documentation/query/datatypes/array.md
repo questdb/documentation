@@ -305,6 +305,10 @@ SELECT ARRAY[1, NULL, 3] = ARRAY[1, NULL, 3] as with_nulls;
 | ---------- |
 | true       |
 
+:::note
+When arrays are stored or exported in standard Parquet `LIST` format (raw array encoding disabled), dimensions that follow a zero in empty multi-dimensional arrays normalize to `0` (for example, `[0, 3]` becomes `[0, 0]`), which affects `dim_length()` and `=` comparisons. See [Parquet array encoding](/docs/concepts/parquet/#array-encoding).
+:::
+
 ## Array functions
 
 Functions that operate on arrays are documented on a

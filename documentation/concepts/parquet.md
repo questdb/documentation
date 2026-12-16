@@ -247,6 +247,7 @@ Parquet-related settings.
 * While a partition is being converted, writes to that partition are briefly
   blocked.
 * Some parallel queries are not yet optimized for Parquet.
+* When raw array encoding is disabled (standard Parquet `LIST` format), empty multi-dimensional arrays cannot retain dimensions that follow a zero; those trailing dimensions normalize to `0`. See [Array encoding](#array-encoding).
 
 ### Rebuilding indexes
 
@@ -378,3 +379,26 @@ or override the compression individually for each export. For example:
 ```questdb-sql
 COPY market_data TO 'market_data_parquet_table' WITH FORMAT PARQUET COMPRESSION_CODEC LZ4_RAW;
 ```
+
+## Array encoding
+
+QuestDB supports two Parquet encodings for `DOUBLE[]` and multi-dimensional [array](/docs/query/datatypes/array/) columns:
+
+- **Standard Parquet `LIST` (`false`):** stores arrays as standard nested Parquet lists so external engines such as Iceberg, DuckDB, Spark, and Polars can read them directly.
+- **QuestDB raw binary (`true`):** stores QuestDB's internal binary array layout verbatim. External Parquet readers see raw binary bytes rather than lists, but QuestDB reads, scans, and converts these columns faster and preserves exact multi-dimensional shapes.
+
+Which encoding is used depends on the operation:
+
+- **Parquet partitions and cold storage:** controlled by [`cairo.partition.encoder.parquet.raw.array.encoding.enabled`](/docs/configuration/cairo-engine/#cairopartitionencoderparquetrawarrayencodingenabled).
+- **`COPY TO` exports:** controlled by `RAW_ARRAY_ENCODING` in [`COPY`](/docs/query/sql/copy/#options-1) (defaults to `cairo.parquet.export.raw.array.encoding.enabled`, which is `false`).
+- **REST `/exp` exports:** controlled by the `raw_array_encoding` query parameter on [`/exp`](/docs/connect/compatibility/rest-api/#parquet-export-parameters) (defaults to `false`).
+
+:::note Empty multi-dimensional array shapes in Parquet LIST
+
+Parquet's nested `LIST` format preserves leading non-zero dimensions of empty arrays up to 1,024 empty sub-lists (for example, `[2, 0]` for `ARRAY[[], []]` or `[2, 3, 0]`; larger empty prefixes collapse to `[0, ...]`).
+
+Because an empty list has no child elements in Parquet `LIST`, dimensions that follow a zero cannot be encoded and normalize to `0`. For example, `[0, 3]` (such as `ARRAY[[1.0, 2.0, 3.0]][1:1]` or `np.empty((0, 3))`) becomes `[0, 0]`, and `[2, 0, 5]` becomes `[2, 0, 0]`. This normalization affects [`dim_length()`](/docs/query/functions/array/#dim_length) and `=` comparisons, and persists if the partition is later converted back with `CONVERT PARTITION TO NATIVE`.
+
+If your workload depends on preserving trailing dimensions after a zero, or needs maximum QuestDB scan and conversion speed on array columns, keep raw array encoding enabled (`true`).
+
+:::
