@@ -22,8 +22,8 @@ expression: a string, a number, an interval, or a function call.
 <Screenshot
   alt="The variables popover with symbol and window variables defined"
   src="images/docs/console/notebook-variables.webp"
-  height={274}
-  width={570}
+  height={293}
+  width={580}
 />
 
 **Add variable** appends a row. **Apply** validates every variable against
@@ -42,16 +42,17 @@ with cells querying `WHERE symbol = @symbol AND timestamp IN @window`.
 
 ## How variables are applied
 
-Variables apply to every query in the notebook: cell runs, chart refreshes,
-validation, and result downloads.
+Variables apply to every query in the notebook: cell runs, chart and table
+refreshes, validation, and result downloads.
 
 Order matters: a variable can reference variables defined above it. Drag the
 handle at the left of a row to reorder. If a cell declares its own variables
 with `DECLARE`, they are merged with the notebook's, and a cell-level variable
 with the same name shadows the notebook one.
 
-Charts pick up changed values on their next refresh; table results pick them
-up when you re-run the cell.
+Applying changes in the **Variables** popover keeps current results on screen
+until each cell runs or refreshes next. When a dashboard **click interaction**
+updates a variable, every visible cell referencing it refreshes immediately.
 
 ## Copying and importing
 

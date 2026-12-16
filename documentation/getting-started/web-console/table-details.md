@@ -1,17 +1,17 @@
 ---
 title: Table Details
-description: Monitor real-time ingestion metrics and health status, and view metadata for tables and materialized views in QuestDB Web Console
+description: Monitor real-time ingestion metrics and health status, and view metadata for database objects in QuestDB Web Console
 ---
 
 import Screenshot from "@theme/Screenshot"
 
-The **Table Details** panel provides real-time monitoring and detailed metadata for any table or materialized view. It displays health status, WAL ingestion metrics, performance alerts, and a full view of the table's DDL, columns, and storage configuration.
+The **Table Details** panel provides real-time monitoring and detailed metadata for your database objects. It displays health status, WAL ingestion and live view freshness metrics, performance alerts, one-click monitoring dashboards, and a full view of the object's DDL, columns, and storage configuration.
 
 <Screenshot
   alt="Table Details panel in the Web Console"
   src="images/docs/console/table-details.webp"
-  width={463}
-  height={686}
+  width={517}
+  height={758}
 />
 
 ## Opening Table Details
@@ -22,11 +22,11 @@ You can open the Table Details panel by clicking on the information icon next to
 
 The header displays the following information:
 
-- **Health Status Icon**: Color-coded indicator showing the overall health of the table (green for healthy, orange for warnings, red for critical issues)
-- **Table Name**: The name of the table or materialized view, with a copy button
-- **Type Badge**: Indicates whether the object is a "Table" or "Materialized View"
+- **Health Status Icon**: Color-coded indicator showing the overall health of the object (`Healthy`, `Warning`, `Error`, or `Unknown`)
+- **Table Selector**: Searchable selector showing the current object name, with a copy button
+- **Type Badge**: Indicates whether the object is a **Table**, **Materialized View**, **Live View**, or **View**
 
-The panel is organized into two tabs: **Monitoring** and **Details**.
+For tables, materialized views, and live views, the panel is organized into two tabs: **Monitoring** and **Details**. Regular views open directly on the **Details** view.
 
 ## Monitoring tab
 
@@ -35,16 +35,18 @@ The Monitoring tab provides real-time health and ingestion information. It is th
 <Screenshot
   alt="Table Details Monitoring tab"
   src="images/docs/console/monitoring.webp"
-  width={464}
-  height={562}
+  width={509}
+  height={720}
 />
 
 ### Critical error banners
 
 When critical issues are detected, error banners appear at the top of the tab with actionable options:
 
-- **WAL Suspended**: Shown when Write-Ahead Log operations are suspended. Includes a "Resume WAL" button, an "Ask AI" button, and a link to relevant documentation.
-- **Materialized View Invalid**: Shown when a materialized view is in an invalid state. Displays the invalidation reason along with "Ask AI" and documentation links.
+- **WAL Suspended**: Shown when Write-Ahead Log operations are suspended. Includes a **Resume WAL** button, an **Ask AI** button, and a link to relevant documentation.
+- **Materialized View Invalid**: Shown when a materialized view is in an invalid state. Displays the invalidation reason along with **Ask AI** and documentation links.
+- **Memory backoff - system under pressure**: Shown when a table enters memory backoff pressure.
+- **Live View critical errors**: Shown when a live view is invalid or unreadable.
 
 ### Row count
 
@@ -54,8 +56,28 @@ Displays the current row count and the last write timestamp. Hover over the time
 
 For materialized views, an additional status section shows:
 
-- **View Status**: Valid, Refreshing, or Invalid
-- **Base Table Status**: Valid, Suspended, or Dropped, with a link to navigate to the base table's details
+- **View Status**: `Valid`, `Refreshing`, `Retrying refresh` (amber warning), or `Invalid`
+- **Base Table Status**: `Valid`, `Suspended`, `Dropped`, or `Unknown`, with a link to navigate to the base table's details
+
+### Live view monitoring
+
+For [live views](/docs/concepts/live-views), the **Monitoring** tab displays live view health and tier metrics instead of WAL table metrics:
+
+- **View Status**: Current state of the live view (`Valid`, `Invalid`, or error state) along with its base table link.
+- **Freshness**: Lag between the latest data in the base table and the live view's current in-memory state.
+- **In-Memory Tier**: Active in-memory retention window, row count, and memory footprint of the hot tier before flush.
+- **Writer Stall alert**: Warning banner when a slow or stalled writer prevents the live view from advancing cleanly.
+
+<Screenshot
+  alt="Table Details Monitoring tab for a live view showing View Status, Freshness, and In-Memory Tier metrics"
+  src="images/docs/console/table-details-live-view.webp"
+  width={508}
+  height={778}
+/>
+
+### Creating a monitoring dashboard
+
+For WAL-enabled tables and materialized views, the **Monitoring** tab includes a **Create monitoring dashboard** button directly below the row count. Clicking it opens a ready-made, auto-refreshing [notebook dashboard](/docs/getting-started/web-console/notebooks/live-dashboards#built-in-monitoring-dashboards) preconfigured with WAL throughput, transaction lag, pending rows, write amplification, and commit-size charts scoped to that object.
 
 ### Ingestion
 
@@ -64,8 +86,8 @@ For WAL-enabled tables, the Ingestion section displays real-time metrics in a tw
 <Screenshot
   alt="Table Details ingestion metrics"
   src="images/docs/console/ingestion.webp"
-  width={461}
-  height={289}
+  width={506}
+  height={311}
 />
 
 The following metrics are available:
@@ -101,13 +123,13 @@ The Details tab provides structural information about the data source.
 <Screenshot
   alt="Table Details tab"
   src="images/docs/console/details-section.webp"
-  width={448}
-  height={816}
+  width={501}
+  height={1054}
 />
 
 ### Base table
 
-For materialized views, this section shows the base table name with a clickable link to navigate to its details.
+For materialized views and live views, this section shows the base table name with a clickable link to navigate to its details. For invalid regular views, an error banner appears at the top.
 
 ### DDL
 
@@ -128,14 +150,17 @@ A grid displaying key storage configuration:
 
 | Property | Description |
 | --- | --- |
-| TTL | Time-to-live value and unit, or "None" |
-| Deduplication | Whether deduplication is enabled or disabled |
+| TTL | Time-to-live value and unit (shown when configured) |
+| Deduplication | Whether deduplication is enabled or disabled (tables and materialized views) |
 | Partitioning | Partition strategy of the data source |
 | Refresh Type | Refresh mode of a materialized view. See [materialized view refresh docs](/docs/query/sql/refresh-mat-view) for details |
+| Flush Every | Flush interval of a live view |
+| In Memory | In-memory retention window of a live view |
+| Start From | Lower timestamp bound of a live view, or "Beginning" |
 
 ### Storage policy
 
-For tables with a [storage policy](/docs/concepts/storage-policy/), this section lists the configured stages, such as "To Parquet", "To Remote", "Drop Local", and "Drop Remote", along with their schedules. The two remote stages drive [cold storage](/docs/concepts/cold-storage/).
+For tables with a [storage policy](/docs/concepts/storage-policy/), this section lists the configured stages, such as **To Parquet**, **To Remote**, **Drop Local**, and **Drop Remote**, along with their schedules. The two remote stages drive [cold storage](/docs/concepts/cold-storage/).
 
 :::note
 Storage policy is [Enterprise](/enterprise/) only.

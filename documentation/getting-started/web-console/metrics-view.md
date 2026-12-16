@@ -10,6 +10,8 @@ The **Metrics View** provides real-time monitoring capabilities for your QuestDB
 <Screenshot
   alt="Metrics View in the Web Console"
   src="images/docs/console/metrics-view.webp"
+  width={1050}
+  height={630}
 />
 
 ## Prerequisites
@@ -35,7 +37,7 @@ After making these changes, restart your QuestDB server to enable telemetry coll
 Click the **"Add metrics"** button (chart icon) in the [Schema Explorer toolbar](/docs/getting-started/web-console/schema-explorer/#toolbar). A new metrics tab will automatically open with the default interface.
 
 :::info
-Metrics tabs are visually distinguished by their chart icon and blue color scheme in the tab bar. The "+" button in the tab bar creates new SQL editor tabs, not metrics tabs.
+Metrics tabs are visually distinguished by their chart icon in the tab bar and listed under **Metrics** in the **Tabs** panel. The `+` button in the tab bar creates notebooks and SQL editor tabs, not metrics tabs.
 :::
 
 ## Toolbar
@@ -45,18 +47,18 @@ The Metrics View toolbar provides comprehensive controls for managing your monit
 <Screenshot
   alt="Metrics toolbar in the Web Console"
   src="images/docs/console/metrics-toolbar.webp"
+  width={1050}
+  height={102}
 />
 
-- **Add Widget**: Opens a modal to select the type of metric for the widget
-- **Refresh All Widgets**: Manually refreshes all widgets to get the latest data
-- **Refresh Rate**: Choose automatic refresh intervals:
+- **Add widget**: Opens a modal to select the type of metric for the widget
+- **Refresh all widgets**: Manually refreshes all widgets to get the latest data
+- **Refresh rate**: Choose automatic refresh intervals:
   - **Off**: No automatic refresh
   - **1s, 5s, 10s, 30s, 1m**: Fixed refresh intervals
   - **Auto**: Intelligent refresh rate based on selected time range
-- **Date/Time Picker**: Select custom time ranges for data analysis:
-  - **Predefined ranges**: Last 5m, 15m, 1h, 3h, 6h, 12h, 24h, 3 days, 7 days
-  - **Custom ranges**: Select specific start and end times
-- **View Mode Toggle**: Switch between Grid and List layouts
+- **Time duration**: Select predefined time ranges or custom start and end times
+- **Layout toggle**: Switch between **Grid** and **List** layouts
 
 ## Widget
 
@@ -65,8 +67,8 @@ Each widget in the Metrics View provides comprehensive customization options.
 <Screenshot
   alt="Metrics widget in the Web Console"
   src="images/docs/console/metric-widget.webp"
-  width={514}
-  height={232}
+  width={1006}
+  height={264}
 />
 
 - **Table Name**: Input field for selecting which table to monitor

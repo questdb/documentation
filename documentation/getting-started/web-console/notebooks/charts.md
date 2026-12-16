@@ -2,24 +2,25 @@
 title: Notebook charts
 sidebar_label: Charts
 description:
-  Draw charts from SQL in QuestDB Web Console notebooks. Nine chart types,
-  chart settings, combining multiple queries on one canvas, and zooming.
+  Draw charts from SQL in QuestDB Web Console notebooks. Built-in chart types,
+  AI-authored custom ECharts charts, interactive chart controls, and Chart
+  settings with formats, guides, and interactions.
 ---
 
 import Screenshot from "@theme/Screenshot"
 
 import LazyVideo from "@theme/LazyVideo"
 
-Any query in a notebook cell can render as a chart in place: press **Draw**
-and the cell plots the result, picking a sensible chart type from its shape.
-Charts live inside their cells, refresh on a schedule, and combine several
-queries on one canvas.
+Any `SELECT` query in a notebook cell can render as a chart in place: press
+**Draw** and the cell plots the result, picking a sensible chart type from its
+shape. Charts live inside their cells, refresh on a schedule, and combine
+several queries on one canvas.
 
 <Screenshot
   alt="A chart cell combining 1-minute OHLC candles with traded volume on the right axis"
   src="images/docs/console/notebook-chart-candlestick.webp"
   height={402}
-  width={809}
+  width={1348}
 />
 
 ## Drawing a chart
@@ -27,90 +28,185 @@ queries on one canvas.
 **Draw** runs the cell's query and charts the result. The initial chart type
 is inferred from the columns the query returns: a timestamp and a number
 become a line chart; a timestamp, a symbol, and a number become a line per
-symbol; a category and a number become a bar or pie chart. You can change
-everything afterwards in [Chart settings](#chart-settings).
+symbol; a category and a number become a bar or pie chart; an `EXPLAIN` output
+becomes a query plan tree. You can change everything afterwards in
+[Chart settings](#chart-settings).
 
-Only `SELECT` queries can be drawn. A cell containing DDL/DML is refused with
-a message telling you to run it with **Run** instead. Each statement plots up
-to the per-statement row cap (see
+Only `SELECT` queries can be drawn. A cell containing DDL or DML is refused
+with a message telling you to run it with **Run** instead. Each statement plots
+up to the per-statement row cap (see
 [Storage and limits](/docs/getting-started/web-console/notebooks/manage-share#storage-and-limits)).
 
 ## Chart types
 
-Nine chart types are available: **Line**, **Area**, **Step line**,
-**Step area**, **Bar**, **Stacked bar**, **Scatter**, **Pie**, and
-**Candlestick**. The type picker only offers types that fit the result's
-columns.
+The **Chart type** picker in **Chart settings** offers a wide range of built-in
+chart types covering time series, comparisons, distributions, KPIs, market
+microstructure, flows, maps, and query plans, and highlights the types that fit
+your query's columns.
 
-<Screenshot
-  alt="Eight chart types side by side in a notebook grid: line, area, candlestick, step area, bar, stacked bar, scatter, and pie"
-  src="images/docs/console/notebook-chart-types.webp"
-  height={583}
-  width={1623}
-/>
+### Time-series, comparison, and distribution charts
 
-## Chart settings
-
-Open the drawer from the cell's **⋮** menu → **Chart settings**. Nothing is
-applied until you press **Save**, and saving never re-runs the query.
-
-<Screenshot
-  alt="The chart settings drawer beside an OHLC and volume chart, showing X-axis, right axis bounds, query tabs, and the candlestick OHLC mapping"
-  src="images/docs/console/notebook-chart-settings.webp"
-  height={1026}
-  width={1224}
-/>
-
-From top to bottom:
-
-- **X-axis**: the column that drives the x-axis, from the first query's
+- **Line**, **Area**, **Step line**, **Step area**: standard temporal and trend
+  charts.
+- **Band**: shaded envelope between a lower and upper numeric column (useful for
+  Bollinger bands, confidence intervals, or min/max ranges).
+- **Candlestick**: OHLC candles from open, high, low, and close columns.
+- **Bar** and **Stacked bar**: vertical or horizontal bars, with optional 100%
+  stacking.
+- **Pie**: Pie, Donut, or Half donut breakdown by category.
+- **Scatter**: point plots with optional point-size and color-scale encoding.
+- **Heatmap**: color-encodes a numeric value across two axes (such as time
+  buckets vs symbol).
+- **Range bars / Gantt**: horizontal intervals between start and end timestamps
+  or numeric bounds grouped by category or lane.
+- **Box plot**: category distributions from min, Q1, median, Q3, and max
   columns.
-- **Right axis**: appears once any query is assigned to the right axis; set
-  its name and optional min/max bounds. For example, capping the volume
-  axis at 150 keeps the bars in the bottom quarter of the chart.
-- **Queries**: with several statements in the cell, a Q1/Q2… tab strip selects
-  which query you are configuring.
+- **Events**: overlays vertical timestamp markers or shaded event spans from a
+  secondary query onto any temporal chart.
 
-Each query's panel then offers: the read-only SQL with a copy button,
-**Include in chart** (for queries after the first), **Type**, the **Series**
-columns (or **Value** for pie, or the OHLC mapping for candlestick),
-**Partition by**, **Y-axis** (Left or Right), and **Reset to auto**.
+<Screenshot
+  alt="Built-in chart types side by side in a notebook grid"
+  src="images/docs/console/notebook-chart-types.webp"
+  height={832}
+  width={1940}
+/>
 
-**Partition by** splits one query into a separate series per distinct value of
-a category column, e.g. one line per symbol.
+<Screenshot
+  alt="Additional built-in chart types including Heatmap, Band, Range bars, Box plot, and Events overlay"
+  src="images/docs/console/notebook-chart-new-presets.webp"
+  width={1460}
+  height={832}
+/>
+
+### KPI and progress charts
+
+<Screenshot
+  alt="Notebook dashboard displaying Stat tiles, Gauge, and Bullet bars charts"
+  src="images/docs/console/notebook-visual-kpis.webp"
+  width={1220}
+  height={562}
+/>
+
+- **Stat tiles**: summary tiles with `Label`, `Value`, and optional `Caption`,
+  `Change`, and `ARRAY` `Sparkline`. Supports **One per row** or **One per
+  series** (deriving latest value, change, and sparkline automatically from a
+  time series), with optional digit animation.
+- **Gauge**: displays the first row's numeric value on a circular scale with
+  explicit min/max bounds; threshold rules in **Formats** define the color
+  zones.
+- **Bullet bars**: horizontal bars comparing actual values against targets or
+  SLAs.
+
+### Market and trading charts
+
+<Screenshot
+  alt="Trading dashboard showing Order book, Liquidity heatmap, Volume profile, and Footprint charts"
+  src="images/docs/console/notebook-visual-trading.webp"
+  width={1460}
+  height={832}
+/>
+
+- **Order book**: bid and ask price levels with depth bars, mid-price, and
+  optional digit animation.
+- **Liquidity heatmap**: depth intensity across time and price buckets, with an
+  optional price line overlay and support for reference guides.
+- **Volume profile**: horizontal traded volume across price levels, optionally
+  split by side.
+- **Footprint**: bar-by-bar buy and sell volume at each price level (from either
+  pre-aggregated levels or individual trades), highlighting the point of control
+  with an optional candlestick overlay.
+
+### Flows, hierarchies, maps, and status charts
+
+<Screenshot
+  alt="Notebook showing Treemap, Sankey, World map, and Uptime charts"
+  src="images/docs/console/notebook-visual-flows-map.webp"
+  width={1460}
+  height={832}
+/>
+
+- **Treemap** and **Sunburst**: hierarchical breakdowns from one or more ordered
+  path columns and a numeric value (with optional color encoding).
+- **Sankey**, **Graph**, and **Chord**: flow and relationship charts from
+  `From`, `To`, and `Value` columns.
+- **World map**: plots regional values by country name/ISO code (**Countries**
+  mode) or geographic coordinates with optional labels and sizes (**Points**
+  mode).
+- **Uptime** and **State timeline**: service availability bars (mapping states
+  to **Up** / **Down** to compute uptime percentage) and lane-based state
+  transitions over time.
+
+### Query plan
+
+- **Query plan**: turns the output of any QuestDB `EXPLAIN` statement into an
+  interactive, zoomable operator tree.
+
+<Screenshot
+  alt="Interactive Query plan operator tree rendered from an EXPLAIN statement"
+  src="images/docs/console/notebook-visual-plan-tree.webp"
+  width={1456}
+  height={402}
+/>
+
+## Custom charts with AI agents
+
+QuestDB provides a wide variety of built-in chart types out of the box. When you
+need a specialized visualization that goes beyond the built-in types, the
+**Custom chart (ECharts JSON)** option lets you render virtually any Apache
+ECharts chart directly inside a notebook cell.
+
+Rather than authoring raw ECharts JSON by hand, **custom charts are best driven
+by AI agents**: either a coding agent connected through the
+[QuestDB MCP server](/docs/getting-started/web-console/mcp-server) or the
+built-in [AI Assistant](/docs/getting-started/web-console/questdb-ai). Describe
+the chart you want in natural language and let the agent write the SQL, generate
+the ECharts JSON specification, inspect the rendered chart, and iterate on it
+with you.
+
+<Screenshot
+  alt="Custom chart ECharts JSON editor inside Chart settings beside a pictorial bar chart"
+  src="images/docs/console/notebook-custom-chart-json.webp"
+  width={1216}
+  height={632}
+/>
 
 ## Combining multiple queries
 
-A cell with several `SELECT` statements draws them all on one
-chart. The first successful statement anchors the x-axis; other queries join
-when their x-axis is the same kind: time with time, categories with
-categories. A query that cannot combine is left out of the chart and flagged
-with a warning on its tab in the drawer.
+A cell with several `SELECT` statements draws them all on one chart. The first
+successful statement anchors the x-axis; other queries join when their x-axis is
+the same kind (time with time, categories with categories). A query that cannot
+combine is left out of the chart and flagged with a warning on its tab in the
+drawer.
 
-Each query keeps its own chart type on the shared canvas. Below, one
-statement returns 1-minute OHLC candles and a second computes a running
-session VWAP; drawn together, the VWAP line overlays the candles:
+Each query keeps its own chart type and axis assignment on the shared canvas.
+Below, one statement returns 1-minute OHLC candles and a second computes a
+running session VWAP; drawn together, the VWAP line overlays the candles:
 
 <Screenshot
   alt="Candlestick and session VWAP queries combined on one chart"
   src="images/docs/console/notebook-chart-ohlc-vwap.webp"
-  height={764}
-  width={1222}
+  height={402}
+  width={1196}
 />
 
-## Reading the chart
+## Chart controls
 
-The y-axes fit the data instead of forcing zero, and re-fit as new data
-arrives. A scrolling legend sits below the plot; click a legend entry to hide
-or show that series. Hovering shows a tooltip with the value of every series
-at that point.
+### Reading and filtering series
 
-## Zooming
+Y-axes fit the data automatically instead of forcing zero, and re-fit as new
+data arrives. A scrolling legend sits below the plot: click any legend entry to
+hide or show that series. Hover over the canvas to inspect exact values across
+every series in a tooltip.
 
-When a result has more points than the chart can show at once, a range slider
-appears under the plot. Drag it to select a window, or scroll to zoom
-and drag on the plot to pan. A **Reset zoom** button appears beside the view
-toggle while zoomed.
+### Zooming
+
+When a chart has more points than fit cleanly at once, a range slider appears
+under the plot. Drag the slider, drag-select directly on the plot, or scroll
+while focused to zoom in, and drag on the plot to pan. While zoomed, a **Reset
+zoom** button lets you return to the full range. To synchronize crosshairs,
+tooltips, and zoom windows across every time-axis chart in a notebook, enable
+**Link time charts** on the notebook toolbar (see
+[Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards#linking-time-charts)).
 
 <LazyVideo
   autoPlay
@@ -123,15 +219,71 @@ toggle while zoomed.
   width="100%"
 />
 
-## Keeping charts fresh
+### Keeping charts fresh
 
-**Refresh now** in the cell menu re-runs a chart on demand. Charts can also
-refresh automatically on a schedule, with a notebook-wide default and
-per-cell overrides. See
-[Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards#auto-refresh) for details.
+Click **Refresh** in the cell header (or **Refresh now** in the **⋮** menu) to
+re-run a chart on demand, or schedule automatic updates at the notebook or cell
+level. See
+[Auto-refresh](/docs/getting-started/web-console/notebooks/live-dashboards#auto-refresh)
+for interval options.
+
+## Chart settings
+
+Open the **Chart settings** drawer from the cell's **⋮** menu → **Chart
+settings**. Nothing is applied until you press **Save**.
+
+<Screenshot
+  alt="The chart settings drawer beside an OHLC and volume chart, showing the Chart, Formats, Guides, and Interactions tabs"
+  src="images/docs/console/notebook-chart-settings.webp"
+  height={756}
+  width={1268}
+/>
+
+The drawer is organized into four tabs:
+
+- **Chart**: pick the **Chart type** and **Source** (**Combine queries** or a
+  single query), configure axis and series column mappings, **Partition by**
+  (splitting one query into a series per category value), per-series **Colors**,
+  **Left / Right Y-axis** assignment and axis bounds (**Name**, **Minimum**,
+  **Maximum**), and **Reset query settings**.
+- **Formats**: control how numeric columns display in axes, tooltips, and KPI
+  charts (units, decimals, compact suffixes, prefixes/suffixes, and color
+  thresholds). Format settings are shared with the cell's Table view; see
+  [Column formats](/docs/getting-started/web-console/notebooks/tables#column-formats).
+- **Guides**: overlay static or query-driven reference lines and shaded bands
+  along either axis (see [Reference guides](#reference-guides)).
+- **Interactions**: bind clicks on chart points, bars, or slices to a notebook
+  `@variable` for cross-filtering across the dashboard. See
+  [Click-to-variable cross-filtering](/docs/getting-started/web-console/notebooks/live-dashboards#click-to-variable-cross-filtering).
+
+### Reference guides
+
+The **Guides** tab overlays reference lines and shaded bands on Cartesian and
+supported trading/timeline charts:
+
+- **Manual guides**: enter fixed values (a single value for a line, or a `From`
+  and `To` pair for a shaded band) on the X-axis, Left Y-axis, or Right Y-axis,
+  with custom label, color, and line style.
+- **Query-driven guides**: bind guide values to columns returned by a query in
+  the same cell so targets or threshold bands update automatically on every
+  refresh.
+
+<Screenshot
+  alt="Chart settings Guides tab configuring horizontal reference lines and shaded bands on a price chart"
+  src="images/docs/console/notebook-chart-guides.webp"
+  width={1216}
+  height={712}
+/>
 
 ## Next steps
 
-- [Notebook variables](/docs/getting-started/web-console/notebooks/variables) covers parameterizing chart queries with `@name` values
-- [Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards) covers the grid layout and chart
-  auto-refresh
+- [Notebook tables](/docs/getting-started/web-console/notebooks/tables) covers
+  result tabs, notifications, column formatting, in-cell visuals, and rule-based
+  table highlights
+- [Notebook variables](/docs/getting-started/web-console/notebooks/variables)
+  covers parameterizing queries with `@name` values
+- [Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards)
+  covers the grid layout, linked charts, Preview mode, and auto-refresh
+- [QuestDB MCP server](/docs/getting-started/web-console/mcp-server) lets coding
+  agents build dashboards and custom ECharts charts from natural-language
+  prompts

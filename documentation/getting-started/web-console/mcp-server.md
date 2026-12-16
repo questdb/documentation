@@ -52,7 +52,11 @@ Copy the setup command from the MCP status pill and run it in your terminal:
 npx @questdb/mcp-server-questdb@<expected-version> setup
 ```
 
-The wizard detects your installed coding agents, lets you pick which ones to configure, and writes the server into each agent's MCP config, pinned to that version.
+The wizard detects your installed coding agents, lets you pick which ones to configure, and writes the server into each agent's MCP config, pinned to that version. To upgrade an existing installation when a newer console expects a new MCP server version, run:
+
+```shell
+npx @questdb/mcp-server-questdb@<expected-version> upgrade
+```
 
 </TabItem>
 
@@ -79,7 +83,7 @@ The server reads these environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONSOLE_ORIGIN` | `http://127.0.0.1:9000` | Web Console origin to pair with. |
+| `CONSOLE_ORIGIN` | optional | Optional Web Console URL to pair with. If omitted, you can tell the agent your Web Console URL any time you connect (for example `http://127.0.0.1:9000` or a remote instance URL). |
 | `MCP_BRIDGE_PORT` | auto-allocated | Fixed WebSocket port for the server. |
 | `LOG_PATH` | `/tmp/questdb-mcp-bridge/…` | Log file location. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` adds heartbeats and full tool payloads. |
@@ -99,7 +103,7 @@ This does not widen what the agent can do in the database: the [permission level
 
 ## Pairing
 
-Before any tool works, your browser has to pair with the MCP server. The agent drives the flow, and you do not need the Web Console open beforehand: when the agent needs to pair, the server opens a pairing link in your default browser, and the Web Console shows a consent prompt where you review the connection, pick a permission level, and connect.
+Before any tool works, your browser has to pair with the MCP server. The agent drives the flow, and you do not need the Web Console open beforehand: if `CONSOLE_ORIGIN` is not set in your configuration, you can tell the agent your Web Console URL whenever connecting (or answer when it asks). The server then opens a pairing link in your default browser, and the Web Console shows a consent prompt where you review the connection, pick a permission level, and connect.
 
 If the automatic open does not reach the right browser, the agent also shows the pairing credentials so you can pair yourself:
 
@@ -109,8 +113,8 @@ If the automatic open does not reach the right browser, the agent also shows the
 <Screenshot
   alt="The QuestDB MCP server pairing consent prompt in the Web Console"
   src="images/docs/console/mcp-pairing-consent.webp"
-  height={518}
-  width={500}
+  height={556}
+  width={516}
 />
 
 Each server run generates a fresh pairing token, held only in memory. By
@@ -132,22 +136,23 @@ You choose what the agent is allowed to see and do when you accept the pairing, 
 <Screenshot
   alt="The four QuestDB MCP server permission levels in the pairing prompt"
   src="images/docs/console/mcp-permission-levels.webp"
-  height={337}
-  width={600}
+  height={342}
+  width={474}
 />
 
 Permissions are enforced by the Web Console, not by the MCP server or the agent. The console classifies every SQL statement before execution and does not let DDL/DML run unless the Write permission is given.
 
-At every level, the agent can still run read-only cells inside a notebook. The results render in your console, but the rows are never returned to the agent.
+At every level, the agent can still run cells inside a notebook. The results render in your console, while query-result rows and chart screenshots are only returned to the agent with **Read** (or **Write**) permission.
 
 ## What agents can do
 
 Once paired, the agent has tools covering several areas:
 
-- **Schema exploration**: list tables and materialized views, fetch DDL, and read runtime table statistics.
+- **Schema exploration**: list database objects, fetch DDL, and read runtime table statistics.
 - **SQL execution**: run ad-hoc queries with results returned to the agent (100 rows by default, up to 10,000, capped at about 1 MB per response), and validate query syntax without executing.
 - **Documentation lookup**: built-in reference for QuestDB functions, operators, and SQL keywords, so generated SQL uses correct QuestDB syntax without web searches.
-- **Notebooks**: create, duplicate, and archive notebooks; add, edit, move, and run SQL and markdown cells; switch cells to chart mode with nine chart types (line, area, step line, step area, bar, stacked bar, scatter, pie, candlestick); arrange cells into a grid dashboard; and set per-cell or notebook-wide chart auto-refresh.
+- **Tab management**: archive, permanently delete, restore, activate, and rename notebook, editor, and metrics tabs.
+- **Notebooks and dashboards**: create and duplicate notebooks; add, edit, move, and run SQL and markdown cells; draw built-in [charts](/docs/getting-started/web-console/notebooks/charts) (line, candlestick, heatmaps, stat tiles, gauges, order books, sankey, world maps, and more) as well as custom ECharts JSON charts; configure column formats, in-cell visuals, rule-based [table highlights](/docs/getting-started/web-console/notebooks/tables), guides, click-to-variable interactions, and linked time charts; switch between Edit and Preview modes; set cell dimensions and grid layouts; set per-cell or notebook-wide auto-refresh for both charts and tables; and inspect chart screenshots.
 - **Two-way handoff**: hand analysis back and forth with the agent; it snapshots the workspace and fetches a digest of your recent edits, so you can both work on the same notebook without conflicts.
 
 ## Background edits
@@ -157,8 +162,8 @@ The agent builds and edits notebooks without taking over the console. New notebo
 <Screenshot
   alt="The 'New changes from the agent' notification in the Web Console"
   src="images/docs/console/background-edits.webp"
-  height={115}
-  width={360}
+  height={129}
+  width={373}
 />
 
 ## Example: An FX dashboard from one prompt
