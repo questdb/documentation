@@ -190,7 +190,7 @@ Check current backup status:
 SELECT status, progress_percent, location
 FROM backups()
 ORDER BY start_ts DESC
-LIMIT 1;
+LIMIT 5;
 ```
 
 ## Configuration

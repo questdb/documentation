@@ -585,7 +585,7 @@ for the grace periods and how to halt reclamation.
 To find available backup timestamps, query the source instance:
 
 ```questdb-sql
-SELECT start_ts FROM backups() WHERE status = 'backup complete';
+SELECT start_ts FROM backups() WHERE status = 'backup complete' AND tables IS NULL;
 ```
 
 If no database backup exists at or before the specified timestamp, QuestDB
@@ -655,8 +655,7 @@ the role says, on every start until it is promoted with
 [primary migration with `_migrate_primary`](/docs/high-availability/disaster-recovery/#emergency-primary-migration).
 It follows `default` meanwhile, or on a node without `replication.object.store`
 the named locations it restored from, so it never writes before it has caught
-up. Nodes without `replication.object.store` must use `SWITCH ROLE TO PRIMARY`
-to promote (`_migrate_primary` requires `replication.object.store`).
+up.
 
 :::
 

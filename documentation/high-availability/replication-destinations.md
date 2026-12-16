@@ -287,11 +287,11 @@ High availability works as before, with `default` as its only store:
   reached once a transaction is in `default` (or, on a primary without
   `replication.object.store`, in a named destination). On a cluster with
   `default`, a QWP connection granted that tier cannot write to a table
-  without `default`: the server refuses rows for a `WITHOUT HA` table with
+  without `default`, and the client halts. The server refuses rows with
   `cannot acknowledge a write as replicated to a table that does not replicate
-  to default`, and for a `REPLICATE TO NONE` table with `cannot acknowledge a
-  write as replicated to a table that replicates nowhere`, and the client
-  halts.
+  to default` for a `WITHOUT HA` table, or `cannot acknowledge a write as
+  replicated to a table that replicates nowhere` for a `REPLICATE TO NONE`
+  table.
 - **Cold storage** uploads a partition once `default` holds it, and does not
   wait for named locations.
 

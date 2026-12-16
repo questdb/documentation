@@ -79,9 +79,9 @@ location the same identity as the primary; credentials and other parameters
 may differ. A reload may change the identity of a location only when no table
 replicates to it or follows it, or when this node shows it as
 `CONFIG_MISMATCH`. Changing only credentials without changing the identity is
-accepted by `reload_config()` and applies to backups and newly started
-uploaders; already-running uploaders keep their previous credentials until the
-node restarts or switches roles.
+accepted by `reload_config()` and applies to backups, remote-table consumers,
+and newly started uploaders; already-running uploaders keep their previous
+credentials until the node restarts or switches roles.
 
 ### replication.locations
 
