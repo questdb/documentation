@@ -199,7 +199,7 @@ details:
 5. **Drain frames demuxed by `request_id`.** The server streams
    `RESULT_BATCH(seq=0)` carrying the inline schema, then
    `RESULT_BATCH(seq=1+)` carrying rows only, until a terminator:
-   - `RESULT_END` — cursor exhausted, success.
+   - `RESULT_END`: the result set or requested page has been delivered.
    - `EXEC_DONE` — non-SELECT statement, no rows; carries `rows_affected`.
    - `QUERY_ERROR` — failure at any point in the lifecycle; terminal.
    The server may interpose a `CACHE_RESET` between a terminator and the
@@ -304,7 +304,7 @@ entirely.
 |--------|---------------|-----------|-----------------------------------------|
 | `0x10` | QUERY_REQUEST | C -> S    | SQL query plus bind parameters          |
 | `0x11` | RESULT_BATCH  | S -> C    | One table block of result rows          |
-| `0x12` | RESULT_END    | S -> C    | Cursor exhausted (success)              |
+| `0x12` | RESULT_END    | S -> C    | Result set or page complete (success)   |
 | `0x13` | QUERY_ERROR   | S -> C    | Mid-stream or parse-time error          |
 | `0x14` | CANCEL        | C -> S    | Stop a running query                    |
 | `0x15` | CREDIT        | C -> S    | Extend the byte-credit window           |
@@ -338,6 +338,10 @@ Client to server. Initiates a new query cursor.
 |   (flag-gated fields, in ascending order of flag bits):  |
 |   (if query_flags & 0x02):                               |
 |     timeout_ms:  varint      Per-query timeout (> 0 ms)  |
+|   (if query_flags & 0x20):                               |
+|     skip_rows:   varint      Rows to skip                |
+|   (if query_flags & 0x40):                               |
+|     max_rows:    varint      Maximum rows to stream      |
 |   (if query_flags & 0x200):                              |
 |     service_account: varint length, then UTF-8 bytes     |
 +----------------------------------------------------------+
@@ -386,12 +390,17 @@ Each bit also requires its own capability alongside `CAP_QUERY_FLAGS`:
 |-----|------|---------------------|----------------|--------|
 | `0x01` | `QUERY_FLAG_RESET_DICT` | `CAP_QUERY_FLAGS` (`0x00000002`) | *(none)* | Reset the connection-scoped SYMBOL dictionary before running this query. |
 | `0x02` | `QUERY_FLAG_TIMEOUT` | `CAP_QUERY_TIMEOUT` (`0x00000008`) | `timeout_ms:varint` | Override the server's `query.timeout` for this query with `timeout_ms` milliseconds. |
-| `0x80` | `QUERY_FLAG_DESIGNATED_TIMESTAMP` | `CAP_QUERY_DETAILS` (`0x00000010`) | *(none)* | Append the designated timestamp column index to [`RESULT_END`](#result_end-0x12). |
-| `0x100` | `QUERY_FLAG_OMIT_BINARY_VALUES` | `CAP_QUERY_DETAILS` (`0x00000010`) | *(none)* | Send [empty values in place of BINARY payloads](#omitting-binary-values) in every batch. |
+| `0x04` | `QUERY_FLAG_ERROR_POSITION` | `CAP_QUERY_DETAILS` | *(none)* | Request a separate SQL error position in [`QUERY_ERROR`](#query_error-0x13). |
+| `0x08` | `QUERY_FLAG_STATS` | `CAP_QUERY_DETAILS` | *(none)* | Append [execution statistics](#execution-statistics-block) to `RESULT_END` or `EXEC_DONE`. |
+| `0x10` | `QUERY_FLAG_COUNT_ROWS` | `CAP_QUERY_DETAILS` | *(none)* | Append the full SQL result count to [`RESULT_END`](#result_end-0x12). |
+| `0x20` | `QUERY_FLAG_SKIP_ROWS` | `CAP_QUERY_DETAILS` | `skip_rows:varint` | Skip this many rows at the start of the SQL result. |
+| `0x40` | `QUERY_FLAG_MAX_ROWS` | `CAP_QUERY_DETAILS` | `max_rows:varint` | Stream at most this many rows after skipping. |
+| `0x80` | `QUERY_FLAG_DESIGNATED_TIMESTAMP` | `CAP_QUERY_DETAILS` (`0x00000010`), version 3 | *(none)* | Append the designated timestamp column index to [`RESULT_END`](#result_end-0x12). |
+| `0x100` | `QUERY_FLAG_OMIT_BINARY_VALUES` | `CAP_QUERY_DETAILS` (`0x00000010`), version 3 | *(none)* | Send [empty values in place of BINARY payloads](#omitting-binary-values) in every batch. |
 | `0x200` | `QUERY_FLAG_SERVICE_ACCOUNT` | `CAP_QUERY_FLAGS` (`0x00000002`), version 3 | `service_account` (varint length, then UTF-8 bytes) | Run the query as the [service account](#service-accounts) it names, and report the account the connection runs as afterward. |
 
-Flags that carry payload fields append them after `query_flags` in **ascending
-flag-bit order**, so `timeout_ms` (`0x02`) precedes any higher-bit flag fields.
+Append only the fields selected by `query_flags`, in ascending flag-bit order:
+`timeout_ms`, then `skip_rows`, then `max_rows`, then `service_account`.
 
 `timeout_ms` is an unsigned LEB128 varint in milliseconds and must satisfy
 `1 <= timeout_ms <= 2^63 - 1`. Sending `QUERY_FLAG_TIMEOUT` with a missing,
@@ -399,12 +408,26 @@ zero, or `>= 2^63` value returns `QUERY_ERROR(PARSE_ERROR)`. To use the
 server's default `query.timeout`, omit `QUERY_FLAG_TIMEOUT` and `timeout_ms`.
 See [Per-query timeout](#per-query-timeout).
 
-The timestamp and BINARY flags work on either protocol version. Check the
-capabilities of each connection, including after failover. Without
-`CAP_QUERY_DETAILS`, omit both bits: the server sends no timestamp index and
-sends BINARY values in full. Neither bit adds a request field after
-`query_flags`. Requesting both and no other flags encodes `0x180` as the two
-varint bytes `80 03`.
+QuestDB 10.3.0 and later advertise `CAP_QUERY_DETAILS` (`0x00000010`). Check
+the capabilities of the connected endpoint before sending any query-detail
+flags, including on a failover replay. If a row window was requested, do not
+replay it as an unbounded query. See [Java query options](/docs/connect/clients/java/#query-options)
+for the Java client's older-server behavior.
+
+`skip_rows` and `max_rows` are unsigned LEB128 integers from `0` to `2^63 - 1`.
+Omitting them skips zero rows and leaves the result unbounded. The window
+applies **after** any SQL `LIMIT`. For a result set, `max_rows = 0` streams
+only the schema. For a statement without a result set, such as
+`INSERT INTO ... SELECT` or `DROP TABLE`, neither field limits or prevents its
+effects.
+
+The timestamp and BINARY flags came with version 3, after servers that
+advertise `CAP_QUERY_DETAILS` had shipped. Check the version and capabilities
+of each connection, including after failover. Without version 3 and
+`CAP_QUERY_DETAILS`, omit both bits: a version 1 server such as QuestDB 10.3.0
+ignores them, sends no timestamp index, and sends BINARY values in full.
+Neither bit adds a request field after `query_flags`. Requesting both and no
+other flags encodes `0x180` as the two varint bytes `80 03`.
 
 `QUERY_FLAG_RESET_DICT` reaches the same state as a server-initiated
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound
@@ -485,7 +508,7 @@ order and has an empty table name (`name_length = 0`).
 - Continuation batches (`batch_seq > 0`): the table block omits `column_count`
   and the column definitions; the client reuses the schema from batch 0.
 
-If the result set is empty, the server still sends one `RESULT_BATCH` with
+If the result set or the requested page is empty, the server still sends one `RESULT_BATCH` with
 `batch_seq == 0` and `row_count = 0` so the client receives the schema,
 followed by `RESULT_END`.
 
@@ -555,23 +578,28 @@ Server to client. Signals successful end of stream.
 | request_id:  int64                                       |
 | final_seq:   varint       Sequence of last RESULT_BATCH  |
 |                           (or 0 if none)                 |
-| total_rows:  varint       Number of rows streamed        |
-| Optional query details, in wire order:                   |
-|   row_count: varint       If QUERY_FLAG_COUNT_ROWS       |
-|   stats block             If QUERY_FLAG_STATS            |
-|   designated_timestamp: i32   If requested (0x80)        |
-|   service_account          If requested (0x200)          |
+| total_rows:  varint       Rows streamed for this request |
+| (if query_flags & 0x10):                                 |
+|   row_count: varint       Full SQL result count          |
+| (if query_flags & 0x08):                                 |
+|   stats:     stats_block  Execution statistics           |
+| (if query_flags & 0x80):                                 |
+|   designated_timestamp: int32  Timestamp column index    |
+| (if query_flags & 0x200):                                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
 
-`QUERY_FLAG_COUNT_ROWS` (`0x10`) adds the full row count before pagination.
-`QUERY_FLAG_STATS` (`0x08`) adds four varints (`compile_ns`, `execute_ns`,
-`count_ns`, `client_wait_ns`) followed by `stats_flags:u8`.
+Read the optional fields according to the request flags actually sent, not
+just the capabilities advertised by the server. Without any of these flags, the
+frame ends at `total_rows`. With `QUERY_FLAG_COUNT_ROWS`, `row_count` includes
+rows skipped or omitted from the page, but still respects any SQL `LIMIT`.
+Counting can require scanning the remaining rows without transmitting them.
 
 When `QUERY_FLAG_DESIGNATED_TIMESTAMP` is set, read `designated_timestamp`
-**after** those optional fields as a signed little-endian int32. It is the
-zero-based index in the **first result batch's schema**, not the source table,
-or `-1` if the result has no designated timestamp. This matches the `timestamp`
+**after** any `row_count` and statistics block as a signed little-endian
+int32. It is the zero-based index in the **first result batch's schema**, not
+the source table, or `-1` if the result has no designated timestamp. This matches the `timestamp`
 field of HTTP `/exec`, including for an empty result. A truncated index or a
 value outside `-1` through `2047` is a decode error. Without the flag, the
 field is absent. Neither `EXEC_DONE` nor `QUERY_ERROR` carries it.
@@ -581,6 +609,22 @@ see [Service accounts](#service-accounts).
 
 The header's `table_count` is `0`. After `RESULT_END`, the server has no
 further state for this `request_id` and the client may reuse it.
+
+### Execution statistics block
+
+`QUERY_FLAG_STATS` adds the same block to `RESULT_END` and
+[`EXEC_DONE`](#exec_done-0x16). Decode the following fields in order:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `compile_ns` | varint | SQL compilation time; zero on a compiled-query cache hit. |
+| `execute_ns` | varint | Total elapsed time on the server, including compilation, counting, and waiting for the client. |
+| `count_ns` | varint | Time spent counting rows beyond the window. |
+| `client_wait_ns` | varint | Time waiting for the client to read results or grant credit. |
+| `stats_flags` | uint8 | Bit `0x01` means the query used a JIT-compiled filter. Ignore reserved bits. |
+
+The four durations are unsigned LEB128 integers in nanoseconds. No statistics
+block is sent on error.
 
 ## QUERY_ERROR (0x13)
 
@@ -595,11 +639,23 @@ cancellation, server shutdown).
 | status:      uint8        See Status codes below         |
 | msg_length:  uint16       UTF-8 byte length              |
 | msg_bytes:   bytes        Human-readable error message   |
-| Optional trailers, in wire order:                        |
-|   position:  int32        If requested (0x04)            |
-|   service_account         If requested (0x200)           |
+| (if QUERY_FLAG_ERROR_POSITION was read for the request): |
+|   position:  int32        SQL offset in UTF-16 units     |
+| (if QUERY_FLAG_SERVICE_ACCOUNT was read):                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
+
+`msg_length` counts only the UTF-8 message bytes. With
+`QUERY_FLAG_ERROR_POSITION`, the server omits the `[position]` message prefix
+and appends a signed, little-endian 32-bit integer (not a varint). The offset
+is zero-based in UTF-16 code units, not UTF-8 bytes. `-1` means there is no
+SQL position, for example for a client `CANCEL`. The SQL engine can report `0`
+when it has no more specific location, including for a timeout or `CANCEL QUERY`.
+
+Without either flag, the frame ends at `msg_bytes`. Accept that baseline frame
+even if a position was requested: the server may reject a request before
+reading its flags, for example when another query is already in flight.
 
 The header's `table_count` is `0`. `QUERY_ERROR` is terminal: the client must
 not expect any further frames for this `request_id`. A `QUERY_ERROR` for a
@@ -652,11 +708,16 @@ UPDATE, ALTER, DROP, TRUNCATE, CREATE TABLE, CREATE MATERIALIZED VIEW). No
 | op_type:       uint8    Statement type discriminator     |
 | rows_affected: varint   Row count for INSERT/UPDATE;     |
 |                         0 for DDL                        |
-| Optional query details, in wire order:                   |
-|   stats block           If requested (0x08)              |
-|   service_account       If requested (0x200)             |
+| (if query_flags & 0x08):                                 |
+|   stats:       stats_block  Execution statistics         |
+| (if query_flags & 0x200):                                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
+
+The [execution statistics block](#execution-statistics-block) follows
+`rows_affected` only when requested. `EXEC_DONE` never carries a `row_count`,
+even if `QUERY_FLAG_COUNT_ROWS` was set.
 
 The header's `table_count` is `0`. `EXEC_DONE` is terminal: the client must
 not expect any further frames for this `request_id`. If the statement fails,
@@ -755,7 +816,7 @@ before sending the first `QUERY_REQUEST`.
 | `0x00000001` | CAP_ZONE          | `zone_id` fields are appended after `node_id`.    |
 | `0x00000002` | CAP_QUERY_FLAGS   | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST` and accepts `QUERY_FLAG_RESET_DICT`. |
 | `0x00000008` | CAP_QUERY_TIMEOUT | The server honours [`QUERY_FLAG_TIMEOUT`](#query_flags) (`timeout_ms:varint`) on `QUERY_REQUEST` and reports expiry with `STATUS_QUERY_TIMEOUT` (`0x0E`). Adds no fields to `SERVER_INFO`. |
-| `0x00000010` | CAP_QUERY_DETAILS | The server accepts query-detail flags, including designated timestamp reporting and BINARY value omission. |
+| `0x00000010` | CAP_QUERY_DETAILS | The server accepts [query flags](#query_flags) for paging, full counts, statistics, and error positions, and, on a version 3 connection, for designated timestamp reporting and BINARY value omission. Adds no fields to `SERVER_INFO`. |
 
 Clients encountering unknown capability bits must ignore them. Trailing fields
 gated by unset bits are absent from the frame.
@@ -1096,7 +1157,7 @@ codes:
 | 5    | `0x05` | PARSE_ERROR     | Malformed message or SQL syntax error             |
 | 6    | `0x06` | INTERNAL_ERROR  | Server-side execution failure                     |
 | 8    | `0x08` | SECURITY_ERROR  | Authorization failure                             |
-| 10   | `0x0A` | CANCELLED       | Query terminated in response to CANCEL            |
+| 10   | `0x0A` | CANCELLED       | Query cancelled by a client `CANCEL` or server-side `CANCEL QUERY` |
 | 11   | `0x0B` | LIMIT_EXCEEDED  | Server-side limit hit (default `query.timeout` without `QUERY_FLAG_TIMEOUT`, writer lock timeout, memory cap, OOM, or protocol limit) |
 | 14   | `0x0E` | QUERY_TIMEOUT   | Per-query timeout expired (reported only when `QUERY_FLAG_TIMEOUT` was sent; connection stays usable) |
 
@@ -1250,6 +1311,27 @@ CREDIT:
 
 Server resumes streaming.
 
+### Page with a full result count
+
+For `SELECT x FROM long_sequence(2) ORDER BY x`, request the second row and
+the full count. With `CAP_QUERY_FLAGS` and `CAP_QUERY_DETAILS` advertised,
+append these bytes immediately after `bind_count = 0` in `QUERY_REQUEST`:
+
+```text
+70    # query_flags = COUNT_ROWS | SKIP_ROWS | MAX_ROWS
+01    # skip_rows = 1
+01    # max_rows = 1
+```
+
+The single `RESULT_BATCH` contains `x = 2`. After `msg_kind` and `request_id`,
+the `RESULT_END` payload is:
+
+```text
+00    # final_seq = 0
+01    # total_rows = 1 (streamed)
+02    # row_count = 2 (before applying the window)
+```
+
 ### Query with per-query timeout
 
 Assuming the server's `SERVER_INFO.capabilities` included both
@@ -1298,12 +1380,15 @@ QUERY_ERROR (server -> client):
 
 ## Reference implementation
 
-The reference client implementation is
-[`java-questdb-client`](https://github.com/questdb/java-questdb-client)
-at commit
-[`e7ec940`](https://github.com/questdb/java-questdb-client/commit/e7ec94065d96ece6d881cf66c6da5547485588c0).
+The [Java client 1.3.13](https://github.com/questdb/java-questdb-client/tree/1.3.13)
+implements paging, query details, and per-query timeouts. The server's
+[egress message definitions](https://github.com/questdb/questdb/blob/10.3.0/core/src/main/java/io/questdb/cutlass/qwp/codec/QwpEgressMsgKind.java)
+list the capability and flag values for QuestDB 10.3.0.
 
-The server-side egress handler lives in the QuestDB server repository.
+Version 3, its result types, and the designated timestamp, BINARY, and
+service account flags are implemented by `java-questdb-client` at commit
+[`e7ec940`](https://github.com/questdb/java-questdb-client/commit/e7ec94065d96ece6d881cf66c6da5547485588c0)
+and by the server in [QuestDB #8693](https://github.com/questdb/questdb/pull/8693).
 
 ## Version history
 
