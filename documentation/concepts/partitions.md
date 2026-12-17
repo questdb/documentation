@@ -48,7 +48,8 @@ column is stored as a separate file (`.d` for data, plus index files for
 
 ## Choosing a partition interval
 
-Available intervals: `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`.
+Available intervals: `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`,
+`30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`, or `NONE`.
 
 **Target 30-80 million rows per partition** for tables with average-sized rows.
 Tables with many columns should aim for the lower end; tables with few columns can
@@ -56,13 +57,13 @@ go higher.
 
 Choose your interval based on how much data you ingest:
 
-| Your data volume        | Recommended interval |
-| ----------------------- | -------------------- |
-| >1 billion rows/day     | `HOUR`               |
-| 30-500 million rows/day | `DAY`                |
-| 5-30 million rows/day   | `WEEK`               |
-| 1-5 million rows/day    | `MONTH`              |
-| \<1 million rows/day    | `YEAR`               |
+| Your data volume        | Recommended interval         |
+| ----------------------- | ---------------------------- |
+| >1 billion rows/day     | `HOUR` or a minute interval  |
+| 30-500 million rows/day | `DAY`                        |
+| 5-30 million rows/day   | `WEEK`                       |
+| 1-5 million rows/day    | `MONTH`                      |
+| \<1 million rows/day    | `YEAR`                       |
 
 **Why this matters:**
 
@@ -72,6 +73,12 @@ Choose your interval based on how much data you ingest:
 - **Too few large partitions** can hurt out-of-order write performance. When late
   data arrives, QuestDB may need to rewrite portions of the partition. Smaller
   partitions limit how much data gets rewritten in worst-case scenarios.
+
+Row width matters as well as row count. If partitions of wide rows grow to
+tens of GB on disk, step down to a smaller interval. Check partition sizes in
+the `diskSizeHuman` column of [`SHOW PARTITIONS`](#inspecting-partitions).
+Small intervals multiply the partition count: `5 MINUTES` creates 288
+partitions per day, so pair minute intervals with a [TTL](/docs/concepts/ttl/).
 
 **Other considerations:**
 - Match your most common query patterns (if you typically query by day, `DAY`
@@ -94,6 +101,17 @@ CREATE TABLE trades (
 ) TIMESTAMP(ts) PARTITION BY DAY;
 ```
 
+Minute intervals use the same clause:
+
+```questdb-sql
+CREATE TABLE market_data (
+    timestamp TIMESTAMP,
+    symbol SYMBOL,
+    bids DOUBLE[][],
+    asks DOUBLE[][]
+) TIMESTAMP(timestamp) PARTITION BY 15 MINUTES TTL 1 DAY;
+```
+
 ### Default behavior by creation method
 
 | Creation method                          | Default partition |
@@ -104,13 +122,17 @@ CREATE TABLE trades (
 
 ### Partition directory naming
 
-| Interval | Directory format | Example         |
-| -------- | ---------------- | --------------- |
-| `HOUR`   | `YYYY-MM-DDTHH`  | `2026-01-15T09` |
-| `DAY`    | `YYYY-MM-DD`     | `2026-01-15`    |
-| `WEEK`   | `YYYY-Www`       | `2026-W03`      |
-| `MONTH`  | `YYYY-MM`        | `2026-01`       |
-| `YEAR`   | `YYYY`           | `2026`          |
+| Interval     | Directory format  | Example           |
+| ------------ | ----------------- | ----------------- |
+| `15 MINUTES` | `YYYY-MM-DDTHHmm` | `2026-01-15T0915` |
+| `HOUR`       | `YYYY-MM-DDTHH`   | `2026-01-15T09`   |
+| `DAY`        | `YYYY-MM-DD`      | `2026-01-15`      |
+| `WEEK`       | `YYYY-Www`        | `2026-W03`        |
+| `MONTH`      | `YYYY-MM`         | `2026-01`         |
+| `YEAR`       | `YYYY`            | `2026`            |
+
+All minute intervals use the `YYYY-MM-DDTHHmm` format. Minute partitions start
+at UTC multiples of the interval within each hour.
 
 ## Inspecting partitions
 

@@ -269,7 +269,6 @@ parameters. `POST` is not supported and returns `405`.
 | `timings`       | No       | `false` | `true` or `false`. When set to `true`, QuestDB will also include a `timings` property in the response which gives details about the execution times.                                   |
 | `explain`       | No       | `false` | `true` or `false`. When set to `true`, QuestDB will also include an `explain` property in the response which gives details about the execution plan.                                   |
 | `quoteLargeNum` | No       | `false` | `true` or `false`. When set to `true`, QuestDB will surround `LONG` type numbers with double quotation marks that will make them parsed as strings.                                    |
-| `resource_group` | No      |         | QuestDB Enterprise 4.2.2 and later. Runs the query in this [resource group](/docs/concepts/resource-groups/). A group other than the principal's own, its mapped group or `DEFAULT` when unmapped, takes the `USE RESOURCE GROUP` permission. The name is case-sensitive except `DEFAULT`, and it is checked when the query starts, so a statement that resource groups do not manage ignores it. The HTTP counterpart of [`SET RESOURCE GROUP`](/docs/query/sql/acl/set-resource-group/#permissions), for this request only; `/exp` does not take it. |
 
 The parameters must be URL encoded.
 
@@ -409,7 +408,7 @@ When `fmt=parquet`, the following additional parameters are supported:
 | `data_page_size`       | No       | `1048576` | Size of data pages in bytes (default 1MB).                                                                         |
 | `statistics_enabled`   | No       | `true`    | Enable Parquet column statistics: `true` or `false`.                                                               |
 | `parquet_version`      | No       | `2`       | Parquet format version: `1` (v1.0) or `2` (v2.0).                                                                  |
-| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (lighter-weight, less compatible) or `false` (heavier-weight, more compatible) |
+| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (QuestDB binary, less compatible) or `false` (standard Parquet `LIST`, more compatible). See [Parquet array encoding](/docs/concepts/parquet/#array-encoding). |
 | `bloom_filter_columns` | No       | (none)    | Comma-separated column names for bloom filter generation.                                                          |
 | `bloom_filter_fpp`     | No       | `0.01`    | False positive probability for bloom filters (0.0 to 1.0). Lower values produce larger but more accurate filters.  |
 

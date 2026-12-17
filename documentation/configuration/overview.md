@@ -505,20 +505,17 @@ database to fail its startup.
 - **Default**: `false`
 - **Reloadable**: no
 
-When enabled, startup fails if there are configuration errors.
+When enabled, startup fails if there are configuration errors. The
+`server.conf` file shipped with QuestDB sets it to `true`; the `false` default
+applies only when the property is absent.
 
-With strict validation, a boolean setting whose value is not `true` or `false`,
-in any letter case, also fails startup, whether it is set in `server.conf` or
-in an environment variable:
+Configuration errors include unknown properties and, from QuestDB 10.3.0, a
+boolean property set to anything other than `true` or `false`, in any letter
+case, such as `1`, `yes`, or `on`. Both apply to `server.conf` and to
+`QDB_*` environment variables, except that unknown environment variables are
+ignored.
 
-```text
-invalid configuration value [key=<setting>, value=<value>, expected true or false]
-```
-
-Without strict validation, such a value still reads as `false`, so a typo such
-as `cold.storage.enabled=tru` starts the server with the feature disabled.
-
-_We recommend enabling strict validation._
+_We recommend keeping strict validation enabled._
 
 ## Configuration reference
 
@@ -547,7 +544,7 @@ http.net.connection.sndbuf=2m
 | [HTTP server](/docs/configuration/http-server/) | Web Console and REST API | |
 | [IAM](/docs/configuration/iam/) | Identity and Access Management | ✓ |
 | [Ingestion (ILP/HTTP)](/docs/configuration/ingestion/) | InfluxDB Line Protocol settings | |
-| [Live views](/docs/configuration/live-views/) | Live view refresh settings | |
+| [Live views](/docs/configuration/live-views/) | Live view refresh, checkpoints, out-of-order repair, and recovery settings | |
 | [Logging & Metrics](/docs/configuration/logging-metrics/) | Log levels and metrics | |
 | [Materialized views](/docs/configuration/materialized-views/) | Materialized view refresh settings | |
 | [Minimal HTTP server](/docs/configuration/http-min-server/) | Health check and metrics endpoint | |

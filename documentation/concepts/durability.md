@@ -328,10 +328,10 @@ any number of times.
 
 ## Downgrade to an earlier release {#downgrade}
 
-QuestDB 10.1.0, QuestDB Enterprise 4.1.0, and earlier releases do not maintain
-the checksums and save points that later releases store, in every commit mode.
-So that an earlier release cannot damage them, QuestDB 10.2.1 and QuestDB
-Enterprise 4.2.1 lock every table they write against earlier releases. An
+QuestDB 10.2.0, QuestDB Enterprise 4.1.0, and earlier releases do not maintain
+all the checksums and save points that QuestDB 10.3.0 stores. So that an
+earlier release cannot damage them, QuestDB 10.3.0 and QuestDB Enterprise 4.2.1
+lock every table they write against earlier releases. An
 earlier release refuses to open a locked table, for reading and for writing,
 with this error:
 
@@ -360,20 +360,36 @@ only in `nosync` mode:
    `table unlocked for downgrade, its _cv checksums are removed [table=...]`.
    You do not need to write anything.
 3. Stop QuestDB cleanly.
-4. Install the earlier release.
+4. Remove `cairo.commit.mode.adaptive.downgrade` from `server.conf`, and restore
+   `cairo.commit.mode` to the value you used on the earlier release. The earlier
+   release does not know the property, and with
+   [strict config validation](/docs/configuration/overview/#configvalidationstrict),
+   which the shipped `server.conf` enables, it refuses to start while the
+   property is set.
+5. Install and start the earlier release.
 
 After these steps, the earlier release can write to the database, and you can
-upgrade again later. When you do, remove
-`cairo.commit.mode.adaptive.downgrade` from `server.conf`: while it is `true`,
-the server stores no checksums, locks no table, and runs only in `nosync` mode.
+upgrade again later.
 
-If you install the earlier release without these steps, it refuses the locked
-tables but does not damage them. Install the later release again and follow
-the steps.
+With Docker, pass the two properties as environment variables to a single run
+of the current image, instead of editing `server.conf`:
+
+```shell title="Options for the unlock run"
+-e QDB_CAIRO_COMMIT_MODE=nosync -e QDB_CAIRO_COMMIT_MODE_ADAPTIVE_DOWNGRADE=true
+```
+
+Stop that container, then start the earlier image on the same volume without
+these variables. QuestDB 10.2.0 ignores unknown `QDB_*` variables.
+
+If you start the earlier release without these steps, it refuses the locked
+tables but does not damage them. A Docker container exits with code `55`, and
+restarts in a loop under a restart policy. Exit code `55` has other causes too:
+check the log for `metadata version does not match runtime version`. Install
+the later release again and follow the steps.
 
 :::warning QuestDB 10.2.0
 QuestDB 10.2.0 stores the checksums but does not lock tables, so an earlier
-release can write over them. Before going back from 10.2.0, upgrade to 10.2.1
+release can write over them. Before going back from 10.2.0, upgrade to 10.3.0
 and follow the steps above.
 :::
 

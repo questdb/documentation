@@ -38,7 +38,8 @@ TABLE [IF NOT EXISTS] tableName
     (columnName columnTypeDef [, columnName columnTypeDef ...])  -- see Type definition
     [, INDEX (columnRef [CAPACITY n | TYPE POSTING [DELTA | EF]]) ...]  -- see Column indexes
     [TIMESTAMP (columnName)
-        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR }
+        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR
+                      | { 5 | 10 | 15 | 20 | 30 } MINUTE[S] }
             [ TTL n { HOUR[S] | DAY[S] | WEEK[S] | MONTH[S] | YEAR[S] }
             | STORAGE POLICY ( policyStage [, policyStage ...] ) ]
             [FORMAT { NATIVE | PARQUET }]
@@ -60,7 +61,8 @@ TABLE [IF NOT EXISTS] tableName
     [, cast(columnRef AS columnTypeDef) ...]  -- see Type definition
     [, INDEX (columnRef [CAPACITY n | TYPE POSTING [DELTA | EF]]) ...]  -- see Column indexes
     [TIMESTAMP (columnName)
-        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR }
+        [PARTITION BY { NONE | YEAR | MONTH | WEEK | DAY | HOUR
+                      | { 5 | 10 | 15 | 20 | 30 } MINUTE[S] }
             [ TTL n { HOUR[S] | DAY[S] | WEEK[S] | MONTH[S] | YEAR[S] }
             | STORAGE POLICY ( policyStage [, policyStage ...] ) ]
             [FORMAT { NATIVE | PARQUET }]
@@ -189,6 +191,16 @@ one of the following:
 - `WEEK`
 - `DAY`
 - `HOUR`
+- `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES` or `30 MINUTES`
+
+```questdb-sql title="Partition by 15 minutes"
+CREATE TABLE market_data (
+    timestamp TIMESTAMP,
+    symbol SYMBOL,
+    bids DOUBLE[][],
+    asks DOUBLE[][]
+) TIMESTAMP(timestamp) PARTITION BY 15 MINUTES;
+```
 
 The partitioning strategy **cannot be changed** after the table has been
 created.
@@ -282,6 +294,8 @@ For example:
   (`24 HOURS`, `2 DAYS` and `3 MONTHS` are all accepted)
 - If a table is partitioned by `MONTH`, the TTL must be in months or years.
   QuestDB won't accept the `HOUR`, `DAY`, or `WEEK` units
+- If a table is partitioned by minutes, such as `15 MINUTES`, any TTL is
+  accepted. TTL has no minute unit, so the shortest TTL is `1 HOUR`
 
 Refer to the [section on TTL in Concepts](/docs/concepts/ttl/) for detailed
 information on the behavior of this feature.
@@ -967,10 +981,11 @@ PARTITION BY MONTH;
 
 ## CREATE TABLE LIKE
 
-The `LIKE` keyword clones the table schema of an existing table or materialized
-view without copying the data. Table settings and parameters such as designated
-timestamp, symbol column indexes, and deduplication keys and mode will be
-cloned, too.
+The `LIKE` keyword clones the table schema of an existing table, materialized
+view, or live view without copying the data. Table settings and parameters such
+as designated timestamp, symbol column indexes, and deduplication keys and mode
+are cloned too. The hidden deduplication keys that QuestDB adds to some live
+views are not copied.
 
 ```questdb-sql title="Create table like"
 CREATE TABLE new_table (LIKE my_table);
