@@ -567,8 +567,8 @@ whole condition decides whether a `NULL` row survives:
   group's extreme is `FALSE`.
 - **`KEEP LATEST`** uses the designated timestamp, which is never `NULL`.
 - **`KEEP N` is the exception.** It ranks rows with `row_number()`, where `NULL`
-  [sorts below every value](/docs/query/sql/order-by/#where-null-sorts), whatever
-  the column type. `KEEP N HIGHEST` expires `NULL` rows first, and
+  [sorts below every value](/docs/query/sql/order-by/#where-null-sorts) in every
+  column type except `LONG128`. `KEEP N HIGHEST` expires `NULL` rows first, and
   `KEEP N LOWEST` keeps them first. A policy does not accept `NULLS FIRST` or
   `NULLS LAST`. Use `KEEP HIGHEST/LOWEST` (no `N`) when every `NULL` must be
   kept.
