@@ -14,7 +14,8 @@ import LazyVideo from "@theme/LazyVideo"
 Notebooks are SQL notebooks built into the QuestDB Web Console: each combines
 SQL cells, markdown notes, and live charts in a single tab. Use one to explore
 a dataset step by step, keep queries and commentary together, or arrange cells
-into an auto-refreshing dashboard.
+into an auto-refreshing dashboard. To see live example notebooks and dashboards
+in action, try the [QuestDB demo instance](https://demo.questdb.io).
 
 <Screenshot
   alt="A dashboard notebook in the grid layout: a markdown header above candlestick, volume, VWAP, and per-symbol charts"

@@ -14,7 +14,8 @@ import LazyVideo from "@theme/LazyVideo"
 Any `SELECT` query in a notebook cell can render as a chart in place: press
 **Draw** and the cell plots the result, picking a sensible chart type from its
 shape. Charts live inside their cells, refresh on a schedule, and combine
-several queries on one canvas.
+several queries on one canvas. To see live interactive charts in action, explore
+the example dashboards on the [QuestDB demo instance](https://demo.questdb.io).
 
 <Screenshot
   alt="A chart cell combining 1-minute OHLC candles with traded volume on the right axis"
@@ -46,23 +47,13 @@ your query's columns.
 
 ### Time-series, comparison, and distribution charts
 
-- **Line**, **Area**, **Step line**, **Step area**: standard temporal and trend
-  charts.
-- **Band**: shaded envelope between a lower and upper numeric column (useful for
-  Bollinger bands, confidence intervals, or min/max ranges).
+- **Line** and **Area**: standard temporal and trend charts.
 - **Candlestick**: OHLC candles from open, high, low, and close columns.
+- **Step line** and **Step area**: discrete step transitions between points.
 - **Bar** and **Stacked bar**: vertical or horizontal bars, with optional 100%
   stacking.
-- **Pie**: Pie, Donut, or Half donut breakdown by category.
 - **Scatter**: point plots with optional point-size and color-scale encoding.
-- **Heatmap**: color-encodes a numeric value across two axes (such as time
-  buckets vs symbol).
-- **Range bars / Gantt**: horizontal intervals between start and end timestamps
-  or numeric bounds grouped by category or lane.
-- **Box plot**: category distributions from min, Q1, median, Q3, and max
-  columns.
-- **Events**: overlays vertical timestamp markers or shaded event spans from a
-  secondary query onto any temporal chart.
+- **Pie**: Pie, Donut, or Half donut breakdown by category.
 
 <Screenshot
   alt="Built-in chart types side by side in a notebook grid"
@@ -70,6 +61,17 @@ your query's columns.
   height={832}
   width={1940}
 />
+
+- **Heatmap**: color-encodes a numeric value across two axes (such as time
+  buckets vs symbol).
+- **Band**: shaded envelope between a lower and upper numeric column (useful for
+  Bollinger bands, confidence intervals, or min/max ranges).
+- **Range bars / Gantt**: horizontal intervals between start and end timestamps
+  or numeric bounds grouped by category or lane.
+- **Box plot**: category distributions from min, Q1, median, Q3, and max
+  columns.
+- **Events**: overlays vertical timestamp markers or shaded event spans from a
+  secondary query onto any temporal chart.
 
 <Screenshot
   alt="Additional built-in chart types including Heatmap, Band, Range bars, Box plot, and Events overlay"
@@ -144,8 +146,8 @@ your query's columns.
 <Screenshot
   alt="Interactive Query plan operator tree rendered from an EXPLAIN statement"
   src="images/docs/console/notebook-visual-plan-tree.webp"
-  width={1456}
-  height={402}
+  width={756}
+  height={536}
 />
 
 ## Custom charts with AI agents

@@ -14,7 +14,8 @@ import LazyVideo from "@theme/LazyVideo"
 A notebook is a stack of cells. SQL cells hold queries and their results;
 markdown cells hold notes, titles, and commentary. Every cell has a header with
 its name and controls, and cells can be named, reordered, resized, duplicated,
-and focused individually.
+and focused individually. You can explore working notebook examples on the
+[QuestDB demo instance](https://demo.questdb.io).
 
 <Screenshot
   alt="A chart cell with numbered callouts for each header control"

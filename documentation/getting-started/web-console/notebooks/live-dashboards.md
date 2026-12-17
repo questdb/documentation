@@ -15,7 +15,9 @@ for charts and tables, [variables](/docs/getting-started/web-console/notebooks/v
 linked time charts, click-to-variable cross-filtering, and **Preview** /
 **Fullscreen** presentation modes. Everything runs inside the console with no
 external dashboard tool required; for dashboards outside it, see the
-[Grafana integration](/docs/integrations/visualization/grafana/).
+[Grafana integration](/docs/integrations/visualization/grafana/). To see live
+dashboards in action, explore the example dashboards on the
+[QuestDB demo instance](https://demo.questdb.io).
 
 <Screenshot
   alt="A live trading dashboard built from notebook cells in the grid layout"
