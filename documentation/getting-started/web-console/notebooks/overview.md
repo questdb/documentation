@@ -16,7 +16,7 @@ SQL cells, markdown notes, and live charts in a single tab. Use one to explore
 a dataset step by step, keep queries and commentary together, or arrange cells
 into an auto-refreshing dashboard.
 
-[Explore live example notebooks in the QuestDB demo →](https://demo.questdb.io)
+[Explore live example notebooks in the QuestDB demo →](https://demo.questdb.io/index.html?templateId=fx-orderbook)
 
 <Screenshot
   alt="A dashboard notebook in the grid layout: a markdown header above candlestick, volume, VWAP, and per-symbol charts"

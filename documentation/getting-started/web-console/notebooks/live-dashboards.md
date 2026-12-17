@@ -17,7 +17,7 @@ linked time charts, click-to-variable cross-filtering, and **Preview** /
 external dashboard tool required; for dashboards outside it, see the
 [Grafana integration](/docs/integrations/visualization/grafana/).
 
-[Explore live dashboards in the QuestDB demo →](https://demo.questdb.io)
+[Explore live dashboards in the QuestDB demo →](https://demo.questdb.io/index.html?templateId=fx-orderbook)
 
 <Screenshot
   alt="A live trading dashboard built from notebook cells in the grid layout"

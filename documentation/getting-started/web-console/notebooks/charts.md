@@ -16,7 +16,7 @@ Any `SELECT` query in a notebook cell can render as a chart in place: press
 shape. Charts live inside their cells, refresh on a schedule, and combine
 several queries on one canvas.
 
-[Explore live interactive charts in the QuestDB demo →](https://demo.questdb.io)
+[Explore live interactive charts in the QuestDB demo →](https://demo.questdb.io/index.html?templateId=fx-orderbook)
 
 <Screenshot
   alt="A chart cell combining 1-minute OHLC candles with traded volume on the right axis"
