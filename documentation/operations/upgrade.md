@@ -71,6 +71,61 @@ your original command with the new image tag and any required settings.
 
 ## QuestDB Open Source
 
+### Upgrading to 10.3.1
+
+QuestDB 10.3.1 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
+[Upgrading to 5.0](#upgrading-to-50).
+
+#### Materialized views {#materialized-view-changes}
+
+These releases keep materialized views valid through most base table changes,
+let you change a view in place, and let you
+[backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
+views that have a `REFRESH LIMIT`. Check the following before upgrading:
+
+- **Stricter view queries.** `CREATE MATERIALIZED VIEW` and
+  `ALTER MATERIALIZED VIEW ... AS` require aliases on computed columns,
+  constants, and repeated column names, parentheses on zero-argument functions
+  such as `count()`, and a `SAMPLE BY` over the base table's designated
+  timestamp. Existing views keep refreshing. Scripts that create views need the
+  new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
+- **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
+  `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and
+  adding, dropping, or renaming columns that a view does not read keep the view
+  valid. The view keeps the rows it computed from removed base rows. See
+  [Base table changes](/docs/concepts/materialized-views/#base-table-changes).
+- **Later invalidation.** A view whose query reads a base column that is
+  dropped or renamed becomes invalid at its next refresh, not at the `ALTER`.
+- **Bare function names.** A view created on an earlier version that calls a
+  zero-argument function without parentheses, such as `count`, becomes invalid
+  if its base table gains a column of that name. Rewrite such queries with
+  `ALTER MATERIALIZED VIEW ... AS`, using `count()`.
+- **Failing refresh statements.** `REFRESH ... INCREMENTAL` and
+  `REFRESH ... RANGE` fail on an invalid view instead of doing nothing. Use
+  [`REFRESH ... RESUME`](/docs/query/sql/refresh-mat-view/#resume) or
+  `REFRESH ... FULL`.
+- **`REFRESH LIMIT`.** The limit counts back from the base table's newest row
+  instead of the current time, and `REFRESH ... FULL` keeps the rows older than
+  the limit. Period views refuse a limit shorter than their `PERIOD`, see
+  [Limits on period views](/docs/query/sql/alter-mat-view-set-refresh-limit/#limits-on-period-views).
+  Set
+  [`cairo.mat.view.refresh.limit.wall.clock.enabled=true`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
+  to keep the earlier behavior.
+- **More columns in `materialized_views()`.** It returns four new columns
+  after the existing ones: `backfill_max_ts`, `last_refresh_error`,
+  `unmapped_view_columns`, and `ignored_query_columns`.
+- **No downgrade after view column changes.** Do not go back to an earlier
+  version once a view has gone through `ADD COLUMN`, `DROP COLUMN`, or an
+  `ALTER ... AS` that changes the query's columns, or was created with a
+  [column list](/docs/query/sql/create-mat-view/#column-list) that differs from
+  its query's columns. Earlier versions copy each query column into the view
+  column at the same position, and such a view's columns no longer line up with
+  its query's columns. After a downgrade, the view's refreshes either fail,
+  which leaves the view invalid until you drop and recreate it or upgrade
+  again, or write values into the wrong columns while the view still reports
+  itself valid. Earlier versions also reject the column list that
+  `SHOW CREATE MATERIALIZED VIEW` prints for such a view.
+
 ### Upgrading to 10.3.0
 
 QuestDB 10.3.0 upgrades a 10.2.0 database in place, with no migration step.
@@ -363,9 +418,44 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 [Failover operator](/docs/security/rbac/#failover-operator) and
 [Database administrator](/docs/security/rbac/#database-administrator).
 
-### Upgrading to 5.0
+### Upgrading to 5.0 {#upgrading-to-50}
 
-This release writes the [cold storage](/docs/concepts/cold-storage/) root in a format that earlier releases cannot read. Without cold storage, [Arrays in Parquet](#arrays-in-parquet), [Deduplicated tables](#deduplicated-tables), and [Strict configuration validation](#strict-configuration-validation) below still apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
+QuestDB Enterprise 5.0.0 includes the
+[materialized view changes](#materialized-view-changes) of QuestDB 10.3.1,
+and the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail.
+Review both before upgrading.
+
+In a replicated cluster, upgrade every replica before the primary runs
+`ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
+replicas on 4.2.2 or earlier cannot replicate these statements.
+
+This release also writes the [cold storage](/docs/concepts/cold-storage/) root in a format that earlier releases cannot read. Without cold storage, [New materialized view permissions](#materialized-view-permissions), [Arrays in Parquet](#arrays-in-parquet), [Deduplicated tables](#deduplicated-tables), and [Strict configuration validation](#strict-configuration-validation) below still apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
+
+#### New materialized view permissions {#materialized-view-permissions}
+
+QuestDB Enterprise 5.0.0 adds two permissions,
+[`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
+
+The first time an instance runs as primary on 5.0.0, it grants
+`ALTER MATERIALIZED VIEW` to every principal that holds
+`DROP MATERIALIZED VIEW`, at the same level and with the same `GRANT` option.
+Replicas receive these grants from the primary. The grant happens only once, so
+a later revoke stays revoked.
+
+Some setups skip this grant, such as a replica started on an empty directory or
+an instance restored from a backup taken on 5.0.0. After the upgrade, check that
+the principals this query lists also hold `ALTER MATERIALIZED VIEW`, and grant
+it where it is missing:
+
+```questdb-sql
+SELECT entity_name, table_name, grant_option
+FROM active_grants()
+WHERE permission = 'DROP MATERIALIZED VIEW';
+```
+
+Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
+queries. Nothing grants `INSERT INTO MATERIALIZED VIEW` on upgrade: grant it to
+principals that backfill views.
 
 #### Cold storage
 
