@@ -11,6 +11,8 @@ The **Import CSV** functionality in the Web Console provides a user-friendly int
 <Screenshot
   alt="Import CSV interface in the Web Console"
   src="images/docs/console/import-csv.webp"
+  width={1408}
+  height={416}
 />
 
 ## Accessing the Import Interface
@@ -20,6 +22,8 @@ You can access the import tab by clicking the import icon in the left-side navig
 <Screenshot
   alt="Screenshot of the Web Console showing the location of the Import tab"
   src="images/docs/console/import-button.webp"
+  width={780}
+  height={154}
 />
 
 ## Import Process
@@ -30,9 +34,9 @@ Once a file is added to the upload queue, the following configurations will be d
 
 <Screenshot
   alt="Screenshot of the Web Console showing the file ready to be uploaded"
-  height={535}
+  height={280}
   src="images/docs/console/ready-to-upload.webp"
-  width={800}
+  width={1384}
 />
 
 ### Configuration Options
@@ -92,9 +96,9 @@ The import status is displayed in the file column. Once the action is completed,
 
 <Screenshot
   alt="Screenshot of the Web Console showing number of row imported and the Details tab"
-  height={535}
+  height={114}
   src="images/docs/console/import-complete.webp"
-  width={400}
+  width={1376}
 />
 
 ### Details Panel
@@ -103,9 +107,9 @@ The `Details` panel lists rejected rows and import errors for each column:
 
 <Screenshot
   alt="Screenshot of the Web Console showing the import details"
-  height={535}
+  height={880}
   src="images/docs/console/import-details.webp"
-  width={400}
+  width={540}
 />
 
 The details such as forced header, table name, and rejected rows are related to the import settings you defined. For example, setting Atomicity in Settings to "Skip row" will result in skipped rows being reported under Rejected rows after the import.
