@@ -81,9 +81,9 @@ ever being uploaded.
 deleted and nothing queryable is left behind. Include `TO REMOTE` whenever the
 partition must stay online after local eviction.
 
-With `TO REMOTE`, `DROP LOCAL` also seals the partition: rows that arrive for
-it afterwards are dropped, or suspend a table with deduplication. Unless the
-table keeps [late rows](/docs/concepts/cold-storage-late-rows/), set
+With `TO REMOTE` and [late rows](/docs/concepts/cold-storage-late-rows/) disabled, `DROP LOCAL` also seals the partition: rows that arrive for
+it afterwards are dropped, or suspend a table with deduplication. When late rows
+are disabled, set
 `DROP LOCAL` beyond
 the longest late-arrival, replay, and correction window for the table. See
 [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows).

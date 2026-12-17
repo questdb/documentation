@@ -257,11 +257,11 @@ suspended. Tables without deduplication drop such rows, log
 transaction, as releases before QuestDB 10.3 and QuestDB
 Enterprise 5.0 did for every table.
 
-In QuestDB Enterprise, enable
+In QuestDB Enterprise 5.0 and later,
 [late rows in cold storage](/docs/concepts/cold-storage-late-rows/#deduplication)
-to keep such rows instead. `DROP LOCAL` then switches the partition to a Delta
-partition, which accepts late rows and deduplicates them like any other rows.
-A few partitions stay read-only even then. See
+are enabled by default and keep such rows instead. `DROP LOCAL` switches the
+partition to a Delta partition, which accepts late rows and deduplicates them
+like any other rows. A few partitions stay read-only even then. See
 [Partitions sealed before late rows were enabled](/docs/concepts/cold-storage-late-rows/#partitions-sealed-before-late-rows-were-enabled).
 
 To get the table going again:

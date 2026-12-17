@@ -432,9 +432,11 @@ If a cold object is lost after `DROP LOCAL` evicted the local copy, QuestDB has 
 
 Instead of copying the objects, a backup **pins** the bases it needs in the cold storage root, so garbage collection keeps them while the backup exists, even after their partition or table is dropped. A backup that cannot pin a base fails, and backups taken before the upgrade to QuestDB Enterprise 5.0 pin nothing. The backup format is 1.5.
 
+For Delta partitions, backups omit residual index files that restore can rebuild. Restore rebuilds those indexes before opening tables (so restores take slightly longer), sized by [`delta.index.sort.restore.max.bytes`](/docs/configuration/cold-storage/#deltaindexsortrestoremaxbytes) and [`delta.index.sort.total.max.bytes`](/docs/configuration/cold-storage/#deltaindexsorttotalmaxbytes).
+
 A restore onto another host or backend can change an object's version even when its bytes are unchanged. The first read of an affected partition fails, QuestDB re-checks the object in the background, and the retry succeeds.
 
-Which root to restore onto, and the restore paths worth testing, are under [Backup and restore](/docs/operations/cold-storage/#backup-and-restore) in Operating cold storage.
+A standalone (non-replicating) restore onto a cold storage root that holds data past the backup fails with [`ER011`](/docs/troubleshooting/error-codes/#er011), even for backups without cold partitions, and fails while the root is unreachable. Which root to restore onto, how to discard post-backup root data with `_cold_storage_discard_newer` when the prior instance is gone, and the restore paths worth testing are under [Backup and restore](/docs/operations/cold-storage/#backup-and-restore) in Operating cold storage.
 
 ### Limitations
 

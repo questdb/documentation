@@ -218,8 +218,9 @@ An image rollout recreates replicas before the primary, so before changing
 to the primary's serial and wait for `ManagerReady`. Run no `Planned` promotion
 during the rollout, since it requires the manager off the departing primary.
 Once every instance runs the new release, move the manager back to a replica.
-Enable late rows in cold storage, `cold.storage.delta.enabled`, only after the
-rollout completes.
+Because `cold.storage.delta.enabled` defaults to `true` in 5.0, set
+`cold.storage.delta.enabled=false` before starting the rollout and remove it
+only after the rollout completes.
 
 ## Storage
 

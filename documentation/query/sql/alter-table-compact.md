@@ -42,7 +42,7 @@ ALTER TABLE tableName COMPACT CANCEL;
 
 ### When a compaction waits or fails
 
-A request waits while maintenance works on the same partition, or while a query, checkpoint or save point still reads the base it would replace. A `BASE` or default request fails, with the reason in `cold_storage_compactions()`, when:
+A request waits while maintenance works on the same partition, or while a query, checkpoint or save point still reads the base it would replace. On an `adaptive` primary, the residual merge of a `RESIDUAL` or default request also waits for save points to cover runs above the table's lowest save point; a suspended table takes no save points, so the request waits until `RESUME WAL` or `COMPACT CANCEL`. A `BASE` or default request fails, with the reason in `cold_storage_compactions()`, when:
 
 - this instance still keeps the partition's base local, because of `DROP LOCAL` or [`storage.policy.drop.local.override`](/docs/configuration/storage-policy/#storagepolicydroplocaloverride). After a restart, this applies to every Delta partition until the storage policies are loaded,
 - replication or a save point stalls for 60 seconds short of the partition's transaction,

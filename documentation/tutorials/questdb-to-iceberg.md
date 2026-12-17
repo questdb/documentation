@@ -251,17 +251,22 @@ Microsecond timestamps, QuestDB's default, register on either path.
 
 ### Array columns
 
-Arrays do not depend on the registration path, but on how QuestDB writes them. By
-default QuestDB writes array columns, such as `DOUBLE[][]`, to Parquet in its own
-binary layout, which is faster for QuestDB to read back. Iceberg sees such a
-column as `binary`, not as an array.
-
-To expose arrays to Iceberg as nested lists (`list<list<double>>`), set
+Arrays do not depend on the registration path, but on how QuestDB writes them.
+In QuestDB Enterprise 5.0 and later,
 [`cairo.partition.encoder.parquet.raw.array.encoding.enabled`](/docs/configuration/cairo-engine/#cairopartitionencoderparquetrawarrayencodingenabled)
-to `false` before the partitions are written. The setting applies to partitions
-written after the change; a partition written earlier keeps its encoding until
-QuestDB rewrites it. An Iceberg column has a single type, so all the files
-registered in one table must use the same encoding.
+defaults to `false`, so newly written Parquet partitions and cold storage bases
+already store array columns, such as `DOUBLE[][]`, as standard Parquet nested
+lists (`list<list<double>>`) that Iceberg reads as arrays.
+
+In QuestDB Open Source (and earlier Enterprise releases), this setting defaults
+to `true`, which writes QuestDB's native binary layout (faster for QuestDB to
+read back, but Iceberg sees such a column as `binary`). Set it to `false` before
+partitions are written to expose arrays as nested lists. The setting applies
+only to partitions written after the change; a partition written earlier keeps
+its encoding until QuestDB rewrites it. An Iceberg column has a single type, so
+all the files registered in one table must use the same encoding. See
+[Parquet array encoding](/docs/concepts/parquet/#array-encoding) for the read
+performance and empty multi-dimensional array shape tradeoffs.
 
 ### UUID columns
 

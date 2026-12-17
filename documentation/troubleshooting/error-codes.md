@@ -203,11 +203,14 @@ To resolve, point `cold.storage.object.store` at this database's root, or at a n
 ER011 - The cold storage root holds data this instance does not have. Restore the database from a backup onto a new cold storage root [table=<table>, coldStorageSeqTxn=<txn>, localSeqTxn=<txn>]
 ```
 
-Raised when a replica is promoted to primary while one of its tables is behind what the cold storage root has published. [`SWITCH STATUS`](/docs/query/sql/switch-role/) shows it in `last_refusal`, after `switch refused: promote refused:` and the error code URL.
+```text
+ER011 - The cold storage root holds data this backup does not have ...
+```
 
-To resolve, wait until the table's `sequencerTxn` in [`wal_tables()`](/docs/query/functions/meta/#wal_tables) reaches the `coldStorageSeqTxn` in the message, then promote again. If the transactions are lost, [restore the database from a backup onto a new root](/docs/operations/cold-storage/#backup-and-restore).
+Raised in two cases:
 
-A table whose transaction numbers restarted on a release before QuestDB Enterprise 5.0, through `REBASE WAL` or a `SET TYPE` round trip, can also block promotion: its `sequencerTxn` reaches `coldStorageSeqTxn` only as new transactions arrive.
+- **Replica promotion:** a replica is promoted to primary while one of its tables is behind what the cold storage root has published. [`SWITCH STATUS`](/docs/query/sql/switch-role/) shows it in `last_refusal`, after `switch refused: promote refused:` and the error code URL. Wait until the table's `sequencerTxn` in [`wal_tables()`](/docs/query/functions/meta/#wal_tables) reaches the `coldStorageSeqTxn` in the message, then promote again. If the transactions are lost, [restore the database from a backup onto a new root](/docs/operations/cold-storage/#backup-and-restore). A table whose transaction numbers restarted on a release before QuestDB Enterprise 5.0, through `REBASE WAL` or a `SET TYPE` round trip, can also block promotion: its `sequencerTxn` reaches `coldStorageSeqTxn` only as new transactions arrive.
+- **Standalone backup restore:** a non-replicating instance restores a backup onto a cold storage root that holds bases past the backup's applied `seqTxn`. Restore a backup taken after that data, restore onto a new root with the old root in [`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores), or—when the instance that wrote the post-backup data is gone for good and you are restoring the latest backup—use `_cold_storage_discard_newer`. See [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
 
 ## Operating system error codes
 

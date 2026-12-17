@@ -129,6 +129,15 @@ How long a dropped table's objects are retained before removal. The table's loca
 
 How often a refresher polls the cold table catalog for a generation change. This bounds how quickly a refresher notices new remote partitions.
 
+### cold.storage.hive.symlinks.enabled
+
+- **Default**: `false`
+- **Reloadable**: no
+
+Whether the manager maintains Hive `SymlinkTextInputFormat` manifests (`<table dir>/_symlink_format_manifest/<Hive partition path>/manifest`) and per-table indexes (`<table dir>/_symlinks.msgpack`) over cold partitions, so Athena, Trino, Presto, and Redshift Spectrum can query the cold tier as a Hive-partitioned table. See [Object store layout](/docs/concepts/cold-storage/#object-store-layout).
+
+Set the same value on every instance that can become the manager: garbage collection keeps a base while a symlink file may name it and for `cold.storage.gc.partition.grace.period` after, whereas a manager with this setting off lets garbage collection delete those bases. Disabling it leaves existing symlink files and indexes in place. With this setting enabled, an object store without a URI external engines can use (such as an in-memory store, or an Azure store whose endpoint is not `<account>.blob.<suffix>`) stops startup.
+
 ### cold.storage.manifest.flush.interval
 
 - **Default**: `1s`
@@ -186,10 +195,10 @@ Debounce between re-uploads of a partition that a later out-of-order write re-di
 
 ### cold.storage.delta.enabled
 
-- **Default**: `false`
+- **Default**: `true` (when `cold.storage.enabled=true`)
 - **Reloadable**: no
 
-Whether the cold partitions of WAL tables keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. On a table with deduplication, late rows are [deduplicated](/docs/concepts/cold-storage-late-rows/#deduplication). Read only with `cold.storage.enabled=true`. Set the same value on every instance. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
+Whether the cold partitions of WAL tables keep [late rows](/docs/concepts/cold-storage-late-rows/) after `DROP LOCAL`, instead of being sealed. On a table with deduplication, late rows are [deduplicated](/docs/concepts/cold-storage-late-rows/#deduplication). Read only with `cold.storage.enabled=true`; without cold storage it stays off. Set the same value on every instance. During a rolling upgrade from an earlier release, set this to `false` on each upgraded instance until every instance runs QuestDB Enterprise 5.0. Turning it off stops new switches, but existing [Delta partitions](/docs/concepts/cold-storage-late-rows/#delta-partitions) stay. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
 
 ## Maintenance
 
@@ -347,17 +356,31 @@ These settings tune how late rows are stored on local disk. The defaults suit mo
 
 ### delta.catalog.validation
 
-- **Default**: `none`
+- **Default**: `crc`
 - **Reloadable**: no
 
-Optional checks when QuestDB opens the local catalog of a partition's late rows: `none`, or `crc` to also verify checksums. Structural checks always run.
+Optional checks when QuestDB writes and opens the local catalog and data files of a partition's late rows: `crc` to write and verify CRC32C checksums, or `none` to skip them. Existing catalogs written without checksums stay readable, and switching the setting either way is safe for existing data. Structural checks always run.
 
 ### delta.index.sort.max.bytes
 
 - **Default**: `64M`
 - **Reloadable**: no
 
-Memory used to sort one index of late rows before the writer spills sorted parts to disk. Must be `8` or greater.
+Requested working-set memory allowance for online residual index builds of late rows before the writer spills sorted parts to disk. Draws from the engine-wide pool (`delta.index.sort.total.max.bytes`), which can grant less under contention. Must be `8` or greater.
+
+### delta.index.sort.restore.max.bytes
+
+- **Default**: `2G`
+- **Reloadable**: no
+
+Requested working-set memory allowance for rebuilding residual indexes of late rows during backup restore. Shares the engine-wide pool (`delta.index.sort.total.max.bytes`). Must be `8` or greater.
+
+### delta.index.sort.total.max.bytes
+
+- **Default**: `4G`
+- **Reloadable**: no
+
+Aggregate extra working-set memory allowance for residual index builds of late rows across the engine. Each active build retains up to 64 KiB outside this pool so exhaustion never blocks a partition lock. `0` disables extra allowance. Must be `0` or greater.
 
 ### delta.placement.roots
 

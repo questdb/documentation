@@ -236,10 +236,10 @@ are governed by storage-tier rules rather than the standard merge path. See
 [Storage policy](/docs/concepts/storage-policy/) for the full behavior.
 
 In QuestDB Enterprise, a partition that a storage policy moved to
-[cold storage](/docs/concepts/cold-storage/) keeps later rows only with
-[late rows in cold storage](/docs/concepts/cold-storage-late-rows/) enabled,
-which also deduplicates them on a table with deduplication. Otherwise the
-partition is sealed as read-only, and later rows for it are dropped, or suspend
+[cold storage](/docs/concepts/cold-storage/) keeps later rows by default
+([late rows in cold storage](/docs/concepts/cold-storage-late-rows/)),
+which also deduplicates them on a table with deduplication. If late rows are
+disabled, the partition is sealed as read-only, and later rows for it are dropped, or suspend
 a table with deduplication. See
 [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions).
 

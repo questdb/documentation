@@ -6,9 +6,9 @@ description:
   Enterprise cold storage partitions, and compact them into new Parquet objects.
 ---
 
-By default, `DROP LOCAL` seals a [cold storage](/docs/concepts/cold-storage/) partition, and rows that arrive for it later are dropped. With late rows enabled, the partition keeps accepting them: queries return the late rows, and background compaction moves them into the object store. Tables that receive late or backfilled rows can then use cold storage without a `DROP LOCAL` sized for the longest delay. On a table with [deduplication](#deduplication), late rows are deduplicated against the rows the partition already holds.
+When [cold storage](/docs/concepts/cold-storage/) is enabled, `DROP LOCAL` switches a partition to a **Delta partition** by default so it keeps accepting late and out-of-order rows: queries return the late rows, and background compaction moves them into the object store. Tables that receive late or backfilled rows can then use cold storage without a `DROP LOCAL` sized for the longest delay. On a table with [deduplication](#deduplication), late rows are deduplicated against the rows the partition already holds.
 
-Late rows are off by default, apply to every eligible table, and cannot be turned off for the partitions that already keep them. Read [Before you enable late rows](#before-you-enable-late-rows) first.
+Late rows are enabled by default when cold storage is enabled (`cold.storage.delta.enabled=true`), apply to every eligible table, and cannot be turned off for the partitions that already keep them. During a rolling upgrade from an earlier release, keep `cold.storage.delta.enabled=false` until every instance is upgraded; see [Before you enable late rows](#before-you-enable-late-rows).
 
 :::note
 
@@ -18,7 +18,7 @@ Late rows are available in **QuestDB Enterprise** 5.0 and later.
 
 ## Which tables keep late rows
 
-With `cold.storage.delta.enabled=true`, every [WAL table](/docs/concepts/write-ahead-log/) whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows, with or without [deduplication](#deduplication). There is no per-table setting. See [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows) for the behavior with late rows disabled.
+With `cold.storage.delta.enabled=true` (the default when cold storage is enabled), every [WAL table](/docs/concepts/write-ahead-log/) whose [storage policy](/docs/concepts/storage-policy/) has a `TO REMOTE` stage keeps late rows, with or without [deduplication](#deduplication). There is no per-table setting. See [What happens to late rows](/docs/concepts/cold-storage/#what-happens-to-late-rows) for the behavior when late rows are disabled.
 
 ## How late rows work
 
@@ -55,14 +55,14 @@ Each late row keeps the deduplication settings it was written with. A change mad
 
 ### Before you enable late rows
 
-- **Upgrade every instance that uses the cold storage root.** See [Upgrading to 5.0](/docs/operations/upgrade/#upgrading-to-50). An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
+- **Upgrade every instance that uses the cold storage root.** See [Upgrading to 5.0](/docs/operations/upgrade/#upgrading-to-50). Because `cold.storage.delta.enabled` defaults to `true`, set `cold.storage.delta.enabled=false` on each upgraded instance during a rolling upgrade until every instance runs 5.0, then remove it. An older instance suspends the table with `Unsupported WAL event type: 65`: upgrade it, then run `ALTER TABLE ... RESUME WAL` on it.
 - **Take a [`BACKUP DATABASE`](/docs/operations/backup/) backup on this release.** It is the only way to [roll back](#roll-back).
 - **Expect the restrictions at once.** The next storage policy pass also switches the partitions already sealed, so every eligible table refuses `ADD COLUMN ... INDEX` until its Delta partitions are dropped. Every cold storage table also refuses [other operations](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
 - **Expect slower queries on deduplicated tables** that receive late rows, until compaction. See [Deduplication](#deduplication).
 
 ### Enable late rows
 
-Set the same value on every instance, then restart them in any order:
+`cold.storage.delta.enabled` defaults to `true` when `cold.storage.enabled=true`, so new QuestDB Enterprise 5.0 installations keep late rows without extra configuration. If you disabled it earlier or during a rolling upgrade, remove `cold.storage.delta.enabled=false` (or set it to `true`) on every instance, then restart them in any order:
 
 ```ini title="server.conf on every instance"
 cold.storage.enabled=true
@@ -97,7 +97,7 @@ Check that the copy holds all of the day's rows before the `DROP PARTITION`. The
 
 ## Batch your writes
 
-Each transaction that writes into a Delta partition adds a run, so send more rows per transaction rather than more transactions. When one partition holds 16,384 runs not yet reclaimed, WAL apply pauses for its table, without suspending it, until merging brings the partition back to 8,192 runs. Meanwhile new rows are not visible, and a queued `DROP PARTITION` or `TRUNCATE` waits. Long queries and checkpoints hold the runs they read, so they can extend a pause. The instance logs `Delta WAL apply stopped on Run pressure` and `Delta WAL apply resumed`. See [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
+Each WAL apply that writes into a Delta partition adds a run (a backlog of transactions of up to 500 rows each is applied together as one run), so send more rows per transaction rather than more transactions. When one partition holds 16,384 runs not yet reclaimed, WAL apply pauses for its table, without suspending it, until merging brings the partition back to 8,192 runs. Meanwhile new rows are not visible, and a queued `DROP PARTITION` or `TRUNCATE` waits. Long queries and checkpoints hold the runs they read, so they can extend a pause. The instance logs `Delta WAL apply stopped on Run pressure` and `Delta WAL apply resumed`. See [Detect cold storage maintenance problems](/docs/operations/monitoring-alerting/#detect-cold-storage-maintenance-problems).
 
 Clients that flush automatically batch well: QWP over WebSocket at 1,000 rows or 100 ms, ILP over HTTP at 75,000 rows or 1 s. The C, C++ and Rust clients send rows only when your code calls `flush`, so add many rows before each call. A `wal_tx_size_p90` below 100 rows in `tables()` shows a client that does not batch. See [Detect small transactions](/docs/operations/monitoring-alerting/#detect-small-transactions).
 
