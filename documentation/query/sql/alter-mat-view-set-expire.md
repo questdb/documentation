@@ -129,10 +129,10 @@ ALTER MATERIALIZED VIEW trades_mirror DROP EXPIRE;
 
 ## Permissions (Enterprise)
 
-Changing the policy requires the `ALTER MATERIALIZED VIEW` permission:
+Changing the policy requires the `SET TABLE PARAM` permission on the view:
 
-```questdb-sql title="Grant alter permission"
-GRANT ALTER MATERIALIZED VIEW ON trades_mirror TO user1;
+```questdb-sql title="Grant set table param permission"
+GRANT SET TABLE PARAM ON trades_mirror TO user1;
 ```
 
 ## Errors
@@ -148,7 +148,7 @@ GRANT ALTER MATERIALIZED VIEW ON trades_mirror TO user1;
 | `EXPIRE ROWS KEEP / window retention cannot be used on a view with a column named '__qdb_re_keep'` | The view exposes a column named like the reserved keep column |
 | `invalid EXPIRE ROWS predicate: ...` | The predicate does not parse, bind, or type-check against the view's columns |
 | `invalid EXPIRE ROWS predicate: the threshold is NULL, so no row can ever expire` | A `WHEN` threshold that is constant at definition time evaluates to `NULL`, e.g. `CAST(NULL AS TIMESTAMP)` or arithmetic that overflows |
-| `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission (Enterprise) |
+| `permission denied` | Missing `SET TABLE PARAM` permission (Enterprise) |
 
 ## See also
 

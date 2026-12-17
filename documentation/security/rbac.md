@@ -1205,6 +1205,7 @@ SELECT * FROM all_permissions();
 | ADD INDEX                 | Database &#124; Table &#124; Column | Add index on symbol columns             |
 | ALTER COLUMN CACHE        | Database &#124; Table &#124; Column | Enable/disable symbol caching           |
 | ALTER COLUMN TYPE         | Database &#124; Table &#124; Column | Change column types                     |
+| ALTER MATERIALIZED VIEW   | Database &#124; Table               | Replace materialized view queries with [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) |
 | ALTER SYMBOL CAPACITY     | Database &#124; Table &#124; Column | Change symbol column capacity           |
 | ALTER VIEW                | Database &#124; Table               | Change view definitions                 |
 | AUDIT VIEW                | Database                            | Create, alter and drop [audited views](/docs/security/audited-views/#permissions) |
@@ -1230,6 +1231,7 @@ SELECT * FROM all_permissions();
 | DROP LIVE VIEW            | Database &#124; Table               | Drop live views                         |
 | ENABLE STORAGE POLICY     | Database &#124; Table               | Enable storage policies                 |
 | INSERT                    | Database &#124; Table               | Insert data                             |
+| INSERT INTO MATERIALIZED VIEW | Database &#124; Table           | [Backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit) materialized views, together with `INSERT` |
 | REFRESH MATERIALIZED VIEW | Database &#124; Table               | Refresh materialized views              |
 | REINDEX                   | Database &#124; Table &#124; Column | Reindex columns                         |
 | REMOVE STORAGE POLICY     | Database &#124; Table               | Remove storage policies                 |
