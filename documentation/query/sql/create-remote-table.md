@@ -34,7 +34,9 @@ CREATE REMOTE TABLE [IF NOT EXISTS] tableName
   [`replication.locations`](/docs/configuration/database-replication/#replicationlocations)
   that another QuestDB writes, see
   [Follow a table another database writes](/docs/high-availability/replication-destinations/#follow-a-table-another-database-writes).
-  Declaring it is all the configuration a source needs.
+  Declaring it is all a self-contained named location needs; to follow another
+  QuestDB's `default` store, also set
+  [`replication.location.<name>.backup.object.store`](/docs/configuration/database-replication/#replicationlocationnamebackupobjectstore).
 - `sourceTable` is the name of the table in the source, as a string. If the
   source holds two tables with that name, the statement fails and lists their
   directories: name the directory instead, such as `'sensor~12'`.
@@ -175,10 +177,14 @@ over the table are invalidated, as after `REBASE WAL`.
 
 ### Limits
 
-- Follow a named location of the writer rather than its `default`. The
-  writer keeps the backups of its `default` elsewhere, in
-  `backup.object.store`, and cleans up its WAL after its own checkpoints, so a
-  remote table that falls behind may find no starting point to seed from.
+- To follow another QuestDB's `default` replication store instead of a
+  self-contained named location, also configure
+  [`replication.location.<name>.backup.object.store`](/docs/configuration/database-replication/#replicationlocationnamebackupobjectstore)
+  (and mirrors `.1`–`.9`, if any) pointing to that cluster's
+  `backup.object.store`. That marks the location as a read-only source so
+  seeding, reseeding, `RESUME REMOTE`, and `RESTORE TABLE` can read the
+  writer's backups. The writer must still run object-store backups: if it
+  cleans up WAL using checkpoints only, there is no backup to seed from.
 - A source table whose backups hold cold storage partitions cannot be seeded
   from them.
 - New tables in a source do not appear locally on their own. Create each

@@ -477,6 +477,19 @@ even when the edge keeps only 7 days, and its replicas need no access to the
 edge's bucket. One place is a destination
 for the writer and a source for the reader, never both on one node.
 
+To follow another QuestDB cluster's `default` replication store directly —
+without duplicating WAL into a separate named location on the writer — pair
+the source location with the upstream cluster's backup store in
+[`replication.location.<name>.backup.object.store`](/docs/configuration/database-replication/#replicationlocationnamebackupobjectstore)
+(and mirrors `.1`–`.9` if used). That marks the location as a read-only source
+for remote tables and `RESTORE TABLE`:
+
+```conf title="Follow another cluster's default store (read-only source)"
+replication.locations=upstream
+replication.location.upstream.object.store=s3::bucket=upstream-repl;root=/;
+replication.location.upstream.backup.object.store=s3::bucket=upstream-backup;root=/;
+```
+
 ## Monitoring
 
 [`replication_locations()`](/docs/query/functions/meta/#replication_locations)

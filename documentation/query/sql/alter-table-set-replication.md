@@ -63,7 +63,9 @@ The WAL cleaner later reclaims what the table left in a destination.
 The statement fails, and the table keeps its set, when:
 
 - a name is not `default` or a declared location, or appears twice
-- a name is the source of a [remote table](/docs/query/sql/create-remote-table/)
+- a name is a read-only source (configures
+  [`backup.object.store`](/docs/configuration/database-replication/#replicationlocationnamebackupobjectstore))
+  or the source of a [remote table](/docs/query/sql/create-remote-table/)
 - the set leaves out `default` without `WITHOUT HA` on a node with
   `replication.object.store`: `cluster has HA replication (default); include
   'default' in SET REPLICATION TO or specify WITHOUT HA explicitly`

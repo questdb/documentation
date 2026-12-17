@@ -39,7 +39,10 @@ RESTORE TABLE { tableName | 'tableDirectory' }
   [Restore a dropped table](#restore-a-dropped-table).
 - `location` is `default`, or a named location declared in
   [`replication.locations`](/docs/configuration/database-replication/#replicationlocations):
-  a destination of this cluster, or a source that another QuestDB writes.
+  a destination of this cluster, or a source that another QuestDB writes. When
+  restoring from another QuestDB's `default` store, also configure
+  [`replication.location.<name>.backup.object.store`](/docs/configuration/database-replication/#replicationlocationnamebackupobjectstore)
+  so `RESTORE TABLE` can read its backups.
 - `newTableName` is the name of the new table. It must not exist.
 - `REPLICATE TO` sets the new table's destinations, with the same rules as in
   [`CREATE TABLE`](/docs/query/sql/create-table/#replicate-to). See
@@ -87,8 +90,8 @@ of its data. The statement fails, and asks you to name the destinations with
 - the backup the restore starts from records a later change of destinations
   than the restored position
 
-It also fails when that set names a location that remote tables of this node
-follow:
+It also fails when that set names a read-only source (a location configuring
+`backup.object.store`) or a location that remote tables of this node follow:
 `replication location is the source of a remote table, it cannot also be a destination`.
 
 To restore a table only to look at it, use `REPLICATE TO NONE`, and give it

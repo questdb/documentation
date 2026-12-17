@@ -56,6 +56,32 @@ The setting applies to one node only. To choose where a table replicates for
 the whole cluster, use
 [replication destinations](/docs/high-availability/replication-destinations/).
 
+### replication.location.&lt;name&gt;.backup.object.store {#replicationlocationnamebackupobjectstore}
+
+- **Default**: none
+- **Reloadable**: yes
+
+Optional backup object store for a named location `<name>` declared in
+[`replication.locations`](#replicationlocations), used when following another
+QuestDB's `default` replication store (whose backups live in its
+`backup.object.store` rather than under `<location>/backup/`). Mirrors can be
+added as `replication.location.<name>.backup.object.store.1` through `.9`. The
+value is sensitive and supports `.file` secret files and environment variables
+`QDB_REPLICATION_LOCATION_<NAME>_BACKUP_OBJECT_STORE` (with optional `_1`–`_9`
+and `_FILE` suffixes).
+
+Each backup store must point to a place distinct from every WAL replication
+location and from the location's other backup mirrors. Setting this property
+marks `<name>` as a **read-only source** for
+[`CREATE REMOTE TABLE`](/docs/query/sql/create-remote-table/),
+[`ALTER TABLE RESUME REMOTE`](/docs/query/sql/alter-table-resume-remote/), and
+[`RESTORE TABLE`](/docs/query/sql/restore-table/): it cannot be used as a write
+destination (`REPLICATE TO`, `SET REPLICATION`,
+`replication.new.tables.replicate.to`, `BACKUP TABLE`, `BACKUP FORGET INSTANCE`,
+`_backup_restore`, or `_recover_point_in_time`). `reload_config()` can add,
+change, or remove these backup stores on unused locations and remote sources,
+and refuses adding them to a location in use as a destination.
+
 ### replication.location.&lt;name&gt;.object.store {#replicationlocationnameobjectstore}
 
 - **Default**: none
@@ -78,10 +104,12 @@ endpoint and `account_name`. The nodes that may be promoted must give a
 location the same identity as the primary; credentials and other parameters
 may differ. A reload may change the identity of a location only when no table
 replicates to it or follows it, or when this node shows it as
-`CONFIG_MISMATCH`. Changing only credentials without changing the identity is
-accepted by `reload_config()` and applies to backups, remote-table consumers,
-and newly started uploaders; already-running uploaders keep their previous
-credentials until the node restarts or switches roles.
+`CONFIG_MISMATCH`. Changing credentials or options without changing the
+identity is accepted by `reload_config()` for remote-table sources, unused
+locations, and destinations with no running uploader (`UNREACHABLE` or
+`CONFIG_MISMATCH`); while a destination uploader is active or starting,
+`reload_config()` refuses options changes — restart the node or switch roles
+instead.
 
 ### replication.locations
 
