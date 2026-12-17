@@ -14,8 +14,9 @@ import LazyVideo from "@theme/LazyVideo"
 Any `SELECT` query in a notebook cell can render as a chart in place: press
 **Draw** and the cell plots the result, picking a sensible chart type from its
 shape. Charts live inside their cells, refresh on a schedule, and combine
-several queries on one canvas. To see live interactive charts in action, explore
-the example dashboards on the [QuestDB demo instance](https://demo.questdb.io).
+several queries on one canvas.
+
+[Explore live interactive charts in the QuestDB demo →](https://demo.questdb.io)
 
 <Screenshot
   alt="A chart cell combining 1-minute OHLC candles with traded volume on the right axis"
