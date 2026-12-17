@@ -334,13 +334,13 @@ A query that lists its columns by name, instead of `SELECT *`, becomes invalid
 at its next refresh when the base table drops or renames one of them. See
 [View invalidation](#view-invalidation).
 
-:::note Views created before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0
+:::note Views created on QuestDB 10.3.0, QuestDB Enterprise 4.2.2, or earlier
 
 Earlier versions stored a passthrough view's `SELECT *` expanded into the base
 table's columns at creation. For such views, the `view_sql` column of
 `materialized_views()` shows a column list, and the views behave like views
-whose query lists its columns. From QuestDB 10.3.0 and QuestDB Enterprise 4.3.0,
-a view stores `SELECT *` as written.
+whose query lists its columns. From QuestDB 10.3.1 and QuestDB Enterprise
+5.0.0, a view stores `SELECT *` as written.
 
 :::
 
@@ -775,8 +775,8 @@ A view becomes invalid when refresh cannot continue:
 - **The base table is replaced.**
   [`ALTER MATERIALIZED VIEW ... WITH BASE`](/docs/query/sql/alter-mat-view-as/#move-the-view-to-another-base-table)
   moves the view to another base table.
-- **A name changes meaning.** Before QuestDB 10.3.0 and QuestDB Enterprise
-  4.3.0, a view's query could call a zero-argument function without
+- **A name changes meaning.** On QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and
+  earlier versions, a view's query could call a zero-argument function without
   parentheses, such as `count` instead of `count()`. If the base table gains a
   column of that name, the name switches from the function to the column, so the
   view becomes invalid. Rewrite the query with
@@ -890,7 +890,7 @@ FROM materialized_views();
 
 Two kinds of views copy query columns by position instead:
 
-- Views created before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0 from a
+- Views created on QuestDB 10.3.0, QuestDB Enterprise 4.2.2, or earlier from a
   query with unnamed columns, such as `avg(price)`. Name their columns with
   [`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/#views-from-earlier-versions)
   before you add or drop view columns.
@@ -1052,8 +1052,8 @@ reads.
 
 Set
 [`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
-to `true` to restore the behavior of versions before QuestDB 10.3.0 and QuestDB
-Enterprise 4.3.0: views refuse writes, the `REFRESH LIMIT` counts back from the
+to `true` to restore the behavior of QuestDB 10.3.0, QuestDB Enterprise 4.2.2,
+and earlier versions: views refuse writes, the `REFRESH LIMIT` counts back from the
 current time, and `REFRESH ... FULL` rebuilds every bucket. `backfill_max_ts` is
 then `NULL`.
 
@@ -1282,8 +1282,8 @@ Promoting a replica to primary may trigger a full materialized view refresh if
 the replica's view was not fully up-to-date.
 
 Upgrade replicas before the primary runs `ALTER MATERIALIZED VIEW ... AS` or
-`ALTER MATERIALIZED VIEW DROP PARTITION`: replicas on versions before QuestDB
-Enterprise 4.3.0 cannot replicate these statements. See
+`ALTER MATERIALIZED VIEW DROP PARTITION`: replicas on QuestDB
+Enterprise 4.2.2 or earlier cannot replicate these statements. See
 [Upgrade QuestDB](/docs/operations/upgrade/#materialized-view-changes).
 
 ## Related documentation

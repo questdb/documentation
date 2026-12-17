@@ -71,9 +71,9 @@ buckets from the base table. To recompute older buckets, use a
 [range refresh](#refreshing-data-outside-the-limit).
 :::
 
-:::warning Breaking change in QuestDB 10.3.0 and QuestDB Enterprise 4.3.0
+:::warning Breaking change in QuestDB 10.3.1 and QuestDB Enterprise 5.0.0
 
-Before these versions, the limit counted back from the current time, and a full
+In QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions, the limit counted back from the current time, and a full
 refresh rebuilt every bucket of the view. To restore that behavior, and turn off
 backfill, set
 [`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
@@ -151,8 +151,8 @@ view takes any limit.
 If you change the limit and the period in two statements run back to back, the
 second may be checked against the old definition and accept a limit that is too
 short. Run [`wait_wal_table()`](/docs/query/functions/meta/#wait_wal_table) on
-the view between them. Views set up before QuestDB 10.3.0 and QuestDB Enterprise
-4.3.0 can also have a limit below the minimum.
+the view between them. Views set up on QuestDB 10.3.0, QuestDB Enterprise
+4.2.2, or earlier can also have a limit below the minimum.
 
 ## Time units
 

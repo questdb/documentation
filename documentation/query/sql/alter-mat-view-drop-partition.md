@@ -3,6 +3,7 @@ title: ALTER MATERIALIZED VIEW DROP PARTITION
 sidebar_label: DROP PARTITION
 description:
   ALTER MATERIALIZED VIEW DROP PARTITION SQL keyword reference documentation.
+  Remove a materialized view's rows by partition, keeping the view valid.
 ---
 
 Drops one or more partitions of a materialized view. The view stays valid and

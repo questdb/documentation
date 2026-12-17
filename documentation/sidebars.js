@@ -372,7 +372,10 @@ module.exports = {
                 {
                   type: "category",
                   label: "ALTER LIVE VIEW",
-                  items: ["query/sql/alter-live-view-resume-wal"],
+                  items: [
+                    "query/sql/alter-live-view-resume-wal",
+                    "query/sql/alter-live-view-suspend-wal",
+                  ],
                 },
                 {
                   type: "category",
@@ -648,6 +651,7 @@ module.exports = {
             },
             "getting-started/web-console/notebooks/cells",
             "getting-started/web-console/notebooks/charts",
+            "getting-started/web-console/notebooks/tables",
             "getting-started/web-console/notebooks/variables",
             "getting-started/web-console/notebooks/live-dashboards",
             "getting-started/web-console/notebooks/manage-share",
@@ -660,6 +664,7 @@ module.exports = {
         "getting-started/web-console/table-details",
         "getting-started/web-console/result-grid",
         "getting-started/web-console/query-log",
+        "getting-started/web-console/query-activity",
         "getting-started/web-console/import-csv",
       ],
     },

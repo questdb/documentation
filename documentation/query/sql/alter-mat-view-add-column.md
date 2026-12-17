@@ -2,7 +2,8 @@
 title: ALTER MATERIALIZED VIEW ADD COLUMN
 sidebar_label: ADD COLUMN
 description:
-  ALTER MATERIALIZED VIEW ADD COLUMN SQL keyword reference documentation.
+  ALTER MATERIALIZED VIEW ADD COLUMN SQL keyword reference documentation. Add a
+  column to a materialized view, keeping its rows.
 ---
 
 Adds a column to an existing materialized view, keeping the view's rows.
@@ -16,7 +17,7 @@ for the full workflow.
 
 ## Syntax
 
-```
+```questdb-sql
 ALTER MATERIALIZED VIEW viewName ADD [ COLUMN ] [ IF NOT EXISTS ] columnName typeDef
 ```
 

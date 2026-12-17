@@ -68,7 +68,8 @@ on large base tables. You can still query the view while it
 rebuilds, but queries may see it empty or half-rebuilt as the refresh runs. If
 the rebuild fails, QuestDB does not restore the view's previous contents.
 
-Before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0, a full refresh also deleted
+On QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions, a full
+refresh also deleted
 and rebuilt the rows older than a view's `REFRESH LIMIT`.
 :::
 
@@ -179,8 +180,8 @@ QuestDB loses the backlog in cases such as these:
 - [`ALTER MATERIALIZED VIEW ... WITH BASE`](/docs/query/sql/alter-mat-view-as/#move-the-view-to-another-base-table)
   moves the view to another base table.
 - The base table's WAL that the view needs is missing.
-- The view became invalid before the upgrade to QuestDB 10.3.0 or QuestDB
-  Enterprise 4.3.0.
+- The view became invalid before the upgrade to QuestDB 10.3.1 or QuestDB
+  Enterprise 5.0.0.
 
 `RESUME SKIP BACKLOG` makes the view valid without recomputing the backlog: the
 view then picks up only the base table's changes from now on. Recompute the time
@@ -197,7 +198,7 @@ A view that never completed a refresh has no backlog: its next refresh builds it
 from the base table.
 
 `RESUME` reads every bare name in the view's query as a column. A view created
-before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0 can call a zero-argument
+on QuestDB 10.3.0, QuestDB Enterprise 4.2.2, or earlier can call a zero-argument
 function without parentheses, such as `count`. Before you resume such a view,
 rewrite its query with `ALTER MATERIALIZED VIEW ... AS`, using `count()`.
 

@@ -3,6 +3,7 @@ title: ALTER MATERIALIZED VIEW DROP COLUMN
 sidebar_label: DROP COLUMN
 description:
   ALTER MATERIALIZED VIEW DROP COLUMN SQL keyword reference documentation.
+  Remove a column from a materialized view, keeping its rows.
 ---
 
 Removes a column from an existing materialized view, keeping the view's rows and
@@ -23,7 +24,7 @@ column. So do rows that you
 
 ## Syntax
 
-```
+```questdb-sql
 ALTER MATERIALIZED VIEW viewName DROP COLUMN columnName
 ```
 

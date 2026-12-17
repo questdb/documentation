@@ -32,6 +32,88 @@ The [Web Console](/docs/getting-started/web-console/overview/) is the official W
   SQL statement without running it
 - [`/exp`](#exp---export-data) to export data
 
+## Browser requests and reverse proxies
+
+From QuestDB 10.3.0 and QuestDB Enterprise 4.2.2, the
+[HTTP browser check](/docs/configuration/http-server/#httpbrowserallowedorigins)
+uses `Sec-Fetch-Site` and `Origin` to identify API requests from other
+websites. By default it rejects those requests even when they carry valid
+credentials. It does not replace authentication.
+
+For a trusted web application on another origin, list its origin in
+[`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins).
+This allows the request through QuestDB's browser check; it does not enable
+CORS. A cross-origin REST integration still needs a proxy that adds the
+appropriate CORS response headers and handles preflight requests. QWP
+WebSockets use a [separate origin setting](/docs/configuration/qwp/#qwpbrowserallowedorigins).
+
+A browser navigating from another origin to an API URL such as `/exp`
+normally sends no `Origin` header. Without an `Origin` to match, QuestDB
+rejects the navigation if it receives a `Sec-Fetch-Site` value of `same-site`
+or `cross-site`, even if the referring origin is listed. The same applies to
+embedded resources that send no `Origin`. Modern browsers send `Sec-Fetch-Site`
+to HTTPS and localhost URLs; preserve it at the proxy. If neither header
+reaches QuestDB, the browser check cannot identify the referring site.
+
+For a rejected navigation, a protected endpoint returns `401 Unauthorized`
+without valid credentials; otherwise the response is `403 Forbidden`.
+Use a bookmark or enter the URL directly only for a read-only export you
+know and trust. An unverified SQL URL could change data. Links to the Web
+Console's static pages still work.
+
+### Reverse proxies
+
+When the Web Console is served over plain HTTP at an address other than
+localhost, a proxy that rewrites `Host` can cause CSV imports and settings
+saves to fail with `403 Forbidden`. The browser's `Origin` no longer matches
+the `Host` QuestDB receives. Preserve the browser's `Host`, including its
+port. In nginx, add this to the `location` block that proxies QuestDB:
+
+```nginx
+proxy_set_header Host $http_host;
+```
+
+Without HTTP authentication, list any forwarded host names that QuestDB does
+not accept by default in [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts).
+If the proxy must rewrite `Host`, configure it to reject unexpected incoming
+host names before forwarding. QuestDB can check only the name it receives.
+Listing the console's origin in `http.browser.allowed.origins` can resolve an
+origin mismatch, but does not validate the client-facing host name.
+
+At a TLS-terminating proxy, preserve `Sec-Fetch-Site`. Current browsers mark
+the console's own requests `same-origin`. Without that header, QuestDB
+compares the browser's HTTPS `Origin` with the forwarded `Host` and the
+connection scheme. If the proxy forwards over plain HTTP and the HTTP
+listeners are reachable only through that trusted proxy, set
+[`browser.tls.termination.enabled=true`](/docs/configuration/http-server/#browsertlsterminationenabled)
+and restart QuestDB. The origin check then uses HTTPS for both REST requests
+without `Sec-Fetch-Site` and QWP WebSocket upgrades.
+
+:::warning Use HTTPS and authentication beyond loopback
+
+Both HTTP listeners bind to all network interfaces by default. At a
+non-loopback plain-HTTP address, browsers can omit the headers QuestDB needs
+to identify a cross-site request. This also applies to a browser on the
+QuestDB machine using that machine's LAN address. Use HTTPS and authentication
+wherever a browser can reach a non-loopback address.
+
+For a native installation used only from the same machine, bind both HTTP
+listeners to loopback in `server.conf` and restart QuestDB:
+
+```ini title="server.conf"
+http.net.bind.to=127.0.0.1:9000
+http.min.net.bind.to=127.0.0.1:9003
+```
+
+With Docker bridge networking, leave the listeners bound to the container's
+network interfaces. Publish HTTP on the host's loopback address with
+`-p 127.0.0.1:9000:9000`. Add `-p 127.0.0.1:9003:9003` only if the host
+needs the minimal listener. Binding to loopback inside the container would
+make the published ports unreachable. Other containers on the same Docker
+network can still reach the listeners.
+
+:::
+
 ## Examples
 
 QuestDB exposes a REST API for compatibility with a wide range of libraries and
@@ -150,8 +232,9 @@ need high-performance inserts.
 
 `/exec` is the older name for [`/execute`](#execute), documented immediately
 below. It is still supported and takes the same parameters and returns the same
-response, so an existing integration keeps working unchanged. Use `/execute` for
-new work.
+response. Both paths follow the same
+[HTTP request checks](#browser-requests-and-reverse-proxies). Use `/execute`
+for new work.
 
 :::
 
@@ -325,7 +408,7 @@ When `fmt=parquet`, the following additional parameters are supported:
 | `data_page_size`       | No       | `1048576` | Size of data pages in bytes (default 1MB).                                                                         |
 | `statistics_enabled`   | No       | `true`    | Enable Parquet column statistics: `true` or `false`.                                                               |
 | `parquet_version`      | No       | `2`       | Parquet format version: `1` (v1.0) or `2` (v2.0).                                                                  |
-| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (lighter-weight, less compatible) or `false` (heavier-weight, more compatible) |
+| `raw_array_encoding`   | No       | `false`   | Use raw encoding for arrays: `true` (QuestDB binary, less compatible) or `false` (standard Parquet `LIST`, more compatible). See [Parquet array encoding](/docs/concepts/parquet/#array-encoding). |
 | `bloom_filter_columns` | No       | (none)    | Comma-separated column names for bloom filter generation.                                                          |
 | `bloom_filter_fpp`     | No       | `0.01`    | False positive probability for bloom filters (0.0 to 1.0). Lower values produce larger but more accurate filters.  |
 
@@ -757,6 +840,31 @@ and the character `position` at which compilation failed:
 ```
 
 ## Error responses
+
+### HTTP request rejections
+
+The HTTP browser and host checks return `403 Forbidden` with a plain-text
+reason, rather than the SQL error JSON described below:
+
+| Message starts with | Cause and action |
+| ------------------- | ---------------- |
+| `host name rejected` | HTTP authentication is disabled and the request's `Host` is not accepted. Add the name to [`http.allowed.hosts`](/docs/configuration/http-server/#httpallowedhosts). This also affects scripts, ingestion clients, and monitoring probes. |
+| `cross-site browser request rejected` | `Sec-Fetch-Site` is neither `same-origin` nor `none`. If the request carries a trusted application's HTTP(S) origin, list it in [`http.browser.allowed.origins`](/docs/configuration/http-server/#httpbrowserallowedorigins). |
+| `cross-origin browser request rejected` | There is no `Sec-Fetch-Site`, and `Origin` does not match the `Host` and effective scheme. Check the [reverse proxy configuration](#reverse-proxies). For a trusted application on a different HTTP(S) origin, list that origin. |
+
+Two rejection messages call for a different fix:
+
+- `the request has no Origin`: there is no origin to list. For a known,
+  trusted read-only export, use your own bookmark rather than a link from
+  another site.
+- `not an http or https origin`: a local file or sandboxed frame can send the
+  literal `Origin: null`. Adding `null` or any non-HTTP(S) origin makes the
+  configuration invalid. Run the application from a trusted page with an
+  HTTP(S) origin and list that origin if it differs from QuestDB's.
+
+An endpoint that requires authentication returns `401 Unauthorized` instead
+when the request lacks valid credentials. Valid credentials do not bypass the
+browser check.
 
 ### Malformed queries
 

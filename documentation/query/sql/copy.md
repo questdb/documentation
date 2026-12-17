@@ -31,7 +31,8 @@ COPY tableName FROM 'fileName'
         [TIMESTAMP columnName]
         [FORMAT timestampFormat]
         [DELIMITER delimiter]
-        [PARTITION BY { NONE | YEAR | MONTH | DAY | HOUR }]
+        [PARTITION BY { NONE | YEAR | MONTH | DAY | HOUR
+                      | { 5 | 10 | 15 | 20 | 30 } MINUTES }]
         [ON ERROR { SKIP_ROW | SKIP_COLUMN | ABORT }]];
 ```
 
@@ -228,7 +229,8 @@ Exports data from a table or query result set to Parquet format.
 COPY tableName TO 'destinationPath'
     [WITH
         [FORMAT PARQUET]
-        [PARTITION_BY { NONE | HOUR | DAY | WEEK | MONTH | YEAR }]
+        [PARTITION_BY { NONE | { 5 | 10 | 15 | 20 | 30 } MINUTES
+                      | HOUR | DAY | WEEK | MONTH | YEAR }]
         [COMPRESSION_CODEC { UNCOMPRESSED | SNAPPY | GZIP | LZ4 | ZSTD | LZ4_RAW }]
         [COMPRESSION_LEVEL n]
         [ROW_GROUP_SIZE n]
@@ -298,14 +300,14 @@ Log table row retention is configurable through `cairo.sql.copy.log.retention.da
 All export options are specified using the `WITH` clause after the `TO` destination path.
 
 - `FORMAT PARQUET`: Specifies Parquet as the export format (currently the only supported format). Default: `PARQUET`.
-- `PARTITION_BY <unit>`: Partition the export by time unit. Valid values: `NONE`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`. Default: matches the source table's partitioning, or `NONE` for queries.
+- `PARTITION_BY <unit>`: Partition the export by time unit. Valid values: `NONE`, `5 MINUTES`, `10 MINUTES`, `15 MINUTES`, `20 MINUTES`, `30 MINUTES`, `HOUR`, `DAY`, `WEEK`, `MONTH`, `YEAR`. Default: matches the source table's partitioning, or `NONE` for queries.
 - `COMPRESSION_CODEC <codec>`: Parquet compression algorithm. Valid values: `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `LZ4`, `ZSTD`, `LZ4_RAW`. Default: `LZ4_RAW`.
 - `COMPRESSION_LEVEL <n>`: Compression level (codec-specific). Higher values mean better compression but slower speed. Default: varies by codec.
 - `ROW_GROUP_SIZE <n>`: Number of rows per Parquet row group. Larger values improve compression but increase memory usage. Default: `100000`.
 - `DATA_PAGE_SIZE <n>`: Size of data pages within row groups in bytes. Default: `1048576` (1MB).
 - `STATISTICS_ENABLED true/false`: Enable Parquet column statistics for better query performance. Default: `true`.
 - `PARQUET_VERSION <n>`: Parquet format version. Valid values: `1` (v1.0) or `2` (v2.0). Default: `2`.
-- `RAW_ARRAY_ENCODING true/false`: Use raw encoding for arrays (compatibility for parquet readers). Default: `true`.
+- `RAW_ARRAY_ENCODING true/false`: When `true`, stores arrays in QuestDB's native binary format; when `false`, uses standard Parquet `LIST` encoding for compatibility with external Parquet readers. Default: `false` (configured via `cairo.parquet.export.raw.array.encoding.enabled`). See [Parquet array encoding](/docs/concepts/parquet/#array-encoding).
 - `BLOOM_FILTER_COLUMNS '<cols>'`: Comma-separated list of column names for bloom filter generation. Default: none (no bloom filters generated).
 - `BLOOM_FILTER_FPP <value>`: False positive probability for bloom filters. Lower values produce larger but more accurate filters. Default: `0.01`.
 

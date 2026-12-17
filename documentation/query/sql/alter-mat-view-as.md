@@ -1,6 +1,6 @@
 ---
 title: ALTER MATERIALIZED VIEW AS
-sidebar_label: AS
+sidebar_label: AS (replace query)
 description:
   ALTER MATERIALIZED VIEW AS SQL keyword reference documentation. Replace the
   query of a materialized view, or move it to another base table, keeping its
@@ -13,7 +13,7 @@ and grants. With `WITH BASE`, it also moves the view to another base table.
 
 ## Syntax
 
-```
+```questdb-sql
 ALTER MATERIALIZED VIEW viewName [ WITH BASE baseTableName ] AS { query | ( query ) }
 ```
 
@@ -153,9 +153,10 @@ Use `WITH BASE` also when the view's base table was dropped or renamed: without
 it, the statement fails with `base table does not exist`. A `WITH BASE` that
 names the current base table leaves the base table as it is.
 
-## Views created before QuestDB 10.3.0 {#views-from-earlier-versions}
+## Views created on earlier versions {#views-from-earlier-versions}
 
-Before QuestDB 10.3.0 and QuestDB Enterprise 4.3.0, materialized views accepted
+QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions accepted
+materialized view
 queries with unnamed columns, such as `avg(price)`, and gave the view's columns
 generated names, such as `avg`. Refresh copies such a query's columns into the
 view by position, not by name, and `ADD COLUMN` and `DROP COLUMN` refuse the
