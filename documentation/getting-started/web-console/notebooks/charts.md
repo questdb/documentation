@@ -146,8 +146,8 @@ your query's columns.
 <Screenshot
   alt="Interactive Query plan operator tree rendered from an EXPLAIN statement"
   src="images/docs/console/notebook-visual-plan-tree.webp"
-  width={756}
-  height={536}
+  width={922}
+  height={664}
 />
 
 ## Custom charts with AI agents
