@@ -16,8 +16,6 @@ markdown cells hold notes, titles, and commentary. Every cell has a header with
 its name and controls, and cells can be named, reordered, resized, duplicated,
 and focused individually.
 
-[Try live notebook examples in the QuestDB demo →](https://demo.questdb.io/index.html?templateId=fx-orderbook)
-
 <Screenshot
   alt="A chart cell with numbered callouts for each header control"
   src="images/docs/console/notebook-cell-anatomy.webp"
