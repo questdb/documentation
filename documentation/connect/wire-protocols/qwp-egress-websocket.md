@@ -18,15 +18,17 @@ new QuestDB query client from scratch. End users should see the
 :::
 
 QWP egress streams SQL query results to clients over
-[WebSocket](https://datatracker.ietf.org/doc/html/rfc6455), reusing the same
-columnar binary encoding as
-[QWP ingress](/docs/connect/wire-protocols/qwp-ingress-websocket/). The column types, null
-handling, and per-column data encodings are identical. Egress adds a message
-kind byte at the start of each payload, eight new message kinds for the
-request/response lifecycle, and byte-credit flow control.
+[WebSocket](https://datatracker.ietf.org/doc/html/rfc6455). It reuses the
+columnar table blocks of [QWP ingress](/docs/connect/wire-protocols/qwp-ingress-websocket/)
+and adds query requests, result batches, and byte-credit flow control. Egress
+version 3 also has three [result-only column types](#version-3-result-types):
+`INTERVAL`, `LONG128` and untyped `NULL`.
 
-For data ingestion, see
-[QWP ingress (WebSocket)](/docs/connect/wire-protocols/qwp-ingress-websocket/).
+A Web Console using version 3 can display `SELECT today()` and `SELECT NULL`
+without running them again over HTTP `/exec`, and `LONG128` columns, which
+`/exec` cannot return at all. Two [query flags](#query_flags) let a result grid
+highlight the designated timestamp and display BINARY values as `[]` without
+downloading their contents.
 
 ## Why implement a QWP query client
 
@@ -73,8 +75,7 @@ Key properties:
 
 - **Columnar result batches.** Each batch is a single QWP table block of
   per-column data with null bitmaps. The first batch of a query also carries
-  the inline schema section; continuation batches carry rows only. The decoder
-  is the same code path as ingress.
+  the inline schema section; continuation batches carry rows only.
 - **Per-query schema scope.** The schema is transmitted once per query, in the
   first batch. There is no connection-scoped schema registry and no
   schema-by-id reference.
@@ -109,7 +110,7 @@ Version and compression are negotiated at the HTTP upgrade:
 
 | Header                  | Required | Description                                                                 |
 |-------------------------|----------|-----------------------------------------------------------------------------|
-| `X-QWP-Max-Version`     | No       | Maximum QWP version the client supports. Defaults to 1 if absent.           |
+| `X-QWP-Max-Version`     | No       | Highest egress version the client can decode. |
 | `X-QWP-Client-Id`       | No       | Free-form client identifier (e.g., `java-egress/1.0.0`).                   |
 | `X-QWP-Accept-Encoding` | No       | Comma-separated list of acceptable result batch body encodings (see below). |
 | `X-QWP-Max-Batch-Rows`  | No       | Client-preferred per-batch row cap; the server clamps to its own hard limit, so this only ever asks for *smaller* batches (lower latency to first row, more per-batch overhead). `0` or absent = server default. |
@@ -118,11 +119,14 @@ Version and compression are negotiated at the HTTP upgrade:
 
 | Header                   | Description                                                              |
 |--------------------------|--------------------------------------------------------------------------|
-| `X-QWP-Version`          | Negotiated version = `min(clientMax, serverMax)`.                        |
+| `X-QWP-Version`          | Egress version selected for this connection. |
 | `X-QWP-Content-Encoding` | Server's selected encoding from the client's accept list. Absent = raw. |
 
-The connection-level contract from the ingress spec applies: every message's
-header version byte must equal the negotiated version.
+A browser WebSocket cannot set `X-QWP-Max-Version`. Use
+`/read/v1?qwp_max_version=3` instead. If both are present, the URL parameter
+takes precedence. A missing, invalid, or nonpositive maximum defaults to 1.
+Browsers cannot read the `X-QWP-Version` response header either. Read the
+selected version from the QWP header of the first `SERVER_INFO` frame.
 
 ### Authentication
 
@@ -150,10 +154,18 @@ Absent `X-QWP-Accept-Encoding`, the server defaults to `raw`.
 
 ### Current version
 
-There is a single protocol version (1). On the read endpoint the server emits
-an unsolicited `SERVER_INFO` frame (see [SERVER_INFO](#server_info-0x18)) as the
-first WebSocket frame after the upgrade. `X-QWP-Max-Version` stays in place as
-the negotiation hook for a future version bump.
+A server with [egress version 3 support](https://github.com/questdb/questdb/pull/8693)
+selects version 3 for a client maximum of 3 or higher, and version 1 for a
+maximum of 1 or 2. A version 1 server still selects 1 when asked for 3.
+On a version 1 connection, nulls in typed columns work, but a result with an
+`INTERVAL`, `LONG128` or untyped `NULL` column fails with `QUERY_ERROR`.
+Ingress stays at version 1.
+
+Version 2 is retired. QuestDB 9.4.0 through 9.4.2 and QuestDB Enterprise 3.3.0
+through 3.3.1 reply with version 2 for an earlier, incompatible result format
+when a client sends `X-QWP-Max-Version: 3`. A client that supports only 1
+and 3 must reject that response at upgrade, before waiting for `SERVER_INFO`.
+Upgrade those servers to use the client.
 
 ## Client lifecycle
 
@@ -162,15 +174,16 @@ details:
 
 1. **Open WebSocket to `/read/v1`.** Standard `Upgrade: websocket` headers,
    plus:
-   - `X-QWP-Max-Version: 1` — highest version supported.
+   - `X-QWP-Max-Version: 3` if the client supports version 3 result types.
    - `X-QWP-Client-Id: <name>/<version>` — recommended.
    - `X-QWP-Accept-Encoding: zstd, raw` — optional; opt into compression.
    - `X-QWP-Max-Batch-Rows: <n>` — optional; request smaller batches than
      the server default (for lower latency to first row).
    - Authentication header (`Authorization: Basic …` or `Authorization: Bearer …`).
 2. **Verify the upgrade.** On `101 Switching Protocols`:
-   - `X-QWP-Version` is the negotiated version. Use it as the `version`
-     byte in every outgoing message header.
+   - Check that `X-QWP-Version` is a version the client supports. Every
+     server frame, starting with `SERVER_INFO`, must carry that version in
+     its QWP header. Reject a `RESULT_BATCH` with a different version.
    - `X-QWP-Content-Encoding` is the server's chosen compression (absent
      means `raw`).
 3. **Read `SERVER_INFO`.** The first WebSocket binary frame carries the
@@ -329,6 +342,8 @@ Client to server. Initiates a new query cursor.
 |     skip_rows:   varint      Rows to skip                |
 |   (if query_flags & 0x40):                               |
 |     max_rows:    varint      Maximum rows to stream      |
+|   (if query_flags & 0x200):                              |
+|     service_account: varint length, then UTF-8 bytes     |
 +----------------------------------------------------------+
 ```
 
@@ -380,9 +395,12 @@ Each bit also requires its own capability alongside `CAP_QUERY_FLAGS`:
 | `0x10` | `QUERY_FLAG_COUNT_ROWS` | `CAP_QUERY_DETAILS` | *(none)* | Append the full SQL result count to [`RESULT_END`](#result_end-0x12). |
 | `0x20` | `QUERY_FLAG_SKIP_ROWS` | `CAP_QUERY_DETAILS` | `skip_rows:varint` | Skip this many rows at the start of the SQL result. |
 | `0x40` | `QUERY_FLAG_MAX_ROWS` | `CAP_QUERY_DETAILS` | `max_rows:varint` | Stream at most this many rows after skipping. |
+| `0x80` | `QUERY_FLAG_DESIGNATED_TIMESTAMP` | `CAP_QUERY_DETAILS` (`0x00000010`), version 3 | *(none)* | Append the designated timestamp column index to [`RESULT_END`](#result_end-0x12). |
+| `0x100` | `QUERY_FLAG_OMIT_BINARY_VALUES` | `CAP_QUERY_DETAILS` (`0x00000010`), version 3 | *(none)* | Send [empty values in place of BINARY payloads](#omitting-binary-values) in every batch. |
+| `0x200` | `QUERY_FLAG_SERVICE_ACCOUNT` | `CAP_QUERY_FLAGS` (`0x00000002`), version 3 | `service_account` (varint length, then UTF-8 bytes) | Run the query as the [service account](#service-accounts) it names, and report the account the connection runs as afterward. |
 
 Append only the fields selected by `query_flags`, in ascending flag-bit order:
-`timeout_ms`, then `skip_rows`, then `max_rows`.
+`timeout_ms`, then `skip_rows`, then `max_rows`, then `service_account`.
 
 `timeout_ms` is an unsigned LEB128 varint in milliseconds and must satisfy
 `1 <= timeout_ms <= 2^63 - 1`. Sending `QUERY_FLAG_TIMEOUT` with a missing,
@@ -403,10 +421,55 @@ only the schema. For a statement without a result set, such as
 `INSERT INTO ... SELECT` or `DROP TABLE`, neither field limits or prevents its
 effects.
 
+The timestamp and BINARY flags came with version 3, after servers that
+advertise `CAP_QUERY_DETAILS` had shipped. Check the version and capabilities
+of each connection, including after failover. Without version 3 and
+`CAP_QUERY_DETAILS`, omit both bits: a version 1 server such as QuestDB 10.3.0
+ignores them, sends no timestamp index, and sends BINARY values in full.
+Neither bit adds a request field after `query_flags`. Requesting both and no
+other flags encodes `0x180` as the two varint bytes `80 03`.
+
 `QUERY_FLAG_RESET_DICT` reaches the same state as a server-initiated
 `CACHE_RESET` with `RESET_MASK_DICT`. It is the only client-side way to bound
 [symbol dictionary](#symbol-dictionary) growth on a long-lived connection,
 which matters for BI-style workloads that run many queries over one session.
+
+Set `QUERY_FLAG_SERVICE_ACCOUNT` only on a connection that negotiated version
+3 with a server that advertises `CAP_QUERY_FLAGS`: servers that speak only
+version 1 don't know it. It adds the `service_account` field after
+`query_flags`: the UTF-8 byte length of the name as a varint, then its bytes.
+When `QUERY_FLAG_TIMEOUT` (`0x02`), `QUERY_FLAG_SKIP_ROWS` (`0x20`), or
+`QUERY_FLAG_MAX_ROWS` (`0x40`) is set too, their varints come first.
+
+### Service accounts
+
+With `QUERY_FLAG_SERVICE_ACCOUNT`, each query names the service account it runs
+as, the way HTTP `/exec` applies the `qdbServiceAccount` cookie to every
+request. Service accounts are a QuestDB Enterprise feature: the open-source
+server accepts the empty name and refuses any other.
+
+- A name makes the server assume that account for the query, as
+  `ASSUME SERVICE ACCOUNT` does, and check again that the user may assume it.
+  If the user may not, because the grant was revoked or the account was
+  dropped or disabled, the query fails with a `QUERY_ERROR`, and the
+  connection runs as the user.
+- An empty name runs the query as the account the connection opened as. That
+  is the user, unless the `qdbServiceAccount` cookie of a browser's
+  cookie-authenticated upgrade made the connection open as a service account,
+  which the server then checks the same way. A WebSocket can't clear that
+  cookie as an `/exec` response does, so on such a connection
+  `EXIT SERVICE ACCOUNT` lasts until the next query that names no account.
+- `RESULT_END`, `EXEC_DONE`, and `QUERY_ERROR` end with the account the
+  connection runs as after the query, in the same encoding, empty for the
+  user. `ASSUME SERVICE ACCOUNT` and `EXIT SERVICE ACCOUNT` change it, and so
+  does a failed check. A `QUERY_ERROR` for a request the server rejected
+  before reading its `query_flags` has no trailers.
+
+A client that sends the reported account with its next query keeps it on every
+connection it opens, across reconnects and failover, and a pool that sends the
+empty name with the first query of each lease starts every borrower as the
+account its connection opened as. Without the flag, `ASSUME SERVICE ACCOUNT`
+lasts for the rest of the connection, and the server reports nothing.
 
 ### Concurrency
 
@@ -435,9 +498,8 @@ Server to client. Carries one table block of result rows.
 +----------------------------------------------------------+
 ```
 
-The header's `table_count` is `1`. The table block format is identical to
-ingress: schema section followed by per-column data. The table name is empty
-(`name_length = 0`); result sets have no table name.
+The header's `table_count` is `1`. The table block carries its data in column
+order and has an empty table name (`name_length = 0`).
 
 **Schema handling:**
 
@@ -449,6 +511,62 @@ ingress: schema section followed by per-column data. The table name is empty
 If the result set or the requested page is empty, the server still sends one `RESULT_BATCH` with
 `batch_seq == 0` and `row_count = 0` so the client receives the schema,
 followed by `RESULT_END`.
+
+### Version 3 result types
+
+In addition to the [column types shared with ingress](/docs/connect/wire-protocols/qwp-ingress-websocket/#column-types),
+a version 3 result schema can contain the following three codes. None is
+valid in writes or bind parameters.
+
+- `TYPE_INTERVAL` (`0x19`), for example `SELECT today()`: read the null flag
+  and optional bitmap, then one unit byte for the column, even in an empty
+  batch. `0` means raw integer bounds (`lo:hi`), `1` means microseconds since
+  the Unix epoch (`TIMESTAMP`), and `2` means nanoseconds since the epoch
+  (`TIMESTAMP_NS`). For each non-null row, read `lo` then `hi` as signed
+  little-endian 64-bit integers. Both bounds are inclusive. Null rows have no
+  bound bytes.
+- `TYPE_NULL` (`0x1A`), for example `SELECT NULL` or `SELECT NaN`: every row
+  is null. The type code appears in the schema, but the column consumes no
+  bytes in the data section, not even a null flag or bitmap. A typed null
+  such as `CAST(NULL AS LONG)` still uses its declared column type. Decoders
+  that build an all-null bitmap can share one across all `TYPE_NULL` columns
+  in a batch.
+- `TYPE_LONG128` (`0x1C`), for example `SELECT to_long128(1, 2)`: a 128-bit
+  value in the layout of `TYPE_UUID`. Read the null flag and optional bitmap,
+  then, for each non-null row, the low half and then the high half as signed
+  little-endian 64-bit integers: the first and the second argument of
+  `to_long128(lo, hi)`. A value whose two halves are both `Long.MIN_VALUE` is
+  null; one such half alone leaves a value. QuestDB has no text form for the
+  type. The Web Console shows it in hex, as it shows `LONG256`: `0x`, then the
+  high half without leading zero bytes, then the low half as 16 digits, such
+  as `0x020000000000000001` for `to_long128(1, 2)`.
+
+For example, the column data after the schema for `SELECT 1:3, NULL` is:
+
+```text
+00                       # INTERVAL: no null bitmap
+00                       # raw integer bounds
+01 00 00 00 00 00 00 00  # lo = 1
+03 00 00 00 00 00 00 00  # hi = 3
+                         # NULL column: no bytes
+```
+
+The column data after the schema for `SELECT to_long128(1, 2)` is:
+
+```text
+00                       # LONG128: no null bitmap
+01 00 00 00 00 00 00 00  # low half = 1
+02 00 00 00 00 00 00 00  # high half = 2
+```
+
+### Omitting BINARY values
+
+With `QUERY_FLAG_OMIT_BINARY_VALUES`, each BINARY column keeps its type, null
+flag, optional bitmap, and `non_null_count + 1` little-endian uint32 offsets.
+All offsets are zero. The server neither copies nor sends the value bytes, so
+a non-null value decodes as zero bytes and a null stays null. Other columns
+are unchanged. This flag adds no field to the batch and no trailer to
+`RESULT_END`.
 
 ## RESULT_END (0x12)
 
@@ -465,14 +583,29 @@ Server to client. Signals successful end of stream.
 |   row_count: varint       Full SQL result count          |
 | (if query_flags & 0x08):                                 |
 |   stats:     stats_block  Execution statistics           |
+| (if query_flags & 0x80):                                 |
+|   designated_timestamp: int32  Timestamp column index    |
+| (if query_flags & 0x200):                                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
 
 Read the optional fields according to the request flags actually sent, not
-just the capabilities advertised by the server. Without either flag the frame
-ends at `total_rows`. With `QUERY_FLAG_COUNT_ROWS`, `row_count` includes rows
-skipped or omitted from the page, but still respects any SQL `LIMIT`.
+just the capabilities advertised by the server. Without any of these flags, the
+frame ends at `total_rows`. With `QUERY_FLAG_COUNT_ROWS`, `row_count` includes
+rows skipped or omitted from the page, but still respects any SQL `LIMIT`.
 Counting can require scanning the remaining rows without transmitting them.
+
+When `QUERY_FLAG_DESIGNATED_TIMESTAMP` is set, read `designated_timestamp`
+**after** any `row_count` and statistics block as a signed little-endian
+int32. It is the zero-based index in the **first result batch's schema**, not
+the source table, or `-1` if the result has no designated timestamp. This matches the `timestamp`
+field of HTTP `/exec`, including for an empty result. A truncated index or a
+value outside `-1` through `2047` is a decode error. Without the flag, the
+field is absent. Neither `EXEC_DONE` nor `QUERY_ERROR` carries it.
+
+When `QUERY_FLAG_SERVICE_ACCOUNT` is set, `service_account` is the last field,
+see [Service accounts](#service-accounts).
 
 The header's `table_count` is `0`. After `RESULT_END`, the server has no
 further state for this `request_id` and the client may reuse it.
@@ -508,6 +641,8 @@ cancellation, server shutdown).
 | msg_bytes:   bytes        Human-readable error message   |
 | (if QUERY_FLAG_ERROR_POSITION was read for the request): |
 |   position:  int32        SQL offset in UTF-16 units     |
+| (if QUERY_FLAG_SERVICE_ACCOUNT was read):                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
 
@@ -518,12 +653,14 @@ is zero-based in UTF-16 code units, not UTF-8 bytes. `-1` means there is no
 SQL position, for example for a client `CANCEL`. The SQL engine can report `0`
 when it has no more specific location, including for a timeout or `CANCEL QUERY`.
 
-Without the flag, the frame ends at `msg_bytes`. Accept that baseline frame
+Without either flag, the frame ends at `msg_bytes`. Accept that baseline frame
 even if a position was requested: the server may reject a request before
 reading its flags, for example when another query is already in flight.
 
 The header's `table_count` is `0`. `QUERY_ERROR` is terminal: the client must
-not expect any further frames for this `request_id`.
+not expect any further frames for this `request_id`. A `QUERY_ERROR` for a
+request the server rejected before reading its `query_flags` has no trailers,
+whatever the request asked for.
 
 ## CANCEL (0x14)
 
@@ -573,6 +710,8 @@ UPDATE, ALTER, DROP, TRUNCATE, CREATE TABLE, CREATE MATERIALIZED VIEW). No
 |                         0 for DDL                        |
 | (if query_flags & 0x08):                                 |
 |   stats:       stats_block  Execution statistics         |
+| (if query_flags & 0x200):                                |
+|   service_account: varint length, then UTF-8 bytes       |
 +----------------------------------------------------------+
 ```
 
@@ -675,9 +814,9 @@ before sending the first `QUERY_REQUEST`.
 | Bit          | Name              | Description                                       |
 |--------------|-------------------|---------------------------------------------------|
 | `0x00000001` | CAP_ZONE          | `zone_id` fields are appended after `node_id`.    |
-| `0x00000002` | CAP_QUERY_FLAGS   | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST`. |
+| `0x00000002` | CAP_QUERY_FLAGS   | The server parses the optional [`query_flags`](#query_flags) varint trailer on `QUERY_REQUEST` and accepts `QUERY_FLAG_RESET_DICT`. |
 | `0x00000008` | CAP_QUERY_TIMEOUT | The server honours [`QUERY_FLAG_TIMEOUT`](#query_flags) (`timeout_ms:varint`) on `QUERY_REQUEST` and reports expiry with `STATUS_QUERY_TIMEOUT` (`0x0E`). Adds no fields to `SERVER_INFO`. |
-| `0x00000010` | CAP_QUERY_DETAILS | The server accepts [query flags](#query_flags) for paging, full counts, statistics, and error positions. Adds no fields to `SERVER_INFO`. |
+| `0x00000010` | CAP_QUERY_DETAILS | The server accepts [query flags](#query_flags) for paging, full counts, statistics, and error positions, and, on a version 3 connection, for designated timestamp reporting and BINARY value omission. Adds no fields to `SERVER_INFO`. |
 
 Clients encountering unknown capability bits must ignore them. Trailing fields
 gated by unset bits are absent from the frame.
@@ -721,10 +860,9 @@ The `target` filter itself is applied by the client after it reads
 
 ## Null sentinel conventions
 
-Egress inherits QuestDB's internal null sentinel conventions. When the server
-writes a null value into the dense values array, it uses the type's sentinel
-and also sets the corresponding null bitmap bit. Clients consuming egress
-results should treat these sentinels as indistinguishable from explicit NULL:
+For typed result columns, the server recognizes QuestDB's null sentinels,
+marks null rows in the bitmap, and writes only non-null values. An
+[untyped `NULL` column](#version-3-result-types) needs no bitmap.
 
 | Type                                         | Null sentinel       |
 |----------------------------------------------|---------------------|
@@ -733,12 +871,13 @@ results should treat these sentinels as indistinguishable from explicit NULL:
 | FLOAT                                        | any `NaN` (incl. `0.0f / 0.0f`) |
 | DOUBLE                                       | any `NaN` (incl. `0.0 / 0.0`) |
 | GEOHASH (all widths)                         | All-ones (`-1`)     |
+| INTERVAL (version 3)                         | `Long.MIN_VALUE` denotes a null bound; both bounds null denote a null interval. |
 | UUID                                         | Both halves `Long.MIN_VALUE` |
+| LONG128 (version 3)                          | Both halves `Long.MIN_VALUE` |
 | LONG256                                      | All four longs `Long.MIN_VALUE` |
 | BOOLEAN, BYTE, SHORT, CHAR                   | No null sentinel; these types cannot carry NULL in QuestDB |
 
-A consequence of reusing in-engine sentinels on the wire is that some bit
-patterns cannot be expressed as non-null:
+Some in-engine bit patterns therefore cannot be expressed as non-null:
 
 - **IPv4 `0.0.0.0`** is the IPv4 null sentinel; a non-null `0.0.0.0` cannot be
   round-tripped and decodes as NULL.
@@ -900,8 +1039,8 @@ Key behaviors:
   a transport error, the replayed `QUERY_REQUEST` carries the same `timeout_ms`
   (subject to the new endpoint's `CAP_QUERY_TIMEOUT`).
 - An upgrade-time version mismatch is per-endpoint, not terminal. A host
-  whose upgrade response advertises a QWP version outside the client's
-  supported range is recorded as a transport error and the walk continues.
+  whose upgrade response selects an unsupported QWP version, including the
+  retired version 2, is recorded as a transport error and the walk continues.
 
 :::note Enterprise
 
@@ -1246,8 +1385,15 @@ implements paging, query details, and per-query timeouts. The server's
 [egress message definitions](https://github.com/questdb/questdb/blob/10.3.0/core/src/main/java/io/questdb/cutlass/qwp/codec/QwpEgressMsgKind.java)
 list the capability and flag values for QuestDB 10.3.0.
 
+Version 3, its result types, and the designated timestamp, BINARY, and
+service account flags are implemented by `java-questdb-client` at commit
+[`e7ec940`](https://github.com/questdb/java-questdb-client/commit/e7ec94065d96ece6d881cf66c6da5547485588c0)
+and by the server in [QuestDB #8693](https://github.com/questdb/questdb/pull/8693).
+
 ## Version history
 
 | Version    | Description                                                |
 |------------|------------------------------------------------------------|
-| 1 (`0x01`) | Initial egress release.                                    |
+| 1 (`0x01`) | Baseline result types. |
+| 2 (`0x02`) | Retired. Earlier incompatible format; a version 3 server never selects it. |
+| 3 (`0x03`) | Adds `TYPE_INTERVAL`, `TYPE_NULL` and `TYPE_LONG128` result columns. |
