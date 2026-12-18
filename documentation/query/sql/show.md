@@ -344,6 +344,34 @@ materialized view, including its base table, refresh strategy, partitioning,
 `TTL`, and `EXPIRE ROWS` policy. The output includes `CLEANUP EVERY` only when
 the cadence differs from the default `1h`.
 
+When the view's columns differ from those its query produces, the output
+includes a [column list](/docs/query/sql/create-mat-view/#column-list) and a
+`TIMESTAMP(...)` clause, so that the statement recreates the view's columns.
+This is the case after
+[`ADD COLUMN`](/docs/query/sql/alter-mat-view-add-column/),
+[`DROP COLUMN`](/docs/query/sql/alter-mat-view-drop-column/), or an
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/) that
+changed the query's columns, when a column's type, order, `SYMBOL` cache flag,
+or index differs, or when the query no longer compiles. The list states each
+column's type, `SYMBOL` cache flag, and index, so that the statement does not
+depend on the server defaults where it runs:
+
+```questdb-sql title="A view after ADD COLUMN"
+ALTER MATERIALIZED VIEW trades_hourly ADD COLUMN note VARCHAR;
+SHOW CREATE MATERIALIZED VIEW trades_hourly;
+```
+
+| ddl |
+| --- |
+| CREATE MATERIALIZED VIEW 'trades_hourly' (<br/>&nbsp;&nbsp;timestamp TIMESTAMP,<br/>&nbsp;&nbsp;symbol SYMBOL NOCACHE,<br/>&nbsp;&nbsp;avg_price DOUBLE,<br/>&nbsp;&nbsp;volume DOUBLE,<br/>&nbsp;&nbsp;note VARCHAR<br/>) WITH BASE 'trades' REFRESH IMMEDIATE AS (<br/>SELECT timestamp, symbol, avg(price) AS avg_price, sum(amount) AS volume FROM trades SAMPLE BY 1h<br/>) TIMESTAMP(timestamp) PARTITION BY MONTH; |
+
+For a view created by an earlier version from a query with unnamed columns, or
+with zero-argument functions written without parentheses, the output adds the
+aliases and parentheses that the query needs to replay.
+
+Output with a column list does not replay on QuestDB 10.3.0, QuestDB Enterprise
+4.2.2, or earlier versions.
+
 ### SHOW CREATE TABLE
 
 ```questdb-sql title="retrieving table ddl" demo
@@ -582,7 +610,10 @@ for a compact projection of the new columns.
 
 `isRemotelyServed` is `true` when the partition's data lives in object storage
 and is fetched with range reads. See
-[cold storage](/docs/concepts/cold-storage/) (Enterprise).
+[cold storage](/docs/concepts/cold-storage/) (Enterprise). A remotely served
+partition reports `readOnly` as `true` once a storage policy sealed it, and as
+`false` when it keeps
+[late rows in cold storage](/docs/concepts/cold-storage-late-rows/).
 
 :::note
 
@@ -825,6 +856,10 @@ Only meta functions provide:
   [`table_storage()`](/docs/query/functions/meta/#table_storage),
   [`table_cold_partitions()`](/docs/query/functions/meta/#table_cold_partitions),
   and [`storage_policies()`](/docs/query/functions/meta/#storage_policies)
+- Cold storage compactions and pins, through
+  [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions),
+  [`cold_storage_pins()`](/docs/query/functions/meta/#cold_storage_pins), and
+  [`cold_storage_pin_owners()`](/docs/query/functions/meta/#cold_storage_pin_owners)
 - Memory and resource usage, through
   [`memory_metrics()`](/docs/query/functions/meta/#memory_metrics),
   [`reader_pool()`](/docs/query/functions/meta/#reader_pool),

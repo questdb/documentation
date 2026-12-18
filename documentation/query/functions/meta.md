@@ -51,6 +51,154 @@ SELECT build();
 | ---------------------------------------------------------------------------------------------- |
 | Build Information: QuestDB 9.0.0, JDK 25, Commit Hash 460b817b0a3705c5633619a8ef9efb5163f1569c |
 
+## cold_storage_compactions
+
+:::note
+
+[Cold storage](/docs/concepts/cold-storage/) and the `cold_storage_compactions()`
+function are available in **QuestDB Enterprise** only.
+
+:::
+
+`cold_storage_compactions()` lists this instance's queued and running
+compactions of [late rows in cold storage](/docs/concepts/cold-storage-late-rows/),
+from [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/) or background
+maintenance, and its last 128 failures. A finished compaction leaves the list.
+It requires the `SYSTEM ADMIN` permission.
+
+**Arguments:**
+
+- `cold_storage_compactions()` does not require arguments.
+
+**Columns:**
+
+| Column           | Type        | Description                                                                                            |
+| ---------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `table_name`     | _VARCHAR_   | Table name.                                                                                            |
+| `partition_name` | _VARCHAR_   | Partition name.                                                                                        |
+| `kind`           | _VARCHAR_   | `residual` merges runs of late rows on local disk, `base` writes a new Parquet base, `full` does both. |
+| `origin`         | _VARCHAR_   | `requested` by `ALTER TABLE COMPACT`, or `background` maintenance.                                     |
+| `status`         | _VARCHAR_   | `queued`, `running`, or `failed`.                                                                      |
+| `since`          | _TIMESTAMP_ | When the compaction entered its current status.                                                        |
+| `error`          | _VARCHAR_   | Why the compaction failed. `NULL` unless the status is `failed`.                                       |
+
+**Example:**
+
+```questdb-sql title="Failed compactions"
+SELECT * FROM cold_storage_compactions() WHERE status = 'failed';
+```
+
+## cold_storage_pin_owners
+
+:::note
+
+[Cold storage](/docs/concepts/cold-storage/) and the `cold_storage_pin_owners()`
+function are available in **QuestDB Enterprise** only.
+
+:::
+
+`cold_storage_pin_owners()` returns one row per owner of
+[pins](/docs/operations/cold-storage/#pins) in this instance's cold storage
+root. It runs only on the cold storage manager, and fails elsewhere with
+`only the cold storage manager lists and releases pins`. It requires the
+`SYSTEM ADMIN` permission.
+
+**Arguments:**
+
+- `cold_storage_pin_owners()` does not require arguments.
+
+**Columns:**
+
+| Column          | Type        | Description                                                                                                            |
+| --------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `owner_id`      | _VARCHAR_   | Owner UUID, the argument of [`cold_storage_release_pins()`](#cold_storage_release_pins).                               |
+| `kind`          | _VARCHAR_   | `backup` for one instance's backups to one destination, `root` for a database restored onto a new root, or `unknown`.  |
+| `origin`        | _VARCHAR_   | For `backup`, the destination's location, without credentials, and the instance name. For `root`, the root's location. |
+| `registered_at` | _TIMESTAMP_ | When the owner registered.                                                                                             |
+| `pinned_bases`  | _LONG_      | Number of bases the owner pins.                                                                                        |
+
+**Example:**
+
+```questdb-sql title="Owners of pins"
+SELECT * FROM cold_storage_pin_owners();
+```
+
+## cold_storage_pins
+
+:::note
+
+[Cold storage](/docs/concepts/cold-storage/) and the `cold_storage_pins()`
+function are available in **QuestDB Enterprise** only.
+
+:::
+
+`cold_storage_pins('tableName')` returns one row per
+[pin](/docs/operations/cold-storage/#pins) of a base of the table, and
+`cold_storage_pins()` the pins of every table, dropped tables included. Both
+run only on the cold storage manager, and require the `SYSTEM ADMIN`
+permission.
+
+**Arguments:**
+
+- `tableName` (optional, `string`): the name of an existing table, as a
+  constant. A bind variable or `NULL` is refused.
+
+**Columns:**
+
+| Column             | Type                  | Description                                                                                            |
+| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `timestamp`        | _TIMESTAMP_ or _LONG_ | Partition timestamp. Without an argument, a number, since a dropped table's timestamp type is unknown. |
+| `seq_txn`          | _LONG_                | WAL transaction the base reflects.                                                                     |
+| `metadata_version` | _LONG_                | Table metadata version of the base.                                                                    |
+| `owner_id`         | _VARCHAR_             | Owner of the pin. See [`cold_storage_pin_owners()`](#cold_storage_pin_owners).                         |
+| `source`           | _VARCHAR_             | `backup`, `inherited` for a base that a restored database reads from this root, or `unknown`.          |
+| `table_dir`        | _VARCHAR_             | Table directory name. Only without an argument.                                                        |
+
+The partition timestamp, `seq_txn` and `metadata_version` make up the base's
+[object key](/docs/concepts/cold-storage/#object-store-layout).
+
+**Example:**
+
+```questdb-sql title="Pinned bases of one table"
+SELECT * FROM cold_storage_pins('trades');
+```
+
+## cold_storage_release_pins
+
+:::note
+
+[Cold storage](/docs/concepts/cold-storage/) and the
+`cold_storage_release_pins()` function are available in **QuestDB Enterprise**
+only.
+
+:::
+
+`cold_storage_release_pins('ownerId')` releases every
+[pin](/docs/operations/cold-storage/#pins) of an owner gone for good, such as a
+removed backup destination or a retired recovered database, and returns
+`true`. Garbage collection then deletes the bases that nothing else pins. It
+runs only on the cold storage manager, and requires the `SYSTEM ADMIN`
+permission.
+
+**Arguments:**
+
+- `ownerId` (`string`): an `owner_id` from
+  [`cold_storage_pin_owners()`](#cold_storage_pin_owners), as a constant or a
+  bind variable. An owner the root does not list, or `NULL`, is refused.
+
+:::danger
+
+Releasing pins cannot be undone. Releasing an owner still in use lets garbage
+collection delete the bases that its backups or reads need.
+
+:::
+
+**Example:**
+
+```questdb-sql title="Release a retired backup destination"
+SELECT cold_storage_release_pins('<owner_id>');
+```
+
 ## current_data_id
 
 Returns the data ID: a UUID that identifies this database, generated on first
@@ -306,12 +454,12 @@ progress, checkpoint and late-row repair statistics, and recovery state.
 
 Returns a `table` with the following columns:
 
-| Column                                         | Type      | Description                                                                                                            |
-| ---------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `view_name`                                    | STRING    | Live view name                                                                                                         |
-| `view_table_dir_name`                          | STRING    | View directory name on disk                                                                                            |
-| `base_table_name`                              | STRING    | Base table name                                                                                                        |
-| `view_sql`                                     | STRING    | Query used to maintain the view                                                                                        |
+| Column                                         | Type      | Description                                                                                                                                                                                                   |
+| ---------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view_name`                                    | STRING    | Live view name                                                                                                                                                                                                |
+| `view_table_dir_name`                          | STRING    | View directory name on disk                                                                                                                                                                                   |
+| `base_table_name`                              | STRING    | Base table name                                                                                                                                                                                               |
+| `view_sql`                                     | STRING    | Query used to maintain the view                                                                                                                                                                               |
 | `view_status`                                  | STRING    | Lifecycle status: `creating`, `active`, `seeding`, `invalid`, `dropping`, `version_unsupported`, or `state_unreadable`. A suspended WAL on the view still shows `active`; check [`wal_tables()`](#wal_tables) |
 | `invalidation_reason`                          | STRING    | Why the view was invalidated or stopped. If there were several causes, the first one                                   |
 | `flush_every_interval`                         | LONG      | `FLUSH EVERY` interval value                                                                                           |
@@ -524,6 +672,8 @@ Returns a `table` including the following information:
 - `refresh_gap_threshold_ts_units` - if two time ranges to refresh are closer
   than this, the refresh job handles them together instead of committing twice.
   `0` turns this off
+- `timers_registered` - number of timers registered for the view. Every view
+  has at least one, so `0` means nothing schedules its refreshes
 - `expire_clause` - the view's
   [`EXPIRE ROWS`](/docs/concepts/expire-rows/) policy in its canonical form, or
   `NULL` if the view has no policy
@@ -532,6 +682,24 @@ Returns a `table` including the following information:
 - `expire_enforcement` - `FILTER_AND_RECLAIM` if the cleanup job also frees disk
   for the policy, `FILTER_ONLY` if reads hide the expired rows but they stay on
   disk, `NULL` if the view has no policy
+- `backfill_max_ts` - for a view with a `REFRESH LIMIT`, the view accepts
+  [backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
+  rows with timestamps before this value. `NULL` for a view without a
+  `REFRESH LIMIT`, and when
+  [`cairo.mat.view.refresh.limit.wall.clock.enabled`](/docs/configuration/materialized-views/#cairomatviewrefreshlimitwallclockenabled)
+  is `true`
+- `last_refresh_error` - error of the last `REFRESH ... RANGE` that failed, which
+  leaves the view valid. `NULL` once a later `REFRESH ... RANGE` succeeds.
+  Resets on restart
+- `unmapped_view_columns` - comma-separated view columns that the view's query
+  does not produce, which hold `NULL` in the rows that refresh writes. See
+  [How refresh maps columns](/docs/concepts/materialized-views/#how-refresh-maps-columns)
+- `ignored_query_columns` - comma-separated columns of the view's query that the
+  view lacks, which refresh ignores
+
+`unmapped_view_columns` and `ignored_query_columns` are empty when there are no
+such columns. They are `NULL` after a restart until the view next refreshes,
+and while the view's query no longer compiles.
 
 **Examples:**
 
@@ -546,11 +714,11 @@ SELECT view_name, view_status, base_table_name, refresh_base_table_txn,
 FROM materialized_views();
 ```
 
-| view_name       | view_status | base_table_name | refresh_base_table_txn | base_table_txn | expire_clause                       | expire_cleanup_every | expire_enforcement |
-| --------------- | ----------- | --------------- | ---------------------- | -------------- | ----------------------------------- | -------------------- | ------------------ |
-| trades_OHLC_15m | valid       | trades          | 1                      | 1              | null                                | null                 | null               |
-| trades_recent   | valid       | trades          | 1                      | 1              | timestamp < dateadd('d', -7, now()) | 30m                  | FILTER_AND_RECLAIM |
-| trades_latest   | valid       | trades          | 1                      | 1              | KEEP LATEST ON timestamp PARTITION BY symbol | 1h          | FILTER_ONLY        |
+| view_name       | view_status | base_table_name | refresh_base_table_txn | base_table_txn | expire_clause                                | expire_cleanup_every | expire_enforcement |
+| --------------- | ----------- | --------------- | ---------------------- | -------------- | -------------------------------------------- | -------------------- | ------------------ |
+| trades_OHLC_15m | valid       | trades          | 1                      | 1              | null                                         | null                 | null               |
+| trades_recent   | valid       | trades          | 1                      | 1              | timestamp < dateadd('d', -7, now())          | 30m                  | FILTER_AND_RECLAIM |
+| trades_latest   | valid       | trades          | 1                      | 1              | KEEP LATEST ON timestamp PARTITION BY symbol | 1h                   | FILTER_ONLY        |
 
 ## memory_metrics
 
@@ -787,9 +955,9 @@ it gets `Access denied for <user> [RESOURCE GROUP ADMIN]`.
 
 Returns a table with these columns:
 
-| Column                     | Type      | Description                                                                                  |
-| -------------------------- | --------- | -------------------------------------------------------------------------------------------- |
-| `name`                     | `VARCHAR` | Group name                                                                                   |
+| Column                     | Type      | Description                                                                                     |
+| -------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `name`                     | `VARCHAR` | Group name                                                                                      |
 | `memory_limit_bytes`       | `LONG`    | Effective memory ceiling in bytes, after the process budget caps it; `0` means no group ceiling |
 | `max_active_queries`       | `INT`     | Concurrent admission limit as configured; `null` when the group sets none                     |
 | `max_queued_queries`       | `INT`     | Queue capacity as configured; `null` when the group sets none, `0` to disable queueing        |
@@ -1018,8 +1186,12 @@ function are available in **QuestDB Enterprise** only.
 
 `table_cold_partitions('tableName')` returns one row per partition in the
 table's remote manifest, with the state of its object in the store. Use it to
-follow a partition through upload and sealing, and to find partitions that are
-not progressing.
+follow a partition through upload, to find partitions that are not
+progressing, and to find the object that currently holds a partition's data.
+
+A partition can have several bases in the object store over time, each under
+its own key. The function shows, for each partition, its newest `active` base,
+otherwise its newest `deleting` one, otherwise its newest `pending` one.
 
 **Arguments:**
 
@@ -1032,24 +1204,32 @@ the caller [cannot see](/docs/security/rbac/#object-visibility), it fails with
 
 **Columns:**
 
-| Column           | Type        | Description                                                                                     |
-| ---------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `timestamp`      | _TIMESTAMP_ | Lower bound of the partition.                                                                   |
-| `state`          | _STRING_    | `pending`, `live`, `sealed`, or `deleting`. See below.                                          |
-| `seq_txn`        | _LONG_      | WAL transaction version the uploaded object was built from. `NULL` until the object is durable. |
-| `size`           | _LONG_      | Size of the uploaded object in bytes. `NULL` until the object is durable.                       |
-| `last_modified`  | _TIMESTAMP_ | When the object was last written. `NULL` until the object is durable.                           |
-| `deleting_since` | _TIMESTAMP_ | When the garbage-collection grace timer started. `NULL` unless the state is `deleting`.         |
-| `partition_path` | _STRING_    | Object key of the partition's `data.parquet`.                                                   |
+| Column           | Type        | Description                                                                                                                                              |
+| ---------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timestamp`      | _TIMESTAMP_ | Lower bound of the partition.                                                                                                                            |
+| `state`          | _VARCHAR_   | `pending`, `active`, `deleting`, or `unknown`. See below.                                                                                                |
+| `seq_txn`        | _LONG_      | WAL transaction version the object was built from.                                                                                                       |
+| `size`           | _LONG_      | Size of the uploaded object in bytes. `NULL` until the object is durable.                                                                                |
+| `last_modified`  | _TIMESTAMP_ | When the object was last written. `NULL` until the object is durable.                                                                                    |
+| `deleting_since` | _TIMESTAMP_ | When the garbage-collection grace timer started. `NULL` unless the state is `deleting`.                                                                  |
+| `partition_path` | _VARCHAR_   | Object key of the base's `data.parquet`, relative to the cold storage root. See [Object store layout](/docs/concepts/cold-storage/#object-store-layout). |
 
 **Partition states:**
 
-| State      | Meaning                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------- |
-| `pending`  | Upload work is registered, but the object is not yet durable. The object-fact columns are `NULL`.       |
-| `live`     | The uploaded snapshot is durable. The partition is still served locally and can still accept late data. |
-| `sealed`   | The partition is read-only and approved for remote service.                                             |
-| `deleting` | The table no longer references the partition. Its objects are reclaimed once the grace period elapses.  |
+| State      | Meaning                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| `pending`  | Upload work is registered, but the object is not yet durable. The object-fact columns are `NULL`. |
+| `active`   | The object is durable, and is the one the partition serves, or will serve after `DROP LOCAL`.     |
+| `deleting` | The table no longer references the object. It is reclaimed once the grace period elapses.         |
+| `unknown`  | The manifest holds a state this instance does not recognise.                                      |
+
+:::warning
+
+Breaking change in QuestDB Enterprise 5.0: the `live` and
+`sealed` states are replaced by `active`. Update monitoring queries that filter
+on them.
+
+:::
 
 **Example:**
 
@@ -1059,10 +1239,10 @@ SELECT * FROM table_cold_partitions('trades');
 
 | timestamp                   | state    | seq_txn | size    | last_modified               | deleting_since              | partition_path                                  |
 | --------------------------- | -------- | ------- | ------- | --------------------------- | --------------------------- | ----------------------------------------------- |
-| 2026-02-08T00:00:00.000000Z | deleting | 152300  | 5318144 | 2026-02-15T01:30:11.482000Z | 2026-03-11T08:32:50.000000Z | trades~5/year=2026/month=02/day=08/data.parquet |
-| 2026-02-09T00:00:00.000000Z | sealed   | 153118  | 5290992 | 2026-02-16T01:30:09.044000Z | null                        | trades~5/year=2026/month=02/day=09/data.parquet |
-| 2026-02-10T00:00:00.000000Z | live     | 198404  | 5275600 | 2026-02-17T01:30:14.210000Z | null                        | trades~5/year=2026/month=02/day=10/data.parquet |
-| 2026-02-11T00:00:00.000000Z | pending  | null    | null    | null                        | null                        | trades~5/year=2026/month=02/day=11/data.parquet |
+| 2026-02-08T00:00:00.000000Z | deleting | 152300  | 5318144 | 2026-02-15T01:30:11.482000Z | 2026-03-11T08:32:50.000000Z | trades~5/1770508800000000-152300-7/data.parquet |
+| 2026-02-09T00:00:00.000000Z | active   | 153118  | 5290992 | 2026-02-16T01:30:09.044000Z | null                        | trades~5/1770595200000000-153118-7/data.parquet |
+| 2026-02-10T00:00:00.000000Z | active   | 198404  | 5275600 | 2026-02-17T01:30:14.210000Z | null                        | trades~5/1770681600000000-198404-7/data.parquet |
+| 2026-02-11T00:00:00.000000Z | pending  | 199020  | null    | null                        | null                        | trades~5/1770768000000000-199020-7/data.parquet |
 
 ```questdb-sql title="Partitions that are not yet durable"
 SELECT timestamp, state, partition_path
@@ -1180,7 +1360,11 @@ The result includes these columns:
 - `diskSizeHuman` - _STRING_, size of the partition meant for humans to read
   (same output as function
   [size_pretty](/docs/query/functions/numeric/#size_pretty))
-- `readOnly` - _BOOLEAN_, true if the partition does not accept writes
+- `readOnly` - _BOOLEAN_, true if the partition does not accept writes, such
+  as one sealed by a storage policy's `DROP LOCAL` stage (Enterprise). False
+  for a partition that keeps
+  [late rows in cold storage](/docs/concepts/cold-storage-late-rows/), also
+  once it is remotely served
 - `active` - _BOOLEAN_, true if the partition is the last partition, and whether
   we are writing to it (at least one record)
 - `hasParquetGenerated` - _BOOLEAN_, true if a Parquet copy of the partition has
@@ -1198,8 +1382,9 @@ The result includes these columns:
 - `seqTxn` - _LONG_, WAL transaction version the partition was last written at
 - `isRemotelyServed` - _BOOLEAN_, true if the partition's data lives in object
   storage and is fetched with range reads. Only local Parquet metadata and
-  symbol indexes remain on disk. A remotely served partition is always
-  read-only. See [cold storage](/docs/concepts/cold-storage/) (Enterprise)
+  symbol indexes remain on disk. A remotely served partition is read-only,
+  unless it keeps late rows. See [cold storage](/docs/concepts/cold-storage/)
+  (Enterprise)
 
 - `deadRows` - _LONG_, physical rows no longer referenced by live pieces;
   zero for a standard native partition
@@ -1404,17 +1589,17 @@ highest.
 
 ### WAL metrics (wal\_\* prefix)
 
-| Column                            | Type      | Description                                                   |
-| --------------------------------- | --------- | ------------------------------------------------------------- |
-| `wal_pending_row_count`           | LONG      | Rows written to WAL but not yet applied to table              |
+| Column                            | Type      | Description                                                                                                                                                               |
+| --------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wal_pending_row_count`           | LONG      | Rows written to WAL but not yet applied to table                                                                                                                          |
 | `wal_dedup_row_count_since_start` | LONG      | Cumulative rows removed by deduplication in either mode (since server start). A duplicate counts even when it is identical to the stored row and `UPSERT` changes nothing |
-| `wal_txn`                         | LONG      | WAL sequencer transaction number (WAL tables only)            |
-| `wal_max_timestamp`               | TIMESTAMP | Max data timestamp from last WAL commit (WAL tables only)     |
-| `wal_tx_count`                    | LONG      | Total WAL transactions recorded (since server start)          |
-| `wal_tx_size_p50`                 | LONG      | Median transaction size in rows                               |
-| `wal_tx_size_p90`                 | LONG      | 90th percentile transaction size in rows                      |
-| `wal_tx_size_p99`                 | LONG      | 99th percentile transaction size in rows                      |
-| `wal_tx_size_max`                 | LONG      | Maximum transaction size in rows                              |
+| `wal_txn`                         | LONG      | WAL sequencer transaction number (WAL tables only)                                                                                                                        |
+| `wal_max_timestamp`               | TIMESTAMP | Max data timestamp from last WAL commit (WAL tables only)                                                                                                                 |
+| `wal_tx_count`                    | LONG      | Total WAL transactions recorded (since server start)                                                                                                                      |
+| `wal_tx_size_p50`                 | LONG      | Median transaction size in rows                                                                                                                                           |
+| `wal_tx_size_p90`                 | LONG      | 90th percentile transaction size in rows                                                                                                                                  |
+| `wal_tx_size_p99`                 | LONG      | 99th percentile transaction size in rows                                                                                                                                  |
+| `wal_tx_size_max`                 | LONG      | Maximum transaction size in rows                                                                                                                                          |
 
 ### Replica metrics (replica\_\* prefix)
 
@@ -1435,7 +1620,7 @@ On primary instances, these columns will be `0` or `false`.
 ### Row-expiry policy
 
 | Column                 | Type   | Description                                                               |
-| ---------------------- | ------ | --------------------------------------------------------------            |
+| ---------------------- | ------ | ------------------------------------------------------------------------- |
 | `expire_clause`        | STRING | Materialized view's `EXPIRE ROWS` policy in its canonical form, or `null` |
 | `expire_cleanup_every` | STRING | Cleanup cadence for the policy, or `null`                                 |
 

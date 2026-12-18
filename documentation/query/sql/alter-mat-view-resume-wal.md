@@ -28,6 +28,11 @@ Use this command when a materialized view's WAL processing has been suspended
 due to an error. The view will be marked as `suspended = true` in the
 `wal_tables()` output.
 
+`RESUME WAL` does not make an
+[invalid view](/docs/concepts/materialized-views/#view-invalidation) valid. Use
+[`REFRESH MATERIALIZED VIEW ... RESUME`](/docs/query/sql/refresh-mat-view/#resume)
+for that.
+
 ## Examples
 
 ### Check WAL status
@@ -56,7 +61,8 @@ process-wide one. This is distinct from a refresh that breaches
 [`cairo.mat.view.refresh.memory.limit.bytes`](/docs/configuration/cairo-engine/#cairomatviewrefreshmemorylimitbytes):
 that does not suspend the view but, once its retries are exhausted,
 [invalidates](/docs/concepts/materialized-views/#view-invalidation) it, which
-`RESUME WAL` does not repair.
+`RESUME WAL` does not repair. Use `REFRESH MATERIALIZED VIEW ... RESUME` once
+the cause is fixed.
 
 ### Resume from failed transaction
 
@@ -99,7 +105,7 @@ GRANT RESUME WAL ON trades_1h TO user1;
 | ----- | ----- |
 | `materialized view does not exist` | View with specified name doesn't exist |
 | `view is not suspended` | WAL is already running normally |
-| `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission (Enterprise) |
+| `permission denied` | Missing `RESUME WAL` permission (Enterprise) |
 
 ## See also
 
