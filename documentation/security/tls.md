@@ -119,14 +119,31 @@ classical key exchange.
 
 - **Automatic negotiation.** Clients that prefer `X25519MLKEM768`, such as modern
   browsers, OpenSSL 3.5+, Go 1.24+, and JDK 27+, negotiate it automatically.
+- **Node.js.** Official Node.js builds bundle their own OpenSSL, so support
+  depends on the Node.js version. Node.js 24.5.0 and later, and 22.20.0 and
+  later in the 22.x line, bundle OpenSSL 3.5 or later and negotiate
+  `X25519MLKEM768` automatically. Node.js 20 and earlier 22.x and 24.x releases
+  bundle OpenSSL 3.0 and use classical key exchange.
+- **.NET.** .NET uses the operating system's TLS stack, so support depends on
+  the operating system. On Linux, .NET uses the system OpenSSL and negotiates
+  `X25519MLKEM768` automatically with OpenSSL 3.5 or later. On Windows, Schannel
+  supports it on Windows 11 24H2 and 25H2 from update KB5089573, Windows 11 26H1
+  from KB5095091, and Windows Server 2025 from KB5099536, but disables it by
+  default. Until an administrator puts `X25519_MLKEM768` first in the group
+  order with the ECC Curve Order Group Policy setting or
+  `Enable-TlsEccCurve -Name "X25519_MLKEM768" -Position 0`, .NET on Windows uses
+  classical key exchange.
 - **Classical fallback.** TLS 1.2, TLS 1.3, existing cipher suites, and the
   classical key exchange groups (`X25519`, `secp256r1`, and `secp384r1`) remain
   available for all other clients. Because the server follows the client's group
   preference, a TLS 1.3 handshake can take one extra round trip if the client
   does not send a key share for its preferred group.
-- **QuestDB native clients.** The Rust client (`c-questdb-client`) and the C,
-  C++, Python, and Ruby clients built on it currently connect using classical
-  key exchange.
+- **QuestDB native clients.** The Java, Go, Node.js, and .NET clients use their
+  runtime's TLS stack, so the conditions above apply. The Rust client
+  (`c-questdb-client`) and the C, C++, Python, and Ruby clients built on it
+  currently connect using classical key exchange. The next releases of the Rust,
+  C, C++, and Python clients will prefer `X25519MLKEM768` by default and
+  negotiate it automatically.
 
 ### Outbound object-store connections
 
