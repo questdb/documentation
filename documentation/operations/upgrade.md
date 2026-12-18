@@ -430,7 +430,7 @@ In a replicated cluster, upgrade every replica before the primary runs
 `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
 replicas on 4.2.2 or earlier cannot replicate these statements.
 
-From QuestDB Enterprise 4.2.1 or earlier, this release also moves the [cold storage](/docs/concepts/cold-storage/) root to a format those releases cannot read. QuestDB Enterprise 4.2.2 already uses it. Without cold storage, [New materialized view permissions](#materialized-view-permissions), [Arrays in Parquet](#arrays-in-parquet), [Deduplicated tables](#deduplicated-tables), and [Strict configuration validation](#strict-configuration-validation) below still apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
+From QuestDB Enterprise 4.2.1 or earlier, this release also moves the [cold storage](/docs/concepts/cold-storage/) root to a format those releases cannot read. QuestDB Enterprise 4.2.2 already uses it. Without cold storage, [New materialized view permissions](#materialized-view-permissions), [Post-quantum TLS key exchange](#post-quantum-tls-key-exchange), [Arrays in Parquet](#arrays-in-parquet), [Deduplicated tables](#deduplicated-tables), and [Strict configuration validation](#strict-configuration-validation) below still apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
 
 #### New materialized view permissions {#materialized-view-permissions}
 
@@ -457,6 +457,50 @@ WHERE permission = 'DROP MATERIALIZED VIEW';
 Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
 queries. Nothing grants `INSERT INTO MATERIALIZED VIEW` on upgrade: grant it to
 principals that backfill views.
+
+#### Post-quantum TLS key exchange {#post-quantum-tls-key-exchange}
+
+QuestDB Enterprise 5.0.0 offers the hybrid post-quantum key exchange
+`X25519MLKEM768` on both incoming TLS 1.3 endpoints and outbound HTTPS
+connections to `s3`, `azblob`, and `gcs` object stores.
+
+- **Object stores behind TLS-inspecting proxies or old load balancers.**
+  Offering `X25519MLKEM768` grows the TLS ClientHello from about 250 bytes to
+  about 1.5 KB, which spans more than one TCP segment. A few TLS-inspecting
+  proxies and older load balancers mishandle a ClientHello split across segments
+  and drop the connection, so object store requests fail during the TLS
+  handshake. Before upgrading, you can test whether a proxy or load balancer
+  passes a hybrid ClientHello using OpenSSL 3.5 or later:
+
+  ```shell
+  openssl s_client -connect <endpoint>:443 -tls1_3 -groups X25519MLKEM768 </dev/null
+  ```
+
+  If the handshake fails or hangs, add `tls_post_quantum=false;` to the
+  connection string of each affected store in `server.conf` (for example, in
+  `replication.object.store`, `backup.object.store` and any numbered backup
+  destinations `backup.object.store.1` through `.9`, or
+  `cold.storage.object.store`) and in `_backup_restore` or
+  `_recover_point_in_time` trigger files when they override `server.conf`.
+  Earlier 4.x releases ignore unknown object-store parameters and already offer
+  only classical groups, so you can pre-stage `tls_post_quantum=false;` before a
+  rolling upgrade; changing connection strings in `server.conf` requires a
+  restart. The parameter covers the store's dynamic credential and token fetches
+  too, including S3 STS requests (and assumed-role source credential loads),
+  Google OAuth token requests, and Microsoft Entra ID token requests. A
+  cold-storage root opened from its recorded location always offers the hybrid
+  key exchange; to turn it off there, add an entry for that root in
+  [`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores)
+  with `tls_post_quantum=false;`. See
+  [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+- **Incoming TLS endpoints.** HTTP, minimal HTTP, PGWire, and ILP over TCP
+  endpoints negotiate `X25519MLKEM768` automatically with clients that prefer
+  it while keeping TLS 1.2, TLS 1.3, existing cipher suites, and classical key
+  exchanges for all other clients. There is no server-side opt-out flag because
+  the server follows each client's group preference. See
+  [Post-quantum key exchange](/docs/security/tls/#post-quantum-key-exchange).
+  Server endpoints also accept ECDSA P-521 and RSA keys up to 8192 bits; see
+  [Enabling TLS](/docs/security/tls/#enabling-tls).
 
 #### Cold storage
 
