@@ -110,24 +110,23 @@ http.min.tls.private.key.path=/path/to/private_key_http_min
 
 From QuestDB Enterprise 5.0.0, incoming TLS 1.3 connections on the HTTP, minimal
 HTTP, PGWire, and ILP over TCP endpoints support the hybrid post-quantum key
-exchange `X25519MLKEM768` (ML-KEM-768 combined with X25519). No server
-configuration change is required.
+exchange `X25519MLKEM768` (ML-KEM-768 combined with X25519), protecting recorded
+traffic from later decryption by a quantum computer. No server configuration
+change is required, and there is no server-side toggle to disable
+`X25519MLKEM768` or require it exclusively: the server follows each client's
+group preference, so clients that do not offer `X25519MLKEM768` continue to use
+classical key exchange.
 
 - **Automatic negotiation.** Clients that prefer `X25519MLKEM768`, such as modern
-  browsers, OpenSSL 3.5+, Go 1.24+, and JDK 27+, negotiate it automatically so
-  that recorded traffic cannot be decrypted later with a quantum computer.
+  browsers, OpenSSL 3.5+, Go 1.24+, and JDK 27+, negotiate it automatically.
 - **Classical fallback.** TLS 1.2, TLS 1.3, existing cipher suites, and the
   classical key exchange groups (`X25519`, `secp256r1`, and `secp384r1`) remain
-  available for all other clients. The server follows the client's group
-  preference, so a TLS 1.3 handshake can take one extra round trip if the client
+  available for all other clients. Because the server follows the client's group
+  preference, a TLS 1.3 handshake can take one extra round trip if the client
   does not send a key share for its preferred group.
 - **QuestDB native clients.** The Rust client (`c-questdb-client`) and the C,
   C++, Python, and Ruby clients built on it currently connect using classical
   key exchange.
-- **Long-lived connections.** TLS 1.3 connections rotate keys every 64 GiB sent
-  and pause rotation after 30 updates without application data from the client,
-  resuming once client data arrives. TLS 1.2 connections stay open without a
-  record-count disconnect limit.
 
 ### Outbound object-store connections
 
@@ -136,6 +135,23 @@ Google Cloud Storage object stores also offer `X25519MLKEM768` by default. For
 compatibility details and the `tls_post_quantum=false` opt-out for proxies or
 load balancers that mishandle larger ClientHello messages, see
 [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+
+## Long-lived connections
+
+From QuestDB Enterprise 5.0.0, incoming TLS connections handle high-volume
+traffic as follows:
+
+- **TLS 1.3 key rotation.** The server rotates traffic keys every 64 GiB sent by
+  the server (for example, over a long-running query or export stream) so
+  clients do not hit their own per-key byte limits. Rotation pauses after 30
+  updates without application data from the client and resumes once client data
+  arrives. For a JDK client reading a single continuous response without sending
+  data back, the client still reaches its default 128 GiB `jdk.tls.keyLimits`
+  after about 2 TiB of that response and requests key updates until the server
+  drops the connection.
+- **TLS 1.2.** TLS 1.2 connections stay open without a record-count disconnect
+  limit. Because TLS 1.2 does not support traffic key updates, prefer TLS 1.3
+  for high-volume long-lived connections.
 
 ## Rotating certificate and key
 

@@ -190,8 +190,11 @@ replication.object.store=s3::bucket=${BUCKET_NAME};root=${DB_INSTANCE_NAME};regi
 
 Both parameters are valid only for the HTTP-based backends (`s3`, `azblob`,
 `gcs`) and are rejected for `fs` (NFS). They belong to the object store
-connection string, so they work the same way in `backup.object.store` and
-`cold.storage.object.store`. The file
+connection string, so they work the same way in `backup.object.store`
+(including numbered backup destinations `backup.object.store.1` through `.9`),
+`cold.storage.object.store`,
+[`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores),
+and the `_backup_restore` and `_recover_point_in_time` trigger files. The file
 is read and parsed at startup, so a missing or malformed PEM fails fast with an
 `InvalidObjectStoreConfigurationException`.
 
@@ -207,13 +210,13 @@ is read and parsed at startup, so a missing or malformed PEM fails fast with an
   example, a path truncated at a `;`) is rejected at startup.
 - **Data requests only.** The custom CA applies to object store data requests
   (read, write, list, delete). Dynamic credential and token fetches (S3
-  IMDS/STS/assume-role and the GCS OAuth token endpoint) go through a separate
-  client that always trusts the built-in roots. Stores that authenticate with
-  static credentials (S3 `access_key_id` and `secret_access_key`, or Azure
-  `account_key`) make no such fetch and are unaffected. A `gcs` store reached
-  through a private or intercepting CA must therefore also be given a static
-  OAuth `token`, otherwise its token fetch fails the handshake at runtime even
-  though the configuration validates.
+  IMDS/STS/assume-role, Google OAuth token requests, and Microsoft Entra ID
+  token requests) go through a separate client that always trusts the built-in
+  roots. Stores that authenticate with static credentials (S3 `access_key_id`
+  and `secret_access_key`, or Azure `account_key`) make no such fetch and are
+  unaffected. A `gcs` store reached through a private or intercepting CA must
+  therefore also be given a static OAuth `token`, otherwise its token fetch
+  fails the handshake at runtime even though the configuration validates.
 
 :::
 
@@ -225,7 +228,7 @@ the classical groups (`X25519`, `secp256r1`, and `secp384r1`). Servers that
 support it, such as Amazon S3 and Google Cloud Storage, negotiate
 `X25519MLKEM768` automatically so that traffic recorded today cannot be
 decrypted later with a quantum computer. Other servers, such as Azure Blob
-Storage, negotiate the same classical key exchange as before, with no extra
+Storage, negotiate the same classical key exchange as before, with no additional
 round trip.
 
 The hybrid key share grows the TLS ClientHello from about 250 bytes to about
@@ -236,21 +239,31 @@ offer only the classical groups (`X25519` first), set the optional
 `tls_post_quantum` parameter to `false`:
 
 - `tls_post_quantum` (optional): `true` (default) or `false`. The parameter name
-  is case-sensitive. Set to `false` to disable the post-quantum hybrid key
+  is case-sensitive. Set to `false` to disable the hybrid post-quantum key
   exchange.
 
 ```ini
-replication.object.store=s3::bucket=${BUCKET_NAME};root=${DB_INSTANCE_NAME};region=${AWS_REGION};tls_post_quantum=false;
+replication.object.store=s3::bucket=my-bucket;root=repl;region=eu-west-1;tls_post_quantum=false;
+```
+
+To also trust a private or intercepting proxy CA on the same store, combine
+`tls_post_quantum=false;` with `ca_cert_file`:
+
+```ini
+replication.object.store=s3::bucket=my-bucket;root=repl;region=eu-west-1;ca_cert_file=/etc/ssl/proxy-ca.pem;tls_post_quantum=false;
 ```
 
 `tls_post_quantum` is valid only for the HTTP-based backends (`s3`, `azblob`,
 `gcs`) and is rejected for `fs` (NFS). Because it belongs to the object store
 connection string, it works the same way in `backup.object.store` (including
-numbered backup destinations), `cold.storage.object.store`, and
-`cold.storage.linked.object.stores`. A mis-cased key (such as
-`TLS_POST_QUANTUM`), a value other than `true` or `false`, or use on an `fs`
-store fails startup validation with an
-`InvalidObjectStoreConfigurationException`.
+numbered backup destinations `backup.object.store.1` through `.9`),
+`cold.storage.object.store`,
+[`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores),
+and the `_backup_restore` and `_recover_point_in_time` trigger files. A
+mis-cased key (such as `TLS_POST_QUANTUM`), a value other than `true` or
+`false`, or use on an `fs` store fails startup validation with an
+`InvalidObjectStoreConfigurationException`. Changing a connection string in
+`server.conf` requires a restart.
 
 :::note
 
@@ -258,10 +271,20 @@ store fails startup validation with an
   `tls_post_quantum=false` also applies to dynamic credential and token fetches
   for that store, including S3 STS requests (and assumed-role source credential
   loads), Google OAuth token requests, and Microsoft Entra ID token requests.
+  When combined with `ca_cert_file` behind a TLS-inspecting proxy,
+  `tls_post_quantum=false` covers those fetches, while `ca_cert_file` still
+  applies to object store data requests only.
 - **Cold-storage roots opened from a recorded location.** A cold-storage root
-  that an instance opens from its recorded location always offers the hybrid key
-  exchange. To turn it off there, add an entry for that root in
-  `cold.storage.linked.object.stores` with `tls_post_quantum=false;`.
+  that an instance opens from its recorded location (for example, an inherited
+  source root after a restore or point-in-time recovery onto a new root) always
+  offers the hybrid key exchange. To turn it off there, add an entry for that
+  root in
+  [`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores)
+  with `tls_post_quantum=false;`:
+
+  ```ini
+  cold.storage.linked.object.stores=<root_id>=s3::bucket=old-bucket;root=cold;region=eu-west-1;tls_post_quantum=false;
+  ```
 
 :::
 
