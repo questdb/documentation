@@ -69,7 +69,7 @@ The manager can run on a primary or on a replica. Putting it on a replica moves 
 
 ### Object store connection strings
 
-The same syntax as replication and backup storage. For provider setup in more depth, including bucket creation, credentials, and the NFS mount requirements, see [Configure object storage](/docs/high-availability/setup/#1-configure-object-storage).
+The same syntax as replication and backup storage. For provider setup in more depth, including bucket creation, credentials, and the NFS mount requirements, see [Configure object storage](/docs/high-availability/setup/#1-configure-object-storage). For custom root CAs and the `tls_post_quantum=false` opt-out, see [TLS with a private or self-signed CA](/docs/high-availability/setup/#tls-with-a-private-or-self-signed-ca) and [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
 
 ```ini title="AWS S3"
 cold.storage.object.store=s3::bucket=${BUCKET_NAME};root=cold;region=${AWS_REGION};

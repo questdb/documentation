@@ -215,6 +215,54 @@ is read and parsed at startup, so a missing or malformed PEM fails fast with an
 
 :::
 
+### TLS post-quantum key exchange
+
+From QuestDB Enterprise 5.0.0, HTTPS connections to `s3`, `azblob`, and `gcs`
+object stores offer the hybrid post-quantum key exchange `X25519MLKEM768` before
+the classical groups (`X25519`, `secp256r1`, and `secp384r1`). Servers that
+support it, such as Amazon S3 and Google Cloud Storage, negotiate
+`X25519MLKEM768` automatically so that traffic recorded today cannot be
+decrypted later with a quantum computer. Other servers, such as Azure Blob
+Storage, negotiate the same classical key exchange as before, with no extra
+round trip.
+
+The hybrid key share grows the TLS ClientHello from about 250 bytes to about
+1.5 KB, which spans more than one TCP segment. Some TLS-inspecting proxies and
+older load balancers mishandle a ClientHello split across segments and drop the
+connection, causing object store requests to fail during the TLS handshake. To
+offer only the classical groups (`X25519` first), set the optional
+`tls_post_quantum` parameter to `false`:
+
+- `tls_post_quantum` (optional): `true` (default) or `false`. The parameter name
+  is case-sensitive. Set to `false` to disable the post-quantum hybrid key
+  exchange.
+
+```ini
+replication.object.store=s3::bucket=${BUCKET_NAME};root=${DB_INSTANCE_NAME};region=${AWS_REGION};tls_post_quantum=false;
+```
+
+`tls_post_quantum` is valid only for the HTTP-based backends (`s3`, `azblob`,
+`gcs`) and is rejected for `fs` (NFS). Because it belongs to the object store
+connection string, it works the same way in `backup.object.store` (including
+numbered backup destinations), `cold.storage.object.store`, and
+`cold.storage.linked.object.stores`. A mis-cased key (such as
+`TLS_POST_QUANTUM`), a value other than `true` or `false`, or use on an `fs`
+store fails startup validation with an
+`InvalidObjectStoreConfigurationException`.
+
+:::note
+
+- **Covers credential and token fetches.** Unlike `ca_cert_file`,
+  `tls_post_quantum=false` also applies to dynamic credential and token fetches
+  for that store, including S3 STS requests (and assumed-role source credential
+  loads), Google OAuth token requests, and Microsoft Entra ID token requests.
+- **Cold-storage roots opened from a recorded location.** A cold-storage root
+  that an instance opens from its recorded location always offers the hybrid key
+  exchange. To turn it off there, add an entry for that root in
+  `cold.storage.linked.object.stores` with `tls_post_quantum=false;`.
+
+:::
+
 ## 2. Configure the primary node
 
 Add to `server.conf`:

@@ -448,6 +448,32 @@ Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
 queries. Nothing grants `INSERT INTO MATERIALIZED VIEW` on upgrade: grant it to
 principals that backfill views.
 
+#### Post-quantum TLS key exchange {#post-quantum-tls-key-exchange}
+
+QuestDB Enterprise 5.0.0 offers the hybrid post-quantum key exchange
+`X25519MLKEM768` on both incoming TLS 1.3 endpoints and outbound HTTPS
+connections to `s3`, `azblob`, and `gcs` object stores.
+
+- **Object stores behind TLS-inspecting proxies or old load balancers.**
+  Offering `X25519MLKEM768` grows the TLS ClientHello from about 250 bytes to
+  about 1.5 KB, more than one TCP segment carries. A few TLS-inspecting proxies
+  and older load balancers mishandle a ClientHello split across segments and
+  drop the connection, so object store requests fail during the TLS handshake.
+  Add `tls_post_quantum=false;` to the connection string of each store behind
+  such a device, for example in `replication.object.store`,
+  `backup.object.store`, or `cold.storage.object.store`. The parameter covers
+  the store's credential and token fetches too, including S3 STS requests for an
+  assumed role and GCS OAuth token requests. A cold-storage root opened from its
+  recorded location always offers the hybrid; to turn it off there, give the
+  root an entry in `cold.storage.linked.object.stores`. See
+  [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+- **Incoming TLS endpoints.** HTTP, minimal HTTP, PGWire, and ILP over TCP
+  endpoints negotiate `X25519MLKEM768` automatically with clients that prefer
+  it while keeping TLS 1.2, TLS 1.3, existing cipher suites, and classical key
+  exchanges for all other clients. Server endpoints also accept ECDSA P-521 and
+  RSA keys up to 8192 bits. See
+  [Post-quantum key exchange](/docs/security/tls/#post-quantum-key-exchange).
+
 ### Upgrading to 4.2.2
 
 QuestDB Enterprise 4.2.2 includes two changes from QuestDB 10.3.0: the

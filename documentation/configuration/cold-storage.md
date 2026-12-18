@@ -50,6 +50,8 @@ The format is `scheme::key1=value1;key2=value2;` and is shared by every QuestDB 
 
 For a store fronted by a private, internal, or self-signed CA, the string also accepts the `ca_cert_file` and `ca_builtin_roots` TLS parameters. See [TLS with a private or self-signed CA](/docs/high-availability/setup/#tls-with-a-private-or-self-signed-ca).
 
+From QuestDB Enterprise 5.0.0, HTTPS object store connections offer the `X25519MLKEM768` post-quantum hybrid key exchange by default. To disable it for stores behind proxies or load balancers that mishandle larger ClientHello messages, add `tls_post_quantum=false;`. See [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+
 ### cold.storage.role
 
 - **Default**: `refresher`

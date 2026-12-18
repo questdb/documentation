@@ -69,6 +69,8 @@ without them. To check a store, see
 See [Configure object storage](/docs/high-availability/setup/#1-configure-object-storage)
 for connection string formats. For a private, on-prem, or self-signed store,
 see [TLS with a private or self-signed CA](/docs/high-availability/setup/#tls-with-a-private-or-self-signed-ca).
+For post-quantum TLS key exchange and the `tls_post_quantum=false` opt-out, see
+[TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
 
 #### Permissions
 
