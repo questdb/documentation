@@ -589,6 +589,31 @@ Such a transaction now suspends the table, instead of dropping those rows. See [
 
 **How to check:** look through `server.conf` and the `QDB_*` environment variables for such values. They now fail startup. Earlier releases read them as `false`, so set them to `false` to keep the same behavior. See [Config validation](/docs/configuration/overview/#configvalidationstrict).
 
+#### Downgrading from 5.0
+
+**Who is affected:** only deployments that plan to go back to an earlier release, or to switch a table to `BYPASS WAL`. Everyone else can skip this section.
+
+**What to do:** check the two limits below, then follow [Downgrade QuestDB](#downgrade-questdb).
+
+<details>
+<summary>Materialized views changed on 5.0</summary>
+
+You cannot downgrade after adding or dropping a column on a materialized view, or after an `ALTER MATERIALIZED VIEW ... AS` that changes the view's columns. See "No downgrade after view column changes" under [Materialized views](#materialized-view-changes).
+
+</details>
+
+<details>
+<summary>Merge-append partitions: going back to 4.0.x or earlier, or to a non-WAL table</summary>
+
+[Merge-append partitions](/docs/concepts/merge-append-partitions/) are on by default in 5.0 for partitioned WAL tables. QuestDB Enterprise 4.0.x and earlier cannot open tables that contain them, and non-WAL tables do not support them. Convert the partitions on 5.0 first:
+
+- **Before a downgrade to 4.0.x or earlier:** follow [Downgrade safely](/docs/concepts/merge-append-partitions/#downgrade-safely). Materialized and live views need a different procedure, described there.
+- **Before `SET TYPE BYPASS WAL`:** follow [Enable or disable](/docs/concepts/merge-append-partitions/#enable-or-disable).
+
+Tables tracked by cold storage and tables with Delta partitions cannot switch to `BYPASS WAL` even after conversion. See [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
+
+</details>
+
 ### Upgrading to 4.2.2
 
 QuestDB Enterprise 4.2.2 includes two changes from QuestDB 10.3.0: the
