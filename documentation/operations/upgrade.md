@@ -404,10 +404,10 @@ store. If a replica running an older version encounters metadata it does not
 recognize, it will error. Upgrading replicas first ensures they can handle any
 new metadata the primary produces after its upgrade.
 
-When upgrading [cold storage](/docs/concepts/cold-storage/) from QuestDB
-Enterprise 4.2.1 or earlier, also upgrade the instance that runs the cold
-storage manager last: run the manager on the primary during
-the upgrade, so that both orders agree. See
+When upgrading [cold storage](/docs/concepts/cold-storage/) to QuestDB
+Enterprise 5.0, also upgrade the instance that runs the cold storage manager
+last: run the manager on the primary during the upgrade, so that both orders
+agree. See
 [Upgrading to 5.0](#upgrading-to-50).
 
 When upgrading to 4.0.0 or later, grant the `SWITCH ROLE` permission only after
@@ -425,11 +425,11 @@ Most deployments need no extra steps: upgrade every replica, then the primary, a
 
 Each section below starts with who it affects and how to check. Skip the sections that do not apply to you.
 
-#### Cold storage {#cold-storage-from-421-or-earlier}
+#### Cold storage
 
-**Who is affected:** deployments with `cold.storage.enabled=true` that upgrade from QuestDB Enterprise 4.2.1 or earlier. From 4.2.2, skip this section.
+**Who is affected:** deployments with `cold.storage.enabled=true`, upgrading from any earlier release.
 
-A 5.0 cold storage manager writes the cold storage root in a format that 4.2.1 and earlier cannot read, and there is no downgrade. So the instance that runs the manager must be upgraded last. The primary is upgraded last anyway, so **extra steps are needed only when the manager runs on a replica**.
+A 5.0 cold storage manager writes the cold storage root in a format that earlier releases cannot read, and there is no downgrade. So the instance that runs the manager must be upgraded last. The primary is upgraded last anyway, so **extra steps are needed only when the manager runs on a replica**.
 
 **How to check:** run this on the primary:
 
@@ -447,7 +447,7 @@ After these steps, the primary and the manager are on the same instances as befo
 
 1. **Move the manager to the primary**, while every instance still runs the old version. On the replica, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` and wait until `SWITCH COLD STORAGE STATUS;` shows `REFRESHER`. Then run `SWITCH COLD STORAGE ROLE TO MANAGER;` on the primary.
 2. **Upgrade every replica.** Start the one that was the manager with `cold.storage.role=refresher`.
-3. **Upgrade the primary** and start it with `cold.storage.role=manager`. From this point, 4.2.1 and earlier cannot use the root.
+3. **Upgrade the primary** and start it with `cold.storage.role=manager`. From this point, earlier releases cannot use the root.
 4. **Move the manager back.** Once the replica has caught up, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` on the primary, then `SWITCH COLD STORAGE ROLE TO MANAGER;` on the replica. Set `cold.storage.role` back in both `server.conf` files, `manager` on the replica and `refresher` on the primary, so the roles survive a restart.
 
 These statements need `SYSTEM ADMIN` on the old version and `SWITCH ROLE` on 5.0. See [Manager handoff](/docs/operations/cold-storage/#manager-handoff).
@@ -459,10 +459,11 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 </details>
 
 <details>
-<summary>Before and after the upgrade: backups, monitoring, object store</summary>
+<summary>Before and after the upgrade: permissions, backups, monitoring, object store</summary>
 
 **Before you start**
 
+- **`SWITCH ROLE` permission.** [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) and `SWITCH COLD STORAGE STATUS` require `SWITCH ROLE` instead of `SYSTEM ADMIN`. Grant it to the accounts that move the cold storage manager, unless they hold `DATABASE ADMIN`. Instances on earlier releases still require `SYSTEM ADMIN`.
 - **Backups.** If you back up cold partitions, give the backup process permission to read, write and delete objects under `_retention/*`, and to read each table's `<table>/_manifest.msgpack` in the cold storage root. Backups fail if QuestDB cannot record which files to protect from cleanup. See [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
 - **S3-compatible stores and `fs` roots.** The manager now uses conditional requests, including `If-Match` on `DeleteObject`. An `fs` root needs hard links, and every instance that uses it must run on the same host. AWS S3, Azure Blob Storage and Google Cloud Storage need no change.
 
@@ -474,16 +475,9 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 
 </details>
 
-#### Cold storage behavior changes
-
-**Who is affected:** every deployment with `cold.storage.enabled=true`, from any earlier release, including 4.2.2.
-
-**What to do:** before you upgrade, grant `SWITCH ROLE` to the accounts that move the cold storage manager, unless they hold `DATABASE ADMIN`. The rest needs no step during the upgrade, but can change what your scripts and runbooks do.
-
 <details>
-<summary>What changes</summary>
+<summary>Behavior changes</summary>
 
-- **`SWITCH ROLE` permission.** [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) and `SWITCH COLD STORAGE STATUS` require `SWITCH ROLE` instead of `SYSTEM ADMIN`. Instances on earlier releases still require `SYSTEM ADMIN`.
 - **Late rows are on by default.** Cold partitions keep [late rows](/docs/concepts/cold-storage-late-rows/) (`cold.storage.delta.enabled=true`), with [new restrictions](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows) on these tables. Set it to `false` on every instance to opt out. Only the primary acts on this setting, so with replicas upgraded first, nothing changes until every instance runs 5.0. If a 5.0 instance can become primary while a replica still runs an earlier release, set it to `false` on upgraded instances until all run 5.0: earlier releases suspend such a table with `Unsupported WAL event type: 65`.
 - **`DROP LOCAL`** no longer removes a partition that only cold storage holds. While cold storage is disabled, a query that reads one fails instead of skipping it.
 - **New refusals.** Cold storage tables refuse operations such as `REBASE WAL` and `SET TYPE`, listed under [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables). `CONVERT PARTITION TO NATIVE` also refuses read-only partitions on every table.
@@ -498,7 +492,7 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 
 **How to check:** review the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail, and the [materialized view changes](#materialized-view-changes) of QuestDB 10.3.1.
 
-In a replicated cluster, do not run `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION` until every replica runs 5.0: replicas on 4.2.2 or earlier cannot replicate these statements.
+In a replicated cluster, do not run `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION` until every replica runs 5.0: replicas on earlier releases cannot replicate these statements.
 
 #### New materialized view permissions {#materialized-view-permissions}
 
