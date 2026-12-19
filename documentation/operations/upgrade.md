@@ -463,7 +463,7 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 
 **Before you start**
 
-- **`SWITCH ROLE` permission.** [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) and `SWITCH COLD STORAGE STATUS` require `SWITCH ROLE` instead of `SYSTEM ADMIN`. Grant it to the accounts that move the cold storage manager, unless they hold `DATABASE ADMIN`. Instances on earlier releases still require `SYSTEM ADMIN`.
+- **`SWITCH ROLE` permission.** Affected: accounts that run [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) or `SWITCH COLD STORAGE STATUS` and hold `SYSTEM ADMIN` without `DATABASE ADMIN`. On 5.0, these statements require `SWITCH ROLE` instead of `SYSTEM ADMIN`. To check, run `SHOW PERMISSIONS <account>;` for each such account. If the output lists neither `SWITCH ROLE` nor `DATABASE ADMIN`, run `GRANT SWITCH ROLE TO <account>;` on the primary before you upgrade. Instances on earlier releases still require `SYSTEM ADMIN`, so keep it until every instance runs 5.0.
 - **Backups.** If you back up cold partitions, give the backup process permission to read, write and delete objects under `_retention/*`, and to read each table's `<table>/_manifest.msgpack` in the cold storage root. Backups fail if QuestDB cannot record which files to protect from cleanup. See [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
 - **S3-compatible stores and `fs` roots.** The manager now uses conditional requests, including `If-Match` on `DeleteObject`. An `fs` root needs hard links, and every instance that uses it must run on the same host. AWS S3, Azure Blob Storage and Google Cloud Storage need no change.
 
