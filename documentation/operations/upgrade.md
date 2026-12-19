@@ -443,16 +443,22 @@ SWITCH COLD STORAGE STATUS;
 <details>
 <summary>Steps when the manager runs on a replica</summary>
 
-After these steps, the primary and the manager are on the same instances as before.
+After these steps, the primary and the manager are on the same instances as before. No `server.conf` changes are needed.
 
 1. **Move the manager to the primary**, while every instance still runs the old version. On the replica, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` and wait until `SWITCH COLD STORAGE STATUS;` shows `REFRESHER`. Then run `SWITCH COLD STORAGE ROLE TO MANAGER;` on the primary.
-2. **Upgrade every replica.** Start the one that was the manager with `cold.storage.role=refresher`.
-3. **Upgrade the primary** and start it with `cold.storage.role=manager`. From this point, earlier releases cannot use the root.
-4. **Move the manager back.** Once the replica has caught up, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` on the primary, then `SWITCH COLD STORAGE ROLE TO MANAGER;` on the replica. Set `cold.storage.role` back in both `server.conf` files, `manager` on the replica and `refresher` on the primary, so the roles survive a restart.
+2. **Upgrade every replica.** The primary holds the manager lock, so the replica starts as a refresher, even though its `server.conf` says `cold.storage.role=manager`. Confirm with `SWITCH COLD STORAGE STATUS;`.
+3. **Upgrade the primary.** Right before you stop it, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` on it to release the manager lock. Uploads and garbage collection pause until step 4. Queries continue.
+4. **Move the manager back.** Once the primary runs 5.0 and the replica has caught up, run `SWITCH COLD STORAGE ROLE TO MANAGER;` on the replica. From this point, earlier releases cannot use the root.
 
-These statements need `SYSTEM ADMIN` on the old version and `SWITCH ROLE` on 5.0. See [Manager handoff](/docs/operations/cold-storage/#manager-handoff).
+:::warning
 
-Writes pause while the primary restarts in step 3, as in any upgrade. To keep them available, replace the restart with a [planned switchover](/docs/high-availability/failover/#planned-switchover) to an upgraded replica, stop the old primary right away, upgrade it, start it as a replica with `cold.storage.role=manager`, then switch back. In that case, start every upgraded instance with `cold.storage.delta.enabled=false` until all instances run 5.0.
+Do not restart the replica between the demotion in step 3 and the primary coming back on 5.0. It would start as a 5.0 manager while the primary still runs the old version.
+
+:::
+
+These statements need `SYSTEM ADMIN` on an instance that runs the old version, and `SWITCH ROLE` on 5.0. See [Manager handoff](/docs/operations/cold-storage/#manager-handoff).
+
+Writes pause while the primary restarts in step 3, as in any upgrade. To keep them available, replace the restart with a [planned switchover](/docs/high-availability/failover/#planned-switchover) to an upgraded replica, stop the old primary right away, upgrade it, start it as a replica, then switch back. In that case, start every upgraded instance with `cold.storage.delta.enabled=false` until all instances run 5.0.
 
 With the Kubernetes operator, do not run these statements directly. See [Upgrade QuestDB with cold storage](/docs/enterprise-kubernetes-operator/configuration/#upgrade-questdb-with-cold-storage).
 
