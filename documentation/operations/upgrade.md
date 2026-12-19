@@ -463,7 +463,20 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 
 **Before you start**
 
-- **`SWITCH ROLE` permission.** Affected: accounts that run [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) or `SWITCH COLD STORAGE STATUS` and hold `SYSTEM ADMIN` without `DATABASE ADMIN`. On 5.0, these statements require `SWITCH ROLE` instead of `SYSTEM ADMIN`. To check, run `SHOW PERMISSIONS <account>;` for each such account. If the output lists neither `SWITCH ROLE` nor `DATABASE ADMIN`, run `GRANT SWITCH ROLE TO <account>;` on the primary before you upgrade. Instances on earlier releases still require `SYSTEM ADMIN`, so keep it until every instance runs 5.0.
+- **`SWITCH ROLE` permission.** Affected: accounts that run [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) or `SWITCH COLD STORAGE STATUS` and hold `SYSTEM ADMIN` without `DATABASE ADMIN`. On 5.0, these statements require `SWITCH ROLE` instead of `SYSTEM ADMIN`. To find the users, groups and service accounts that hold `SYSTEM ADMIN` but cannot switch roles on 5.0:
+
+  ```questdb-sql
+  SELECT entity_name, entity_type
+  FROM (
+    SELECT entity_name, entity_type,
+      sum(CASE WHEN permission = 'SYSTEM ADMIN' THEN 0 ELSE 1 END) AS can_switch
+    FROM active_permissions()
+    WHERE permission IN ('SYSTEM ADMIN', 'SWITCH ROLE', 'DATABASE ADMIN')
+  )
+  WHERE can_switch = 0;
+  ```
+
+  For each listed account that moves the cold storage manager, run `GRANT SWITCH ROLE TO <account>;` on the primary before you upgrade. Instances on earlier releases still require `SYSTEM ADMIN`, so keep it until every instance runs 5.0.
 - **Backups.** If you back up cold partitions, give the backup process permission to read, write and delete objects under `_retention/*`, and to read each table's `<table>/_manifest.msgpack` in the cold storage root. Backups fail if QuestDB cannot record which files to protect from cleanup. See [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
 - **S3-compatible stores and `fs` roots.** The manager now uses conditional requests, including `If-Match` on `DeleteObject`. An `fs` root needs hard links, and every instance that uses it must run on the same host. AWS S3, Azure Blob Storage and Google Cloud Storage need no change.
 
