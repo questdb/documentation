@@ -84,10 +84,11 @@ let you change a view in place, and let you
 views that have a `REFRESH LIMIT`. Check the following before upgrading:
 
 - **Stricter view queries.** `CREATE MATERIALIZED VIEW` and
-  `ALTER MATERIALIZED VIEW ... AS` require aliases on computed columns,
-  constants, and repeated column names, parentheses on zero-argument functions
-  such as `count()`, and a `SAMPLE BY` over the base table's designated
-  timestamp. Existing views keep refreshing. Scripts that create views need the
+  `ALTER MATERIALIZED VIEW ... AS` now also require aliases on constants and
+  repeated column names, and a `SAMPLE BY` over the base table's designated
+  timestamp. Aliases on computed columns and parentheses on zero-argument
+  functions such as `count()` were already required. Existing views keep
+  refreshing. Scripts that create views need the
   new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
 - **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
   `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and

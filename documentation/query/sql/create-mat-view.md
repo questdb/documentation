@@ -112,9 +112,12 @@ such a view would miss rows.
 
 :::warning Breaking change in QuestDB 10.4.0 and QuestDB Enterprise 5.0.0
 
-QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions accepted unnamed columns, zero-argument functions without
-parentheses, and a `SAMPLE BY` over a timestamp other than the base table's
-designated timestamp.
+QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions accepted
+unaliased constants, repeated column names, and a `SAMPLE BY` over a timestamp
+other than the base table's designated timestamp. Computed columns have needed
+an alias since QuestDB 9.0.0, and zero-argument functions their parentheses
+since QuestDB 10.2.0 and QuestDB Enterprise 4.2.1, so views created on earlier
+versions may also lack those.
 
 Materialized views that already use them keep refreshing after the upgrade, but
 recreating one requires the rules above. `SHOW CREATE MATERIALIZED VIEW` adds the
