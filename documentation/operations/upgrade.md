@@ -71,9 +71,9 @@ your original command with the new image tag and any required settings.
 
 ## QuestDB Open Source
 
-### Upgrading to 10.3.1
+### Upgrading to 10.4.0
 
-QuestDB 10.3.1 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
+QuestDB 10.4.0 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
 [Upgrading to 5.0](#upgrading-to-50).
 
 #### Materialized views {#materialized-view-changes}
@@ -84,10 +84,11 @@ let you change a view in place, and let you
 views that have a `REFRESH LIMIT`. Check the following before upgrading:
 
 - **Stricter view queries.** `CREATE MATERIALIZED VIEW` and
-  `ALTER MATERIALIZED VIEW ... AS` require aliases on computed columns,
-  constants, and repeated column names, parentheses on zero-argument functions
-  such as `count()`, and a `SAMPLE BY` over the base table's designated
-  timestamp. Existing views keep refreshing. Scripts that create views need the
+  `ALTER MATERIALIZED VIEW ... AS` now also require aliases on constants and
+  repeated column names, and a `SAMPLE BY` over the base table's designated
+  timestamp. Aliases on computed columns and parentheses on zero-argument
+  functions such as `count()` were already required. Existing views keep
+  refreshing. Scripts that create views need the
   new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
 - **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
   `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and
@@ -509,7 +510,7 @@ With the Kubernetes operator, do not run these statements directly. See [Upgrade
 
 **Who is affected:** deployments whose SQL or materialized views match one of the changes that QuestDB Enterprise 5.0.0 takes from QuestDB Open Source.
 
-**How to check:** review the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail, and the [materialized view changes](#materialized-view-changes) of QuestDB 10.3.1.
+**How to check:** review the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail, and the [materialized view changes](#materialized-view-changes) of QuestDB 10.4.0.
 
 In a replicated cluster, do not run `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION` until every replica runs 5.0: replicas on earlier releases cannot replicate these statements.
 

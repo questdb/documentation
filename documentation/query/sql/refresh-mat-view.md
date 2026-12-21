@@ -180,7 +180,7 @@ QuestDB loses the backlog in cases such as these:
 - [`ALTER MATERIALIZED VIEW ... WITH BASE`](/docs/query/sql/alter-mat-view-as/#move-the-view-to-another-base-table)
   moves the view to another base table.
 - The base table's WAL that the view needs is missing.
-- The view became invalid before the upgrade to QuestDB 10.3.1 or QuestDB
+- The view became invalid before the upgrade to QuestDB 10.4.0 or QuestDB
   Enterprise 5.0.0.
 
 `RESUME SKIP BACKLOG` makes the view valid without recomputing the backlog: the
