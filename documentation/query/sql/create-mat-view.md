@@ -110,7 +110,7 @@ through `TIMESTAMP(ts2)`, fails with
 Refresh recomputes the time ranges of the base table's designated timestamp, so
 such a view would miss rows.
 
-:::warning Breaking change in QuestDB 10.3.1 and QuestDB Enterprise 5.0.0
+:::warning Breaking change in QuestDB 10.4.0 and QuestDB Enterprise 5.0.0
 
 QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions accepted unnamed columns, zero-argument functions without
 parentheses, and a `SAMPLE BY` over a timestamp other than the base table's

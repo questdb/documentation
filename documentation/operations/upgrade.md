@@ -71,9 +71,9 @@ your original command with the new image tag and any required settings.
 
 ## QuestDB Open Source
 
-### Upgrading to 10.3.1
+### Upgrading to 10.4.0
 
-QuestDB 10.3.1 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
+QuestDB 10.4.0 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
 [Upgrading to 5.0](#upgrading-to-50).
 
 #### Materialized views {#materialized-view-changes}
@@ -422,7 +422,7 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 ### Upgrading to 5.0 {#upgrading-to-50}
 
 QuestDB Enterprise 5.0.0 includes the
-[materialized view changes](#materialized-view-changes) of QuestDB 10.3.1,
+[materialized view changes](#materialized-view-changes) of QuestDB 10.4.0,
 and the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail.
 Review both before upgrading.
 
