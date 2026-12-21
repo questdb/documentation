@@ -77,8 +77,8 @@ on any column type you can sort. For example, to rank a `SYMBOL` column, use
 The two forms treat ties and `NULL`s differently:
 
 - The top-N form keeps exactly one row per group. It breaks ties using the
-  designated timestamp, newest first. An integer or timestamp `NULL` sorts last,
-  so it is expired. A floating-point `NULL` sorts first, so it is kept.
+  designated timestamp, newest first. `NULL` ranks below every value, so
+  `KEEP N HIGHEST` expires it first and `KEEP N LOWEST` keeps it first.
 - The plain form keeps every row tied at the highest (or lowest) value, and
   keeps every `NULL`.
 
@@ -566,12 +566,24 @@ whole condition decides whether a `NULL` row survives:
 - **`KEEP HIGHEST/LOWEST`** keeps a `NULL`, because its comparison against the
   group's extreme is `FALSE`.
 - **`KEEP LATEST`** uses the designated timestamp, which is never `NULL`.
-- **`KEEP N` is the exception.** It ranks rows with `row_number()`, and QuestDB
-  has no `NULLS LAST`, so where a `NULL` lands depends on the column type. Under
-  `DESC`, a floating-point `NULL` (NaN) sorts first (kept while there is room in
-  `N`), while an integer/timestamp `NULL` sorts last (expired first). Use
-  `KEEP HIGHEST/LOWEST` (no `N`) when every `NULL` must be kept, whatever the
-  type.
+- **`KEEP N` is the exception.** It ranks rows with `row_number()`, where `NULL`
+  [sorts below every value](/docs/query/sql/order-by/#where-null-sorts) in every
+  column type except `LONG128`. `KEEP N HIGHEST` expires `NULL` rows first, and
+  `KEEP N LOWEST` keeps them first. A policy does not accept `NULLS FIRST` or
+  `NULLS LAST`. Use `KEEP HIGHEST/LOWEST` (no `N`) when every `NULL` must be
+  kept.
+- **An infinity in a `FLOAT` or `DOUBLE` column** prints as `NULL`, and `KEEP N`
+  ranks it as `NULL`. `KEEP HIGHEST/LOWEST` compares it as a number instead, so
+  `HIGHEST` expires `-Infinity` and `LOWEST` expires `Infinity`.
+
+:::note
+
+Versions of QuestDB that do not support `NULLS FIRST` and `NULLS LAST` in
+[`ORDER BY`](/docs/query/sql/order-by/) rank a `FLOAT` or `DOUBLE` `NULL` above
+every value under `KEEP N`. The rule changes for existing views too, when you
+upgrade.
+
+:::
 
 ### A `NULL` threshold is rejected
 
