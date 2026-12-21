@@ -32,6 +32,10 @@ server, each pool gets 62 threads. Adjust these values when you need to shift
 CPU capacity toward a specific workload, for example reducing the network pool
 and increasing the query pool on a read-heavy system.
 
+The pools run at different thread priorities so the server stays responsive
+under load: the network pool is one step above normal, the query pool is at
+normal, and the write pool is one step below.
+
 ## Dedicated pools
 
 WAL apply, materialized view refresh, and live view refresh run on their own
@@ -319,6 +323,26 @@ On a split pool, some work runs on the workers of every group:
   pool runs, including the parallel query jobs when
   `shared.query.worker.count=0`.
 
+## Settings inherited from the legacy shared pool
+
+Before the split into three pools, QuestDB ran a single shared pool configured
+through the `shared.worker.*` keys. Those keys still work and act as the
+defaults for all three pools.
+
+:::note
+
+`shared.worker.count` sets the default size of **each** pool, not a total to be
+divided between them. On a configuration carried over from a single-pool
+release, `shared.worker.count=8` yields 8 network threads, 8 query threads and
+8 write threads, so 24 in total. Set `shared.network.worker.count`,
+`shared.query.worker.count` and `shared.write.worker.count` explicitly when you
+need to cap the total.
+
+:::
+
+The remaining `shared.worker.*` settings below have no per-pool equivalent:
+they apply to all three pools at once.
+
 ## shared.network.worker.affinity
 
 - **Default**: none
@@ -399,6 +423,16 @@ Fiber mode here whenever this pool has workers and HTTP or PostgreSQL is
 enabled. A query pool set to zero workers turns parallel SQL off and needs no
 check of its own.
 
+## shared.worker.count
+
+- **Default**: see table above
+- **Reloadable**: no
+
+Default number of worker threads for each of the three pools. Overridden per
+pool by `shared.network.worker.count`, `shared.query.worker.count` and
+`shared.write.worker.count`. Kept for compatibility with single-pool
+configurations.
+
 ## shared.worker.haltOnError
 
 - **Default**: `false`
@@ -407,6 +441,39 @@ check of its own.
 When enabled, a worker thread stops if it encounters an unexpected error.
 Intended for debugging. In production, leave this disabled so that transient
 errors do not reduce the size of a thread pool.
+
+## shared.worker.nap.threshold
+
+- **Default**: `7000`
+- **Reloadable**: no
+
+Number of idle cycles after which a worker thread yields to other threads with
+a short pause. Applies to all three pools.
+
+## shared.worker.sleep.threshold
+
+- **Default**: `10000`
+- **Reloadable**: no
+
+Number of idle cycles after which a worker thread goes to sleep, waking on
+`shared.worker.sleep.timeout`. Lower values reduce idle CPU use at the cost of
+a slower response to the next task. Applies to all three pools.
+
+## shared.worker.sleep.timeout
+
+- **Default**: `10`
+- **Reloadable**: no
+
+Time in milliseconds a sleeping worker thread waits before checking for work
+again. Applies to all three pools.
+
+## shared.worker.yield.threshold
+
+- **Default**: `10`
+- **Reloadable**: no
+
+Number of idle cycles after which a worker thread yields its CPU time slice.
+Applies to all three pools.
 
 ## shared.write.worker.affinity
 
