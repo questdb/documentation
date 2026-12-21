@@ -155,9 +155,8 @@ names the current base table leaves the base table as it is.
 
 ## Views created on earlier versions {#views-from-earlier-versions}
 
-QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions accepted
-materialized view
-queries with unnamed columns, such as `avg(price)`, and gave the view's columns
+Versions before QuestDB 9.0.0 accepted materialized view queries with unnamed
+columns, such as `avg(price)`, and gave the view's columns
 generated names, such as `avg`. Refresh copies such a query's columns into the
 view by position, not by name, and `ADD COLUMN` and `DROP COLUMN` refuse the
 view until its query names its columns.
