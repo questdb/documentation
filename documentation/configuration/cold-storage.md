@@ -44,7 +44,7 @@ Connection strings of the roots that a database restored onto a new root, for ex
 cold.storage.linked.object.stores=<root_id>=s3::bucket=old-bucket;root=cold;region=eu-west-1;
 ```
 
-`<root_id>` is the UUID that instances of the source database log as `rootId` in `loaded the cold storage root's identity [...]`, and that a restore missing an entry names in its error. Without an entry, an instance opens the root at its recorded location with its ambient credentials, which works only on S3 or GCS without a custom `endpoint`, `ca_cert_file` or `role_arn`. Set the same entries on every instance of the database.
+`<root_id>` is the UUID that instances of the source database log as `rootId` in `loaded the cold storage root's identity [...]`, and that a restore missing an entry names in its error. Without an entry, an instance opens the root at its recorded location with its ambient credentials and default TLS settings (including hybrid post-quantum key exchange), which works only on S3 or GCS without a custom `endpoint`, `ca_cert_file`, `role_arn`, or [`tls_post_quantum=false`](/docs/high-availability/setup/#tls-post-quantum-key-exchange). Set the same entries on every instance of the database.
 
 The value is sensitive, and can be loaded from a file with `QDB_COLD_STORAGE_LINKED_OBJECT_STORES_FILE`.
 
@@ -67,6 +67,8 @@ Use a root dedicated to one database: an instance of another database refuses it
 The format is `scheme::key1=value1;key2=value2;` and is shared by every QuestDB object store setting, so provider setup is documented once. For the store's requirements, such as conditional requests, see [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root). For bucket creation and credentials, see [Configure object storage](/docs/high-availability/setup/#1-configure-object-storage); the connection strings shown there apply unchanged here.
 
 For a store fronted by a private, internal, or self-signed CA, the string also accepts the `ca_cert_file` and `ca_builtin_roots` TLS parameters. See [TLS with a private or self-signed CA](/docs/high-availability/setup/#tls-with-a-private-or-self-signed-ca).
+
+From QuestDB Enterprise 5.0.0, HTTPS object store connections offer the `X25519MLKEM768` post-quantum hybrid key exchange by default. To disable it for stores behind proxies or load balancers that mishandle larger ClientHello messages, add `tls_post_quantum=false;`. See [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
 
 ### cold.storage.role
 

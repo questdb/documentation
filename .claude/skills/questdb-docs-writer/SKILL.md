@@ -634,6 +634,38 @@ The description follows as a paragraph after the metadata. Keep it concise
 but include practical guidance (when to change it, what the trade-offs are)
 when relevant.
 
+## Upgrade notes
+
+`operations/upgrade.md` has one section per release. Most readers open it to
+find out whether they have to do anything, and the answer is usually no. Write
+the section so that answer is visible right away, and nothing looks more
+dangerous than it is.
+
+- **Lead with the common case.** Open the release section by saying that most
+  deployments need no extra steps, then name the features that might need more.
+- **Put changes that need extra steps first.** Order the topics by how much they
+  ask of the reader. Configuration defaults and minor behavior changes come
+  after them.
+- **Start every topic with who is affected and how to check.** Use a bold
+  `**Who is affected:**` line, then a `**How to check:**` line with a concrete
+  query, command or setting, so readers can rule a topic out and skip it.
+- **Put steps and details in collapsible blocks.** Procedures, rationale,
+  error messages and edge cases go in `<details>` blocks with a descriptive
+  `<summary>`. The text visible without expanding anything should be short.
+- **Follow the upgrade paths people actually take.** Do not split the
+  instructions by a patch release that few customers ran. Before writing
+  separate "from X" and "from Y" paths, ask the user which releases were widely
+  distributed. For example, QuestDB Enterprise 4.2.2 went to a single customer,
+  so the 5.0 notes treat an upgrade from 4.2.1, 4.2.2 or earlier as one path.
+- **Leave out details that need no action.** Small performance or memory
+  overheads and internal format notes add worry without giving the reader
+  anything to do.
+- **Prefer steps that end where the reader started.** Where possible, a
+  procedure should leave the same primary, the same roles and the same
+  `server.conf` as before, without follow-up configuration changes.
+- **Check inbound links before removing an anchor.** Release sections are
+  linked from the changelog, concept pages and the Kubernetes operator pages.
+
 ## Vulnerability (CVE) entries
 
 `security/vulnerabilities.md` records QuestDB's assessment of published CVEs.
@@ -863,6 +895,9 @@ When reviewing a documentation page, check:
       section of `show.md`
 - [ ] New config properties carry a real **Default** and **Reloadable** value,
       confirmed against `SHOW PARAMETERS` on a running server
+- [ ] Upgrade notes lead with the common case, open each topic with who is
+      affected and how to check, and do not split paths by patch releases
+      that few customers ran
 - [ ] New keywords/functions/types checked against `questdb/sql-parser` repo
       (default branch and open PRs)
 

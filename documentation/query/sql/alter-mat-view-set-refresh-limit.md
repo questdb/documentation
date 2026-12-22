@@ -71,7 +71,7 @@ buckets from the base table. To recompute older buckets, use a
 [range refresh](#refreshing-data-outside-the-limit).
 :::
 
-:::warning Breaking change in QuestDB 10.3.1 and QuestDB Enterprise 5.0.0
+:::warning Breaking change in QuestDB 10.4.0 and QuestDB Enterprise 5.0.0
 
 In QuestDB 10.3.0, QuestDB Enterprise 4.2.2, and earlier versions, the limit counted back from the current time, and a full
 refresh rebuilt every bucket of the view. To restore that behavior, and turn off

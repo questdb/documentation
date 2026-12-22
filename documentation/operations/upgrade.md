@@ -71,9 +71,9 @@ your original command with the new image tag and any required settings.
 
 ## QuestDB Open Source
 
-### Upgrading to 10.3.1
+### Upgrading to 10.4.0
 
-QuestDB 10.3.1 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
+QuestDB 10.4.0 changes how materialized views handle base table changes. QuestDB Enterprise 5.0.0 has the same changes, see
 [Upgrading to 5.0](#upgrading-to-50).
 
 #### Materialized views {#materialized-view-changes}
@@ -84,10 +84,11 @@ let you change a view in place, and let you
 views that have a `REFRESH LIMIT`. Check the following before upgrading:
 
 - **Stricter view queries.** `CREATE MATERIALIZED VIEW` and
-  `ALTER MATERIALIZED VIEW ... AS` require aliases on computed columns,
-  constants, and repeated column names, parentheses on zero-argument functions
-  such as `count()`, and a `SAMPLE BY` over the base table's designated
-  timestamp. Existing views keep refreshing. Scripts that create views need the
+  `ALTER MATERIALIZED VIEW ... AS` now also require aliases on constants and
+  repeated column names, and a `SAMPLE BY` over the base table's designated
+  timestamp. Aliases on computed columns and parentheses on zero-argument
+  functions such as `count()` were already required. Existing views keep
+  refreshing. Scripts that create views need the
   new rules, see [Column names](/docs/query/sql/create-mat-view/#column-names).
 - **Fewer invalidations.** Base `ALTER COLUMN TYPE`, `UPDATE`,
   `ATTACH PARTITION`, `DETACH PARTITION`, `DROP PARTITION`, `TRUNCATE`, TTL, and
@@ -404,10 +405,10 @@ store. If a replica running an older version encounters metadata it does not
 recognize, it will error. Upgrading replicas first ensures they can handle any
 new metadata the primary produces after its upgrade.
 
-When upgrading [cold storage](/docs/concepts/cold-storage/) from QuestDB
-Enterprise 4.2.1 or earlier, also upgrade the instance that runs the cold
-storage manager last: run the manager on the primary during
-the upgrade, so that both orders agree. See
+When upgrading [cold storage](/docs/concepts/cold-storage/) to QuestDB
+Enterprise 5.0, also upgrade the instance that runs the cold storage manager
+last: run the manager on the primary during the upgrade, so that both orders
+agree. See
 [Upgrading to 5.0](#upgrading-to-50).
 
 When upgrading to 4.0.0 or later, grant the `SWITCH ROLE` permission only after
@@ -421,32 +422,105 @@ Others, such as accounts that triggered role switches through `SYSTEM ADMIN` on
 
 ### Upgrading to 5.0 {#upgrading-to-50}
 
-QuestDB Enterprise 5.0.0 includes the
-[materialized view changes](#materialized-view-changes) of QuestDB 10.3.1,
-and the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail.
-Review both before upgrading.
+Most deployments need no extra steps: upgrade every replica, then the primary, as in [Replication: upgrade order](#replication-upgrade-order). Only deployments that use [cold storage](/docs/concepts/cold-storage/) may need more.
 
-In a replicated cluster, upgrade every replica before the primary runs
-`ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION`:
-replicas on 4.2.2 or earlier cannot replicate these statements.
+Each section below starts with who it affects and how to check. Skip the sections that do not apply to you.
 
-From QuestDB Enterprise 4.2.1 or earlier, this release also moves the [cold storage](/docs/concepts/cold-storage/) root to a format those releases cannot read. QuestDB Enterprise 4.2.2 already uses it. Without cold storage, [New materialized view permissions](#materialized-view-permissions), [Arrays in Parquet](#arrays-in-parquet), [Deduplicated tables](#deduplicated-tables), and [Strict configuration validation](#strict-configuration-validation) below still apply. Whether or not you use cold storage, the release adds about 15 ns to each table that a query opens, and about 2.5 KB of memory per table.
+#### Cold storage
+
+**Who is affected:** deployments with `cold.storage.enabled=true`, upgrading from any earlier release.
+
+A 5.0 cold storage manager writes the cold storage root in a format that earlier releases cannot read, and there is no downgrade. So the instance that runs the manager must be upgraded last. The primary is upgraded last anyway, so **extra steps are needed only when the manager runs on a replica**.
+
+**How to check:** run this on the primary:
+
+```questdb-sql
+SWITCH COLD STORAGE STATUS;
+```
+
+- `state` is `MANAGER`: no extra steps. Upgrade the replicas, then the primary.
+- `state` is `REFRESHER`: the manager runs on a replica. Follow the steps below.
+
+<details>
+<summary>Steps when the manager runs on a replica</summary>
+
+After these steps, the primary and the manager are on the same instances as before. No `server.conf` changes are needed.
+
+1. **Move the manager to the primary**, while every instance still runs the old version. On the replica, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` and wait until `SWITCH COLD STORAGE STATUS;` shows `REFRESHER`. Then run `SWITCH COLD STORAGE ROLE TO MANAGER;` on the primary.
+2. **Upgrade every replica.** The primary holds the manager lock, so the replica starts as a refresher, even though its `server.conf` says `cold.storage.role=manager`. Confirm with `SWITCH COLD STORAGE STATUS;`.
+3. **Upgrade the primary.** Right before you stop it, run `SWITCH COLD STORAGE ROLE TO REFRESHER;` on it to release the manager lock. Uploads and garbage collection pause until step 4. Queries continue.
+4. **Move the manager back.** Once the primary runs 5.0 and the replica has caught up, run `SWITCH COLD STORAGE ROLE TO MANAGER;` on the replica. From this point, earlier releases cannot use the root.
+
+:::warning
+
+Do not restart the replica between the demotion in step 3 and the primary coming back on 5.0. It would start as a 5.0 manager while the primary still runs the old version.
+
+:::
+
+These statements need `SYSTEM ADMIN` on an instance that runs the old version, and `SWITCH ROLE` on 5.0. See [Manager handoff](/docs/operations/cold-storage/#manager-handoff).
+
+Writes pause while the primary restarts in step 3, as in any upgrade. To keep them available, replace the restart with a [planned switchover](/docs/high-availability/failover/#planned-switchover) to an upgraded replica, stop the old primary right away, upgrade it, start it as a replica, then switch back. In that case, start every upgraded instance with `cold.storage.delta.enabled=false` until all instances run 5.0.
+
+With the Kubernetes operator, do not run these statements directly. See [Upgrade QuestDB with cold storage](/docs/enterprise-kubernetes-operator/configuration/#upgrade-questdb-with-cold-storage).
+
+</details>
+
+<details>
+<summary>Before and after the upgrade: permissions, backups, monitoring, object store</summary>
+
+**Before you start**
+
+- **`SWITCH ROLE` permission.** Affected: accounts that run [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) or `SWITCH COLD STORAGE STATUS` and hold `SYSTEM ADMIN` without `DATABASE ADMIN`. On 5.0, these statements require `SWITCH ROLE` instead of `SYSTEM ADMIN`. To find the users, groups and service accounts that hold `SYSTEM ADMIN` but cannot switch roles on 5.0:
+
+  ```questdb-sql
+  SELECT entity_name, entity_type
+  FROM (
+    SELECT entity_name, entity_type,
+      sum(CASE WHEN permission = 'SYSTEM ADMIN' THEN 0 ELSE 1 END) AS can_switch
+    FROM active_permissions()
+    WHERE permission IN ('SYSTEM ADMIN', 'SWITCH ROLE', 'DATABASE ADMIN')
+  )
+  WHERE can_switch = 0;
+  ```
+
+  For each listed account that moves the cold storage manager, run `GRANT SWITCH ROLE TO <account>;` on the primary before you upgrade. Instances on earlier releases still require `SYSTEM ADMIN`, so keep it until every instance runs 5.0.
+- **Backups.** If you back up cold partitions, give the backup process permission to read, write and delete objects under `_retention/*`, and to read each table's `<table>/_manifest.msgpack` in the cold storage root. Backups fail if QuestDB cannot record which files to protect from cleanup. See [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
+- **S3-compatible stores and `fs` roots.** The manager now uses conditional requests, including `If-Match` on `DeleteObject`. An `fs` root needs hard links, and every instance that uses it must run on the same host. AWS S3, Azure Blob Storage and Google Cloud Storage need no change.
+
+**After the upgrade**
+
+- **Take a fresh backup** on each instance that takes backups, once every instance runs 5.0. This lets QuestDB protect the cold files the backup needs from cleanup. [Point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage) also needs a backup taken after the upgrade, and a new root.
+- **Monitoring.** If your queries filter `table_cold_partitions()` by `live` or `sealed`, change them to `active`.
+- **Tools that read the root by path.** New uploads use one key per version of a partition, not Hive-style paths. Take keys from `table_cold_partitions()`, or enable [`cold.storage.hive.symlinks.enabled`](/docs/configuration/cold-storage/#coldstoragehivesymlinksenabled) for Athena, Trino, Presto, and Redshift Spectrum. See [Object store layout](/docs/concepts/cold-storage/#object-store-layout).
+
+</details>
+
+<details>
+<summary>Behavior changes</summary>
+
+- **Late rows are on by default.** Cold partitions keep [late rows](/docs/concepts/cold-storage-late-rows/) (`cold.storage.delta.enabled=true`), with [new restrictions](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows) on these tables. Set it to `false` on every instance to opt out. Only the primary acts on this setting, so with replicas upgraded first, nothing changes until every instance runs 5.0. If a 5.0 instance can become primary while a replica still runs an earlier release, set it to `false` on upgraded instances until all run 5.0: earlier releases suspend such a table with `Unsupported WAL event type: 65`.
+- **`DROP LOCAL`** no longer removes a partition that only cold storage holds. While cold storage is disabled, a query that reads one fails instead of skipping it.
+- **New refusals.** Cold storage tables refuse operations such as `REBASE WAL` and `SET TYPE`, listed under [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables). `CONVERT PARTITION TO NATIVE` also refuses read-only partitions on every table.
+- **Standalone restores onto a root past the backup** fail with [`ER011`](/docs/troubleshooting/error-codes/#er011), even for backups without cold partitions, and fail while the root is unreachable. Restore onto a new root, or use `_cold_storage_discard_newer` when the old instance is gone for good. See [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
+- **One root per database.** An instance of another database refuses the root with [`ER010`](/docs/troubleshooting/error-codes/#er010). A replica behind the root cannot be promoted, with [`ER011`](/docs/troubleshooting/error-codes/#er011). Neither can one with a table that went through `REBASE WAL` or a `SET TYPE` round trip on an earlier release, until the table's `sequencerTxn` reaches the `coldStorageSeqTxn` that the `ER011` message names.
+
+</details>
+
+#### Queries and materialized views
+
+**Who is affected:** deployments whose SQL or materialized views match one of the changes that QuestDB Enterprise 5.0.0 takes from QuestDB Open Source.
+
+**How to check:** review the [behavior changes](#behavior-changes) of QuestDB 10.3.0, which can change query results or make existing SQL fail, and the [materialized view changes](#materialized-view-changes) of QuestDB 10.4.0.
+
+In a replicated cluster, do not run `ALTER MATERIALIZED VIEW ... AS` or `ALTER MATERIALIZED VIEW DROP PARTITION` until every replica runs 5.0: replicas on earlier releases cannot replicate these statements.
 
 #### New materialized view permissions {#materialized-view-permissions}
 
-QuestDB Enterprise 5.0.0 adds two permissions,
-[`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions).
+**Who is affected:** deployments with access control where principals other than administrators change or backfill materialized views.
 
-The first time an instance runs as primary on 5.0.0, it grants
-`ALTER MATERIALIZED VIEW` to every principal that holds
-`DROP MATERIALIZED VIEW`, at the same level and with the same `GRANT` option.
-Replicas receive these grants from the primary. The grant happens only once, so
-a later revoke stays revoked.
+QuestDB Enterprise 5.0.0 adds two permissions, [`ALTER MATERIALIZED VIEW` and `INSERT INTO MATERIALIZED VIEW`](/docs/security/rbac/#permissions). The first time an instance runs as primary on 5.0.0, it grants `ALTER MATERIALIZED VIEW` to every principal that holds `DROP MATERIALIZED VIEW`, at the same level and with the same `GRANT` option. Replicas receive these grants from the primary.
 
-Some setups skip this grant, such as a replica started on an empty directory or
-an instance restored from a backup taken before 5.0.0. After the upgrade, check that
-the principals this query lists also hold `ALTER MATERIALIZED VIEW`, and grant
-it where it is missing:
+**How to check:** after the upgrade, the principals this query lists should also hold `ALTER MATERIALIZED VIEW`:
 
 ```questdb-sql
 SELECT entity_name, table_name, grant_option
@@ -454,64 +528,92 @@ FROM active_grants()
 WHERE permission = 'DROP MATERIALIZED VIEW';
 ```
 
-Revoke `ALTER MATERIALIZED VIEW` from principals that should not replace view
-queries. Nothing grants `INSERT INTO MATERIALIZED VIEW` on upgrade: grant it to
-principals that backfill views.
+<details>
+<summary>Grants to review after the upgrade</summary>
 
-#### Cold storage
+- **Missing `ALTER MATERIALIZED VIEW`.** Some setups skip the automatic grant, such as a replica started on an empty directory or an instance restored from a backup taken before 5.0.0. Grant the permission where it is missing.
+- **Unwanted `ALTER MATERIALIZED VIEW`.** Revoke it from principals that should not replace view queries. The automatic grant happens only once, so a later revoke stays revoked.
+- **`INSERT INTO MATERIALIZED VIEW`.** Nothing grants it on upgrade: grant it to principals that backfill views.
 
-Check before upgrading from any earlier release:
+</details>
 
-- **`SWITCH ROLE` permission.** [`SWITCH COLD STORAGE ROLE`](/docs/query/sql/switch-cold-storage-role/#permissions) and `SWITCH COLD STORAGE STATUS` require the `SWITCH ROLE` permission instead of `SYSTEM ADMIN`. Before you upgrade, grant `SWITCH ROLE` to the accounts that move the cold storage manager, unless they hold `DATABASE ADMIN`. Instances on earlier releases still require `SYSTEM ADMIN`.
-- **Standalone restores onto a root past the backup** fail with [`ER011`](/docs/troubleshooting/error-codes/#er011), even for backups without cold partitions, and fail while the root is unreachable. Restore onto a new root, or use `_cold_storage_discard_newer` when the old instance is gone for good. See [Backup and restore](/docs/operations/cold-storage/#backup-and-restore).
-- **One root per database.** An instance of another database refuses the root with [`ER010`](/docs/troubleshooting/error-codes/#er010). A replica behind the root cannot be promoted, with [`ER011`](/docs/troubleshooting/error-codes/#er011), and neither can one with a table that went through `REBASE WAL` or a `SET TYPE` round trip on an earlier release, until the table's `sequencerTxn` reaches the `coldStorageSeqTxn` that the `ER011` message names. That can take as many transactions as the table had before its transaction numbers restarted.
-- **`DROP LOCAL`** no longer removes a partition that only cold storage holds. While cold storage is disabled, a query that reads one fails instead of skipping it.
-- **New refusals.** Cold storage tables refuse operations such as `REBASE WAL` and `SET TYPE`, listed under [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables). `CONVERT PARTITION TO NATIVE` also refuses read-only partitions on every table.
+#### Post-quantum TLS key exchange {#post-quantum-tls-key-exchange}
 
-#### Cold storage from 4.2.1 or earlier {#cold-storage-from-421-or-earlier}
+**Who is affected:** deployments that reach an `s3`, `azblob`, or `gcs` object store through a TLS-inspecting proxy or an older load balancer. QuestDB Enterprise 5.0.0 offers the hybrid key exchange `X25519MLKEM768` on these connections, and a few such devices drop the larger TLS handshake.
 
-Skip this section when upgrading from QuestDB Enterprise 4.2.2, which already uses the version 2.0 catalog. Still keep [late rows](#late-rows-in-cold-storage) disabled while instances run different versions.
+Incoming TLS endpoints need no change: they use the new key exchange only with clients that prefer it. See [Post-quantum key exchange](/docs/security/tls/#post-quantum-key-exchange).
 
-A cold storage manager of this release writes the root's catalog and manifests at version 2.0, as QuestDB Enterprise 4.2.2 does. QuestDB Enterprise 4.2.1 and earlier cannot use such a root: they log `incompatible version: got 2.0, expected major version 1`, pause cold storage, and cannot read the partitions uploaded since, until they are upgraded. There is no downgrade.
+**How to check:** before upgrading, run this with OpenSSL 3.5 or later. If the handshake completes, there is nothing to do.
 
-Check before upgrading:
+```shell
+openssl s_client -connect <endpoint>:443 -tls1_3 -groups X25519MLKEM768 </dev/null
+```
 
-- **Object store requirements.** The cold storage manager now writes the catalog, manifests and lock with conditional requests, which the store must support, including `If-Match` on `DeleteObject` for an S3-compatible store. An `fs` root needs hard links, and every instance that uses it must run on the same host. See [Prepare the object store root](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
-- **Backup permissions.** Instances that take backups need [new permissions on the root](/docs/operations/cold-storage/#1-prepare-the-object-store-root), or their backups of cold partitions fail.
-- **Object key layout.** New uploads use one key per version of a partition, not Hive-style paths. Tools that read the root by path must take keys from `table_cold_partitions()`, or enable [`cold.storage.hive.symlinks.enabled`](/docs/configuration/cold-storage/#coldstoragehivesymlinksenabled) for Athena, Trino, Presto, and Redshift Spectrum. See [Object store layout](/docs/concepts/cold-storage/#object-store-layout).
-- **`table_cold_partitions()` states.** `live` and `sealed` become `active`, so update monitoring queries.
-- **Point-in-time recovery** needs a new root and a backup taken after the upgrade. See [Point-in-time recovery](/docs/operations/point-in-time-recovery/#cold-storage).
-- **From 4.0.x**, no extra step: this release reads the 4.0.x manager lock.
+<details>
+<summary>If the handshake fails or hangs</summary>
 
-Upgrade the instance that runs the cold storage manager **last**. With a primary P and its replicas, which share one root, this also follows [Replication: upgrade order](#replication-upgrade-order):
+Add `tls_post_quantum=false;` to the connection string of each affected store:
 
-1. Run the cold storage manager on P. If it runs on a replica, move it to P with a [manager handoff](/docs/operations/cold-storage/#manager-handoff) before you upgrade anything.
-2. Upgrade each replica, and every other instance that uses the root, and start it with `cold.storage.role=refresher` and `cold.storage.delta.enabled=false`.
-3. Stop P. Until it is back, the database takes no writes, and uploads and garbage collection pause.
-4. Upgrade P and start it with `cold.storage.role=manager` and `cold.storage.delta.enabled=false`. It stamps the root with the database's Data ID and a new `root_id`, and writes version 2.0 from then on. After this step, QuestDB Enterprise 4.2.1 and earlier can no longer use the root.
-5. Once every instance runs 5.0, remove `cold.storage.delta.enabled=false` on every instance and restart to use the default [late rows](/docs/concepts/cold-storage-late-rows/) behavior (or keep it `false` to opt out).
-6. [Take a backup](/docs/operations/backup/) on each instance that takes backups: earlier backups pin no cold objects.
-7. Optionally, move the manager back to a replica with a manager handoff, and update `cold.storage.role` in both instances' `server.conf`.
+- in `server.conf`: `replication.object.store`, `backup.object.store`, the numbered backup destinations `backup.object.store.1` through `.9`, and `cold.storage.object.store`
+- in `_backup_restore` and `_recover_point_in_time` trigger files, when they override `server.conf`
 
-To keep writes available, replace step 3 with a [planned switchover](/docs/high-availability/failover/#planned-switchover) to an upgraded replica R that stays a cold storage refresher, and set `replication.role=primary` in R's `server.conf`. If R's promotion is refused with `ER011`, promote P back first. Stop P right after the switchover, since it still runs the earlier release, and in step 4 start it as a replica.
+Earlier 4.x releases ignore the parameter, so you can add it before a rolling upgrade. Changing a connection string in `server.conf` requires a restart.
 
-#### Late rows in cold storage
+The parameter also covers the store's credential and token requests: S3 STS, Google OAuth, and Microsoft Entra ID.
 
-This release enables [late rows in cold storage](/docs/concepts/cold-storage-late-rows/) by default (`cold.storage.delta.enabled=true`, with `delta.catalog.validation=crc`), for tables with or without deduplication. During a rolling upgrade, set `cold.storage.delta.enabled=false` on each upgraded instance until every instance that uses the root runs 5.0, then remove it. On a deduplicated table, a 5.0 primary can correct a row in a cold partition that is still read-only on a 4.2.2 replica: the replica keeps showing the old value, and stops applying later writes to the whole table, other partitions included. A 4.2.1 replica can stop updating the table as soon as the primary switches one of its partitions to Delta, before anything writes to it. Earlier releases suspend such a table with `Unsupported WAL event type: 65`, and refuse to open a table that keeps late rows. See [Before you enable late rows](/docs/concepts/cold-storage-late-rows/#before-you-enable-late-rows).
+A cold storage root opened from its recorded location always offers the hybrid key exchange. To turn it off there, add an entry for that root in [`cold.storage.linked.object.stores`](/docs/configuration/cold-storage/#coldstoragelinkedobjectstores) with `tls_post_quantum=false;`. See [TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+
+</details>
 
 #### Arrays in Parquet
 
-[`cairo.partition.encoder.parquet.raw.array.encoding.enabled`](/docs/configuration/cairo-engine/#cairopartitionencoderparquetrawarrayencodingenabled) now defaults to `false` in QuestDB Enterprise 5.0 (previously `true`), and cold storage honors this setting too. Newly written Parquet partitions and cold storage bases store array columns as standard Parquet `LIST` columns readable by external engines such as Apache Iceberg, DuckDB, and Spark, at the cost of slower array reads and conversions inside QuestDB and normalization of trailing dimensions after a zero in empty multi-dimensional arrays. See [Parquet array encoding](/docs/concepts/parquet/#array-encoding).
+**Who is affected:** tables with array columns whose partitions are converted to Parquet or moved to cold storage.
 
-Existing Parquet partitions written before 5.0 keep their raw binary encoding until they are rewritten. To keep QuestDB's native raw binary encoding for new Parquet partitions and cold storage bases, set `cairo.partition.encoder.parquet.raw.array.encoding.enabled=true` in `server.conf` (or `QDB_CAIRO_PARTITION_ENCODER_PARQUET_RAW_ARRAY_ENCODING_ENABLED=true`).
+[`cairo.partition.encoder.parquet.raw.array.encoding.enabled`](/docs/configuration/cairo-engine/#cairopartitionencoderparquetrawarrayencodingenabled) now defaults to `false` (previously `true`), and cold storage honors it too. New Parquet partitions and cold storage bases store arrays as standard Parquet `LIST` columns, which external engines such as Apache Iceberg, DuckDB, and Spark can read. Array reads and conversions inside QuestDB get slower. Existing Parquet partitions keep their encoding until they are rewritten.
+
+<details>
+<summary>Keep the earlier encoding</summary>
+
+Set `cairo.partition.encoder.parquet.raw.array.encoding.enabled=true` in `server.conf`, or `QDB_CAIRO_PARTITION_ENCODER_PARQUET_RAW_ARRAY_ENCODING_ENABLED=true`, before the first start on 5.0. See [Parquet array encoding](/docs/concepts/parquet/#array-encoding) for the differences, including how empty multi-dimensional arrays are stored.
+
+</details>
 
 #### Deduplicated tables
 
-A transaction with rows for a read-only partition, such as one sealed by cold storage, now suspends a WAL table with deduplication, instead of dropping those rows. See [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions). With late rows enabled, cold partitions keep such rows and deduplicate them instead.
+**Who is affected:** WAL tables with deduplication that receive rows for a read-only partition, such as one sealed by cold storage.
+
+Such a transaction now suspends the table, instead of dropping those rows. See [Rows for read-only partitions](/docs/concepts/deduplication/#rows-for-read-only-partitions). With late rows enabled, cold partitions keep these rows and deduplicate them instead.
 
 #### Strict configuration validation
 
-With `config.validation.strict=true`, which the `server.conf` of a new installation sets, a boolean setting whose value is not `true` or `false` now fails startup. See [Config validation](/docs/configuration/overview/#configvalidationstrict). Earlier releases read such a value as `false`.
+**Who is affected:** instances with `config.validation.strict=true`, which the `server.conf` of a new installation sets, and a boolean setting whose value is not `true` or `false`, such as `1`, `yes`, or `on`.
+
+**How to check:** look through `server.conf` and the `QDB_*` environment variables for such values. They now fail startup. Earlier releases read them as `false`, so set them to `false` to keep the same behavior. See [Config validation](/docs/configuration/overview/#configvalidationstrict).
+
+#### Downgrading from 5.0
+
+**Who is affected:** only deployments that plan to go back to an earlier release, or to switch a table to `BYPASS WAL`. Everyone else can skip this section.
+
+**What to do:** check the two limits below, then follow [Downgrade QuestDB](#downgrade-questdb).
+
+<details>
+<summary>Materialized views changed on 5.0</summary>
+
+You cannot downgrade after adding or dropping a column on a materialized view, or after an `ALTER MATERIALIZED VIEW ... AS` that changes the view's columns. See "No downgrade after view column changes" under [Materialized views](#materialized-view-changes).
+
+</details>
+
+<details>
+<summary>Merge-append partitions: going back to 4.0.x or earlier, or to a non-WAL table</summary>
+
+[Merge-append partitions](/docs/concepts/merge-append-partitions/) are on by default in 5.0 for partitioned WAL tables. QuestDB Enterprise 4.0.x and earlier cannot open tables that contain them, and non-WAL tables do not support them. Convert the partitions on 5.0 first:
+
+- **Before a downgrade to 4.0.x or earlier:** follow [Downgrade safely](/docs/concepts/merge-append-partitions/#downgrade-safely). Materialized and live views need a different procedure, described there.
+- **Before `SET TYPE BYPASS WAL`:** follow [Enable or disable](/docs/concepts/merge-append-partitions/#enable-or-disable).
+
+Tables tracked by cold storage and tables with Delta partitions cannot switch to `BYPASS WAL` even after conversion. See [Restrictions on cold storage tables](/docs/concepts/cold-storage/#restrictions-on-cold-storage-tables).
+
+</details>
 
 ### Upgrading to 4.2.2
 

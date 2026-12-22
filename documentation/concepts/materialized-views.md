@@ -339,7 +339,7 @@ at its next refresh when the base table drops or renames one of them. See
 Earlier versions stored a passthrough view's `SELECT *` expanded into the base
 table's columns at creation. For such views, the `view_sql` column of
 `materialized_views()` shows a column list, and the views behave like views
-whose query lists its columns. From QuestDB 10.3.1 and QuestDB Enterprise
+whose query lists its columns. From QuestDB 10.4.0 and QuestDB Enterprise
 5.0.0, a view stores `SELECT *` as written.
 
 :::
