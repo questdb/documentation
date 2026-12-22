@@ -570,8 +570,9 @@ await sender.close();
 - The credential is base64url-encoded, not encrypted: use `wss:`.
 - QuestDB accepts the credential only from an origin in
   `qwp.browser.allowed.origins`, including QuestDB's own origin if a page
-  served there uses `auth`. It creates no session, so the connection runs as
-  the credential's own principal and cannot assume a service account.
+  served there uses `auth`. It creates no session, so a sender writes as the
+  credential's own principal. Queries can still run as a service account, see
+  [Service accounts](#service-accounts).
 - With QuestDB authentication off, a listed origin needs no credential.
 
 A credential QuestDB rejects fails the upgrade with an opaque
@@ -653,7 +654,7 @@ queries keep working, while DDL and ingestion fail on the whole HTTP port.
 | ------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `Authorization` or custom upgrade headers  | Browsers do not let JavaScript set them                        | `sessionBootstrap` or `auth`                                                               |
 | Interactive OIDC login                     | The client does not run it                                     | Log in with your identity provider's SDK and pass the token                                |
-| Service account with `auth`                | Not available: `auth` creates no session                       | Use `sessionBootstrap` with `serviceAccount`, or authenticate as the service account       |
+| Writing as a service account with `auth`   | Not available: `auth` creates no session                       | Use `sessionBootstrap` with `serviceAccount`, or authenticate as the service account       |
 | Mutual TLS (client certificates)           | Not supported. QuestDB does not negotiate client certificates  | Use a token over `wss`                                                                     |
 
 ## The pooled client
@@ -1254,6 +1255,7 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `CHAR`                           | `string` of one character                                                            |
 | `VARCHAR`, `STRING`, `SYMBOL`    | `string`                                                                             |
 | `UUID`                           | `{ high: bigint, low: bigint }`, the first and last 64 bits                          |
+| `LONG128`                        | `{ low: bigint, high: bigint }`, the signed halves of `to_long128(low, high)`        |
 | `LONG256`                        | `{ words: [w0, w1, w2, w3] }`, signed 64-bit `bigint` words, least significant first |
 | `IPV4`                           | `number`, the packed address as a signed 32-bit integer                              |
 | `GEOHASH`                        | `{ bits: bigint, precisionBits: number }`                                            |
@@ -1261,8 +1263,9 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `DECIMAL`                        | `{ unscaled: bigint, scale: number }`                                                |
 | `DOUBLE[]` and other arrays      | `{ dimensions: number[], values: number[] }`, values in row-major order              |
 
-`NULL` reads as `null` for every other type. A column type that QWP cannot
-carry, such as `INTERVAL`, fails the query: cast it to `VARCHAR` in SQL. To
+`NULL` reads as `null` for every other type. On a QWP version 1 connection,
+returning an `INTERVAL` or `LONG128` column fails the query. Use
+`CAST(today() AS STRING)`, for example, to return the interval as text. To
 chart a `TIMESTAMP`, convert it with `new Date(Number(micros / 1000n))`.
 
 ### Cancellation, timeouts, and failover
@@ -1320,6 +1323,44 @@ bytes ahead of your code and waits for more credit, so it sees the
 cancellation, and the query ends at once.
 
 :::
+
+### Service accounts
+
+In QuestDB Enterprise, `ASSUME SERVICE ACCOUNT` makes the whole query session
+run as the service account, not only the connection that ran it, as it does
+over HTTP `/exec`. `EXIT SERVICE ACCOUNT` makes it run as the user again:
+
+```typescript
+// session: from connectQwpBrowserEgress(), as in Running a query
+const assume = await session.query("ASSUME SERVICE ACCOUNT dashboard_reader");
+await assume.completion;
+console.log(session.serviceAccount); // "dashboard_reader"
+
+// The same without SQL; null runs the session as the user again
+session.setServiceAccount(null);
+
+// One query as a service account, which the session then runs as
+const query = await session.query("SELECT * FROM trades", {
+  serviceAccount: "dashboard_reader",
+});
+```
+
+- The session names its account with every query, so the account holds across
+  reconnects and failover. QuestDB checks with each query that the user may
+  still assume it. When the grant is revoked, or the account is dropped or
+  disabled, that query fails with a `QwpEgressQueryError`, and the session runs
+  as the user again.
+- `session.serviceAccount` is `null` while the session runs as the account its
+  connection opened as: the user, or the service account that
+  `sessionBootstrap.serviceAccount` assumed, which the session reads from the
+  result of its first query. A session can't leave that account for long:
+  `EXIT SERVICE ACCOUNT` lasts until the next query, because the cookie stays.
+- A `borrowQuery()` lease has `serviceAccount` and `setServiceAccount()` too,
+  and every lease starts as the account its connection opened as.
+- This needs a QuestDB release that speaks QWP version 3. With an older one,
+  `ASSUME SERVICE ACCOUNT` lasts for one connection, and a query that runs as a
+  service account fails with `QwpEgressServiceAccountUnsupportedError` before
+  it is sent.
 
 ### Zero-copy views and compression
 
@@ -1756,27 +1797,28 @@ server fault.
 
 ### Error classes
 
-| Class                               | Raised when                                                                                        |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `QwpUpgradeError`                   | A WebSocket upgrade fails. In a browser, usually of kind `"opaque"`                                |
-| `QwpBrowserSessionBootstrapError`   | The `sessionBootstrap` request failed. Extends `QwpUpgradeError`, with `statusCode` and `responseBody` |
-| `QwpFailoverError`                  | Every endpoint of one connection attempt failed. `attempts` lists each endpoint and its error      |
-| `QwpReconnectExhaustedError`        | A `"sync"` first connection or a query session's failover ran out of its limits                    |
-| `QwpDurableAckUnavailableError`     | Durable acknowledgement was requested but the server does not support it                           |
-| `QwpIngressNackError`               | QuestDB rejected a batch during a wait. `senderError` holds the details                            |
-| `QwpReplayRejectedError`            | A rejected batch ended the sender; later calls reject with it                                      |
-| `QwpBatchTooLargeError`             | One row is larger than the server's batch limit                                                    |
-| `QwpWriterRowError`                 | A compiled writer rejected a row                                                                   |
-| `QwpMemoryReplayAppendTimeoutError` | The replay queue stayed full past its deadline                                                     |
-| `QwpSenderCloseTimeoutError`        | `close()` timed out waiting for acknowledgements                                                   |
-| `QwpEgressQueryError`               | The server reported a query error. `status` gives the code                                         |
-| `QwpEgressQueryTimeoutError`        | A query ran past its timeout and was cancelled                                                     |
-| `QwpEgressQueryAbandonedError`      | Iteration stopped before the query finished                                                        |
-| `QwpEgressQueryCancelTimeoutError`  | A stopped query did not end within `cancelDrainTimeoutMs`, so the session failed                   |
-| `QwpEgressSessionClosedError`       | The query session or its connection is closed                                                      |
-| `QwpPoolAcquireTimeoutError`        | No pooled connection became free within `acquireTimeoutMs`                                         |
-| `QwpPoolResourceError`              | The pool could not open a connection                                                               |
-| `QwpClientClosedError`              | The pooled client or a lease is already closed                                                     |
+| Class                                     | Raised when                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `QwpUpgradeError`                         | A WebSocket upgrade fails. In a browser, usually of kind `"opaque"`                                    |
+| `QwpBrowserSessionBootstrapError`         | The `sessionBootstrap` request failed. Extends `QwpUpgradeError`, with `statusCode` and `responseBody` |
+| `QwpFailoverError`                        | Every endpoint of one connection attempt failed. `attempts` lists each endpoint and its error          |
+| `QwpReconnectExhaustedError`              | A `"sync"` first connection or a query session's failover ran out of its limits                        |
+| `QwpDurableAckUnavailableError`           | Durable acknowledgement was requested but the server does not support it                               |
+| `QwpIngressNackError`                     | QuestDB rejected a batch during a wait. `senderError` holds the details                                |
+| `QwpReplayRejectedError`                  | A rejected batch ended the sender; later calls reject with it                                          |
+| `QwpBatchTooLargeError`                   | One row is larger than the server's batch limit                                                        |
+| `QwpWriterRowError`                       | A compiled writer rejected a row                                                                       |
+| `QwpMemoryReplayAppendTimeoutError`       | The replay queue stayed full past its deadline                                                         |
+| `QwpSenderCloseTimeoutError`              | `close()` timed out waiting for acknowledgements                                                       |
+| `QwpEgressQueryError`                     | The server reported a query error. `status` gives the code                                             |
+| `QwpEgressQueryTimeoutError`              | A query ran past its timeout and was cancelled                                                         |
+| `QwpEgressQueryAbandonedError`            | Iteration stopped before the query finished                                                            |
+| `QwpEgressQueryCancelTimeoutError`        | A stopped query did not end within `cancelDrainTimeoutMs`, so the session failed                       |
+| `QwpEgressSessionClosedError`             | The query session or its connection is closed                                                          |
+| `QwpEgressServiceAccountUnsupportedError` | A query that runs as a service account reached a server that cannot run it as one                      |
+| `QwpPoolAcquireTimeoutError`              | No pooled connection became free within `acquireTimeoutMs`                                             |
+| `QwpPoolResourceError`                    | The pool could not open a connection                                                                   |
+| `QwpClientClosedError`                    | The pooled client or a lease is already closed                                                         |
 
 Every class is exported from the package root. The
 [API reference](https://questdb.github.io/nodejs-questdb-client/modules/_questdb_browser-client.html)
