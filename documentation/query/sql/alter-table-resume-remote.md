@@ -69,8 +69,9 @@ fails when that is not possible, and asks for `AT`, `FROM LATEST` or
 keeping the remote table's older data. The remote table drops every local
 partition from the backup's oldest partition onward, in one transaction, then
 copies the backup's rows in their place, in transactions of up to 100,000 rows.
-Partitions strictly older than the backup stay as they are. When the remote
-table holds no partition older than the backup, it replaces the whole table.
+Partitions strictly older than the backup stay as they are, which can leave a
+[gap](#gaps). When the remote table holds no partition older than the backup,
+it replaces the whole table.
 Following then continues with the WAL after the backup.
 
 While the copy runs, queries see the dropped partitions empty, then filling.
@@ -83,11 +84,20 @@ views over the table are invalidated.
 
 ### Gaps
 
-`AT` and `FROM LATEST` can skip source transactions, and so can a backup that
-starts after the newest data of the remote table. With `AT`, `FROM LATEST`, or
-a partial `FROM BACKUP`, following a different source table always counts as a
-gap. The remote table then lacks the rows of the skipped transactions. The most
-recent gap is in
+A resume leaves a gap when the remote table keeps rows and moves past source
+transactions without replaying them:
+
+- `AT` and `FROM LATEST` can skip source transactions. The remote table lacks
+  their rows.
+- A partial `FROM BACKUP` takes everything up to the backup from the backup, but
+  only for the partitions the backup replaces. The older partitions lack
+  whatever the skipped transactions inserted, updated or removed in them. The
+  gap is reported even when those transactions only touched newer partitions,
+  as the server does not check that.
+- With `AT`, `FROM LATEST`, or a partial `FROM BACKUP`, following a different
+  source table always counts as a gap.
+
+The most recent gap is in
 [`remote_tables()`](/docs/query/functions/meta/#remote_tables):
 
 - `gap_from_txn` and `gap_from_ts`: the last source transaction the table
@@ -99,7 +109,12 @@ recent gap is in
   the source's last transaction at the resume; for `FROM BACKUP`, the time of
   the backup
 
-A resume without a gap clears them.
+A later resume that skips nothing leaves the gap as it is, one that skips more
+transactions extends it or reports the newer gap, and an `AT` that goes back
+into or before it removes what is replayed. A `FROM BACKUP` that replaces the
+whole table clears the gap. So does a `RESUME REMOTE` without a clause: run it
+to acknowledge a gap once you have checked that the remote table lacks nothing
+you need.
 
 `AT` can also apply a transaction whose rows the table already holds. Those
 rows are deduplicated only when the source table has
