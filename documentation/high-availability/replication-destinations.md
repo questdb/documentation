@@ -327,6 +327,16 @@ its data again, copy it into a new table:
 CREATE TABLE scratch_copy AS (SELECT * FROM scratch);
 ```
 
+:::warning
+
+A frozen table does not hold on to partitions that exist only in
+[cold storage](/docs/concepts/cold-storage/). When the primary later drops the
+table, or drops or rewrites such a partition, the partition is deleted from cold
+storage, and queries that read it on the frozen table fail. If you need the
+snapshot, take a full backup before the table leaves `default`, and keep it.
+
+:::
+
 A table can return to `default` with `SET REPLICATION` only while its original
 primary still holds the primary role. Replicas then replace their frozen copy
 with the table's new starting point and follow it again.
@@ -408,15 +418,20 @@ The `cleaner_blocking_instance` column of `replication_locations()` names an
 instance that has taken no backup for half that TTL and still holds the
 cleanup back.
 
-After a table is dropped or leaves a destination, its WAL and backups there
-are kept until every backup instance of that destination has taken
+After a table is dropped or leaves a destination, its WAL there is kept until
+every backup instance of that destination has taken
 [`replication.primary.cleaner.backup.window.count`](/docs/configuration/database-replication/#replicationprimarycleanerbackupwindowcount)
 backups after the drop or leave plus the
 [cooloff](/docs/configuration/database-replication/#replicationprimarycleanerdroppedtablecooloff),
 and a newer full database backup has been taken past that threshold. A dropped
 table also waits until every other directory of the table in that destination
-and every other destination holding the table have recorded the drop. Until
-then, `RESTORE TABLE` can bring the table back.
+and every other destination holding the table have recorded the drop.
+
+The backups of such a table do not wait for that: each instance deletes them
+once it has taken
+[`backup.cleanup.keep.latest.n`](/docs/operations/backup/#backup-retention)
+newer full backups. `RESTORE TABLE` can bring the table back while one of its
+backups is kept.
 
 ## Restore
 
@@ -573,15 +588,18 @@ versions during a rolling upgrade.
 - **`SHOW CREATE TABLE` prints `REPLICATE TO (default)`** for a table that
   replicates to `default` on a node with replication configured. Older
   versions cannot run that output.
-- **Node-local tables get new table ids on the first start after upgrading**,
-  even before you configure named locations or use any of the features above
-  (including on `default`-only clusters and standalone nodes, unless
-  `cairo.read.only=true`). The node's own non-WAL tables, which never
-  replicate, such as `sys.metrics`, `sys.text_import_log`, `_query_trace` and
-  the telemetry tables, move to ids of their own; the node also creates a
-  `.node_id` file in its database directory. Those tables' `pg_class.oid`
-  changes once, and they can no longer be converted to WAL. Regular user
-  non-WAL tables keep cluster ids and can still be converted to WAL.
+- **Node-local tables get new table ids once the node uses destinations**: on
+  the first start with named locations, with
+  `replication.new.tables.replicate.to` set to anything but `default`, or with
+  a table that has a destination set or is remote. The node's own non-WAL
+  tables, which never replicate, such as `sys.metrics`,
+  `sys.text_import_log`, `_query_trace` and the telemetry tables, move to ids
+  of their own. Those tables' `pg_class.oid` changes once, and they can no
+  longer be converted to WAL. Regular user non-WAL tables keep cluster ids and
+  can still be converted to WAL. On a node that uses `default` only, all
+  tables keep their ids.
+- **Every node creates a `.node_id` file** in its database directory on the
+  first start after upgrading.
 
 A cluster that never used the new features downgrades in place. If it ran
 `BACKUP TABLE`, first take

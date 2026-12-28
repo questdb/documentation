@@ -324,8 +324,9 @@ history, or disable `backup.enabled` to ignore backup manifests.
 4. **Check for backups that stopped before they reached N.** Once an instance
    has taken a backup, checkpoints alone do not start the cleanup: it waits
    until an instance has N backups. If you took a few backups and then switched
-   to checkpoints, take backups until there are N, or let the instance's stale
-   TTL expire.
+   to checkpoints, take backups until there are N, or run
+   [`BACKUP FORGET INSTANCE`](/docs/query/sql/backup/#backup-forget-instance)
+   for that instance.
 
 ### Abandoned backup instance names
 
