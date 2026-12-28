@@ -273,7 +273,7 @@ renderText={(release) => (
 ### Writing logs to disk
 
 When mounting a volume to a Docker container, a logging configuration file may
-be provided in the container located at `/conf/log.conf`:
+be provided in the container located at `/var/lib/questdb/conf/log.conf`:
 
 ```bash title="Current directory contents"
 └── conf
@@ -309,7 +309,7 @@ docker run -p 9000:9000 \
  -p 9009:9009 \
  -p 8812:8812 \
  -p 9003:9003 \
- -v "$(pwd):/root/.questdb/" questdb/questdb
+ -v "$(pwd):/var/lib/questdb/" questdb/questdb
 ```
 
 The container logs will be written to disk using the logging level and file name
