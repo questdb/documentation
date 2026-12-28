@@ -22,6 +22,15 @@ To switch between `UPSERT` and `SKIP`, or to change the key columns, run
 with the new mode and keys instead. You don't need to disable deduplication
 first.
 
+:::note
+
+On a table that keeps
+[late rows in cold storage](/docs/concepts/cold-storage-late-rows/#deduplication),
+late rows written before `DEDUP DISABLE` stay deduplicated: the rows they
+replaced, and the late rows that `SKIP` discarded, do not come back.
+
+:::
+
 ## Example
 
 Disable deduplication on table `fx_trades`:

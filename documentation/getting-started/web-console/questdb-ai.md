@@ -17,6 +17,8 @@ The Assistant matches everything a coding agent can do over the [QuestDB MCP ser
 <Screenshot
   alt="AI Assistant chat window in Web Console"
   src="images/docs/console/ai-assistant-hero.webp"
+  width={1512}
+  height={920}
 />
 
 ## Configuration
@@ -30,18 +32,18 @@ The AI Assistant follows a Bring Your Own Key (BYOK) model for security and priv
 <Screenshot
   alt="Configuration modal first step"
   src="images/docs/console/configure.webp"
-  width={420}
-  height={433}
+  width={656}
+  height={677}
 />
 
 To add a model provider:
 
-1. Click the **Configure** button in the top bar
-2. Select your preferred AI provider
+1. Click the **Configure** button in the top bar, then click **Setup Assistant** in the popover
+2. Select your preferred AI provider (**OpenAI**, **Anthropic**, or **Custom**)
 3. Enter your API key from the provider's platform:
    - [OpenAI Platform](https://platform.openai.com/api-keys)
    - [Anthropic Console](https://console.anthropic.com/settings/keys)
-4. Click **Next** to validate your key
+4. Click **Next** to validate your key and see the provider's available models
 
 :::info
 Your API keys are stored only in your browser's local storage and are never transmitted to QuestDB servers. They are sent directly to your chosen AI provider when making requests.
@@ -49,17 +51,20 @@ Your API keys are stored only in your browser's local storage and are never tran
 
 ### Setting up model preferences
 
-After validating your API key, you can configure the provider settings:
+After validating your API key, configure the provider settings:
 
 <Screenshot
-  alt="Model selection interface with toggle switches"
+  alt="Model selection interface showing available models, reasoning control, and permissions"
   src="images/docs/console/configure-step-2.webp"
-  width={477}
-  height={549}
+  width={656}
+  height={883}
 />
 
-- Enable individual models based on your needs. You can switch between enabled models at any time after setup.
-- Select a permission level for the provider.
+- **Models**: Pick models from the provider's model list, or add any model ID manually if it is not listed. You can switch between enabled models from the top bar at any time.
+- **Reasoning** (OpenAI): Choose **Default** or **High** reasoning effort for reasoning-capable models.
+- **Permissions**: Choose a permission level for the provider.
+
+Click **Activate Assistant** to finish setup.
 
 The permission level controls what the AI Assistant can access. The levels are
 the same as the
@@ -88,42 +93,50 @@ You can connect any provider that exposes an OpenAI-compatible or Anthropic-comp
 <Screenshot
   alt="Custom provider connection form with OpenRouter as an example"
   src="images/docs/console/custom-provider.webp"
-  width={480}
-  height={492}
+  width={736}
+  height={747}
 />
 
 To add a custom provider:
 
-1. Select **Custom** in the configuration modal, or click **Add custom provider** in the settings
-2. Enter a provider name and a base URL
-3. Select the API format: OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages
-4. Enter an API key. This is optional for local providers.
-5. Select the models to enable. The model list is fetched from the provider. If the list cannot be fetched, enter model IDs manually.
-6. Set the context window size for the models. The minimum is 100,000 tokens.
-7. Select a [permission level](#setting-up-model-preferences) for the provider.
+1. Select **Custom** in the configuration modal, or click **Add custom provider** in **Assistant Settings**
+2. Enter a **Provider Name**
+3. Select the **Provider Type**: **OpenAI Chat Completions API**, **OpenAI Responses API**, or **Anthropic Messages API**
+4. Enter a **Base URL** (starting with `http://` or `https://`)
+5. Enter an **API Key** (optional for local providers)
+6. Select the models to enable. The model list is fetched from the provider automatically; if it cannot be fetched, enter model IDs manually.
+7. Set the **Context Window** size for the models. The minimum is 100,000 tokens.
+8. Select a [permission level](#setting-up-model-preferences) for the provider and click **Add Provider**.
 
 <Screenshot
   alt="Model selection for a custom provider"
   src="images/docs/console/custom-provider-models.webp"
-  width={480}
-  height={523}
+  width={736}
+  height={923}
 />
 
 :::info
 The AI Assistant relies on tool calling, so enable only models that support it.
 :::
 
-After setup, use **Manage models** in the settings to add or remove models, or to change the context window size.
+After setup, use **Manage models** in **Assistant Settings** for both built-in and custom providers to enable or remove models in one step, or to update a custom provider's context window size.
+
+<Screenshot
+  alt="Manage models modal showing provider models with search and toggle checkboxes"
+  src="images/docs/console/ai-manage-models.webp"
+  width={740}
+  height={570}
+/>
 
 ### Settings
 
-After initial setup, you can modify settings or remove API keys using the **AI Settings** button in the top bar.
+After initial setup, open **Assistant Settings** from the **AI Settings** button in the top bar to manage API keys, open **Manage models**, adjust OpenAI **Reasoning** effort (**Default** or **High**), change permission levels, or remove a provider.
 
 <Screenshot
   alt="Settings modal for configuring the providers after initial setup"
   src="images/docs/console/settings.webp"
-  width={548}
-  height={586}
+  width={736}
+  height={904}
 />
 
 ## Chat window
@@ -139,8 +152,8 @@ Access the AI Assistant through multiple methods:
 <Screenshot
   alt="Sidebar item for opening AI chat window"
   src="images/docs/console/sidebar-ai.webp"
-  width={168}
-  height={200}
+  width={190}
+  height={225}
   shadow={false}
 />
 
@@ -149,20 +162,22 @@ Access the AI Assistant through multiple methods:
 <Screenshot
   alt="AI Icons in editor"
   src="images/docs/console/ai-gutter-icons.webp"
-  width={331}
-  height={277}
+  width={520}
+  height={315}
   shadow={false}
 />
 
-- Clicking **Explain schema with AI** in the table context menu opens a chat with a schema explanation for the selected table, materialized view, or view.
+- Clicking **Explain schema with AI** in the Schema Explorer context menu opens a chat with a schema explanation for the selected data source.
 
 <Screenshot
   alt="Explain schema with AI"
   src="images/docs/console/explain-schema.webp"
-  width={381}
-  height={193}
+  width={371}
+  height={266}
   shadow={false}
 />
+
+- Clicking **Explain with AI** on a DDL block or **Ask AI** on an error banner or performance alert inside the [Table Details](/docs/getting-started/web-console/table-details) drawer opens a chat preloaded with that context.
 
 ### Chat interface
 
@@ -186,8 +201,8 @@ Chats are connected to a single query to improve response accuracy. The context 
 <Screenshot
   alt="Chat history view"
   src="images/docs/console/chat-history.webp"
-  width={315}
-  height={371}
+  width={486}
+  height={633}
 />
 
 Chats are displayed in a timeline. You can:
@@ -206,7 +221,7 @@ When opening a chat for a query with no conversation history, quick actions are 
   alt="Empty chat window showing Explain Query button"
   src="images/docs/console/quick-actions.webp"
   width={500}
-  height={316}
+  height={298}
 />
 
 - **Explain Query**: Provides an explanation of the query logic
@@ -220,7 +235,7 @@ The AI Assistant can provide query suggestions when you prompt it to generate, r
   alt="AI suggestion showing diff view with original and modified SQL"
   src="images/docs/console/ai-query-suggestion.webp"
   width={500}
-  height={624}
+  height={611}
 />
 
 The diff editor provides several actions:
@@ -233,7 +248,7 @@ The diff editor provides several actions:
 
 ### Status indicators
 
-The AI Assistant shows its reasoning process in expandable sections. You can investigate the reviewed documentation and tables by expanding individual status indicators. Reasoning and tool calls appear in the order they happened, and are kept in the conversation history.
+The AI Assistant shows its reasoning process in expandable sections. You can investigate the reviewed documentation and tables by expanding individual status indicators. Reasoning and tool calls appear in the order they happened, and are kept in the conversation history. When an operation runs while the chat drawer is closed, a floating status indicator appears in the bottom-right corner with a **View chat** button and a cancel control.
 
 ### Aborting generation
 
@@ -242,18 +257,29 @@ Click the red stop button during AI operations to cancel the current response. T
 ## Working with notebooks
 
 The Assistant builds and edits
-[notebooks](/docs/getting-started/web-console/notebooks/overview) directly.
-**Build with AI** on the notebook toolbar opens a chat bound to that notebook,
-and each notebook keeps its own conversation. From a prompt, the Assistant can
-add SQL and markdown cells, run them, draw charts with any of the
-[nine chart types](/docs/getting-started/web-console/notebooks/charts), arrange
-the grid layout, and set auto-refresh. A request like "build a live dashboard
-for BTC-USDT trades over the last hour" produces a working
+[notebooks](/docs/getting-started/web-console/notebooks/overview) and manages
+console tabs directly. **Build with AI** on the notebook toolbar opens a chat
+bound to that notebook, and each notebook keeps its own conversation. From a
+prompt, the Assistant can add SQL and markdown cells, run them, draw built-in
+[charts](/docs/getting-started/web-console/notebooks/charts) or custom ECharts
+JSON charts, configure column formats, rule-based
+[table highlights](/docs/getting-started/web-console/notebooks/tables), guides,
+click-to-variable interactions, and linked time charts, arrange the grid layout,
+switch to Preview mode, and set auto-refresh for both charts and tables. A
+request like "build a live dashboard for BTC-USDT trades over the last hour"
+produces a working
 [live dashboard](/docs/getting-started/web-console/notebooks/live-dashboards).
+
+The Assistant can also manage your workspace directly:
+
+### Managing tabs and dashboards
+
+- **Tab operations**: Open new tabs, rename, archive (close), restore from history, switch active tabs, and permanently delete console tabs.
+- **Dashboard authoring**: Generate multi-cell grid dashboards using built-in [charts](/docs/getting-started/web-console/notebooks/charts) (including Stat tiles, Gauges, Order books, Heatmaps, World maps, and Custom ECharts JSON), [table formatting and rule-based highlights](/docs/getting-started/web-console/notebooks/tables), reference guides, linked time charts, and click-to-variable interactions.
 
 Notebook building works at every
 [permission level](#setting-up-model-preferences): the Assistant can always
-author and arrange cells, and read-only cells it runs render their results in
+author and arrange cells, and cells it runs render their results in
 your console without the rows being sent to the provider.
 
 ## Tips for using the AI Assistant

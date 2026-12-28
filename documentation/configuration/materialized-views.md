@@ -74,6 +74,26 @@ period refresh. The retry is timer-driven and does not block a refresh worker.
 The deprecated `cairo.mat.view.refresh.oom.retry.timeout` key is accepted but
 has no effect; deferred out-of-memory retries use this backoff.
 
+## cairo.mat.view.refresh.limit.wall.clock.enabled
+
+- **Default**: `false`
+- **Reloadable**: no
+
+Set to `true` to restore how earlier versions handled a
+[`REFRESH LIMIT`](/docs/query/sql/alter-mat-view-set-refresh-limit/):
+
+- The limit counts back from the current time, instead of from the base table's
+  newest row.
+- Materialized views refuse
+  [backfill](/docs/concepts/materialized-views/#backfill-past-the-refresh-limit)
+  writes, and `backfill_max_ts` in `materialized_views()` is `NULL`.
+- `REFRESH ... FULL` rebuilds every bucket of a view, including the buckets
+  older than the limit.
+
+The setting does not lift the rule that a period view's `REFRESH LIMIT` must
+cover its `PERIOD`, see
+[Limits on period views](/docs/query/sql/alter-mat-view-set-refresh-limit/#limits-on-period-views).
+
 ## cairo.mat.view.row.expiry.cleanup.enabled
 
 - **Default**: `true`

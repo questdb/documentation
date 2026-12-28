@@ -16,11 +16,14 @@ interfaces and protocols:
 
 - [InfluxDB Line Protocol over TCP](/docs/connect/compatibility/ilp/overview/)
 - [PGWire](/docs/connect/compatibility/pgwire/overview/)
-- [HTTP](/docs/connect/compatibility/rest-api/) (REST API)
+- [HTTP](/docs/connect/compatibility/rest-api/) (REST API, Web Console, QWP, and ILP over HTTP)
 
 It's possible to configure encryption on all interfaces at once or individually.
 
-QuestDB supports TLS v1.2 and v1.3.
+QuestDB supports TLS 1.2 and TLS 1.3. From QuestDB Enterprise 5.0.0, TLS 1.3
+connections negotiate the hybrid
+[post-quantum key exchange](#post-quantum-key-exchange) `X25519MLKEM768`
+automatically with clients that prefer it.
 
 ## Enabling TLS
 
@@ -49,11 +52,14 @@ encoded intermediate cert
 -----END CERTIFICATE-----
 ```
 
-The private key file must contain the key in one of the following formats:
+The private key file must contain an RSA, ECDSA (P-256, P-384, or, from QuestDB
+Enterprise 5.0.0, P-521), or Ed25519 key in one of the following PEM formats:
 
-- A DER-encoded plaintext RSA private key; as specified in PKCS#1/RFC3447
-- A DER-encoded plaintext private key; as specified in PKCS#8/RFC5958
-- A SEC1-encoded plaintext private key; as specified in RFC5915
+- A DER-encoded plaintext RSA private key, as specified in PKCS#1 (RFC 3447)
+- A DER-encoded plaintext private key, as specified in PKCS#8 (RFC 5958)
+- A SEC1-encoded plaintext EC private key, as specified in RFC 5915
+
+From QuestDB Enterprise 5.0.0, RSA keys up to 8192 bits are supported.
 
 If you need to create a quick `.pem` file for testing, see the
 [below steps](/docs/security/tls/#generating-a-test-pem-certificate-manually).
@@ -99,6 +105,70 @@ http.min.tls.enabled=true
 http.min.tls.cert.path=/path/to/certificate_http_min.pem
 http.min.tls.private.key.path=/path/to/private_key_http_min
 ```
+
+## Post-quantum key exchange
+
+From QuestDB Enterprise 5.0.0, incoming TLS 1.3 connections on the HTTP, minimal
+HTTP, PGWire, and ILP over TCP endpoints support the hybrid post-quantum key
+exchange `X25519MLKEM768` (ML-KEM-768 combined with X25519), protecting recorded
+traffic from later decryption by a quantum computer. No server configuration
+change is required, and there is no server-side toggle to disable
+`X25519MLKEM768` or require it exclusively: the server follows each client's
+group preference, so clients that do not offer `X25519MLKEM768` continue to use
+classical key exchange.
+
+- **Automatic negotiation.** Clients that prefer `X25519MLKEM768`, such as modern
+  browsers, OpenSSL 3.5+, Go 1.24+, and JDK 27+, negotiate it automatically.
+- **Node.js.** Official Node.js builds bundle their own OpenSSL, so support
+  depends on the Node.js version. Node.js 24.5.0 and later, and 22.20.0 and
+  later in the 22.x line, bundle OpenSSL 3.5 or later and negotiate
+  `X25519MLKEM768` automatically. Node.js 20 and earlier 22.x and 24.x releases
+  bundle OpenSSL 3.0 and use classical key exchange.
+- **.NET.** .NET uses the operating system's TLS stack, so support depends on
+  the operating system. On Linux, .NET uses the system OpenSSL and negotiates
+  `X25519MLKEM768` automatically with OpenSSL 3.5 or later. On Windows, Schannel
+  supports it on Windows 11 24H2 and 25H2 from update KB5089573, Windows 11 26H1
+  from KB5095091, and Windows Server 2025 from KB5099536, but disables it by
+  default. Until an administrator puts `X25519_MLKEM768` first in the group
+  order with the ECC Curve Order Group Policy setting or
+  `Enable-TlsEccCurve -Name "X25519_MLKEM768" -Position 0`, .NET on Windows uses
+  classical key exchange.
+- **Classical fallback.** TLS 1.2, TLS 1.3, existing cipher suites, and the
+  classical key exchange groups (`X25519`, `secp256r1`, and `secp384r1`) remain
+  available for all other clients. Because the server follows the client's group
+  preference, a TLS 1.3 handshake can take one extra round trip if the client
+  does not send a key share for its preferred group.
+- **QuestDB native clients.** The Java, Go, Node.js, and .NET clients use their
+  runtime's TLS stack, so the conditions above apply. The Rust client
+  (`c-questdb-client`) and the C, C++, Python, and Ruby clients built on it
+  currently connect using classical key exchange. The next releases of the Rust,
+  C, C++, and Python clients will prefer `X25519MLKEM768` by default and
+  negotiate it automatically.
+
+### Outbound object-store connections
+
+From QuestDB Enterprise 5.0.0, outbound HTTPS connections to S3, Azure Blob, and
+Google Cloud Storage object stores also offer `X25519MLKEM768` by default. For
+compatibility details and the `tls_post_quantum=false` opt-out for proxies or
+load balancers that mishandle larger ClientHello messages, see
+[TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+
+## Long-lived connections
+
+From QuestDB Enterprise 5.0.0, incoming TLS connections handle high-volume
+traffic as follows:
+
+- **TLS 1.3 key rotation.** The server rotates traffic keys every 64 GiB sent by
+  the server (for example, over a long-running query or export stream) so
+  clients do not hit their own per-key byte limits. Rotation pauses after 30
+  updates without application data from the client and resumes once client data
+  arrives. For a JDK client reading a single continuous response without sending
+  data back, the client still reaches its default 128 GiB `jdk.tls.keyLimits`
+  after about 2 TiB of that response and requests key updates until the server
+  drops the connection.
+- **TLS 1.2.** TLS 1.2 connections stay open without a record-count disconnect
+  limit. Because TLS 1.2 does not support traffic key updates, prefer TLS 1.3
+  for high-volume long-lived connections.
 
 ## Rotating certificate and key
 

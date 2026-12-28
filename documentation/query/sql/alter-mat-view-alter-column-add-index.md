@@ -116,10 +116,10 @@ settings. Only change index capacity if you understand the
 
 ## Permissions (Enterprise)
 
-Adding an index requires the `ALTER MATERIALIZED VIEW` permission:
+Adding an index requires the `ADD INDEX` permission on the view:
 
-```questdb-sql title="Grant alter permission"
-GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
+```questdb-sql title="Grant add index permission"
+GRANT ADD INDEX ON trades_hourly TO user1;
 ```
 
 ## Errors
@@ -130,7 +130,7 @@ GRANT ALTER MATERIALIZED VIEW ON trades_hourly TO user1;
 | `column does not exist` | Column not found in the view |
 | `column is not a symbol` | Index can only be added to `SYMBOL` columns |
 | `index already exists` | Column is already indexed |
-| `permission denied` | Missing `ALTER MATERIALIZED VIEW` permission (Enterprise) |
+| `permission denied` | Missing `ADD INDEX` permission (Enterprise) |
 
 ## See also
 

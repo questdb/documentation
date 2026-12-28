@@ -168,6 +168,12 @@ For a store fronted by a private, internal, or self-signed CA, the string also
 accepts the `ca_cert_file` and `ca_builtin_roots` TLS parameters. See
 [TLS with a private or self-signed CA](/docs/high-availability/setup/#tls-with-a-private-or-self-signed-ca).
 
+From QuestDB Enterprise 5.0.0, HTTPS object store connections offer the
+`X25519MLKEM768` post-quantum hybrid key exchange by default. To disable it for
+stores behind proxies or load balancers that mishandle larger ClientHello
+messages, add `tls_post_quantum=false;`. See
+[TLS post-quantum key exchange](/docs/high-availability/setup/#tls-post-quantum-key-exchange).
+
 From QuestDB Enterprise 4.2.1, an S3-compatible store must support or ignore
 the `If-Match` and `If-None-Match` headers on `PutObject`, or a primary cannot
 start or be promoted. See
@@ -486,15 +492,15 @@ retries fail.
 
 ### native.async.io.threads
 
-- **Default**: CPU count
+- **Default**: half the CPU cores, at least `1`
 - **Reloadable**: no
 
-The number of async (network) I/O threads used for replication and cold
-storage. The default should be appropriate for most use cases.
+The number of async (network) I/O threads used for replication. The default
+should be appropriate for most use cases.
 
 ### native.max.blocking.threads
 
-- **Default**: CPU count x 4
+- **Default**: twice the CPU cores, at least `4`
 - **Reloadable**: no
 
 Maximum number of threads for parallel blocking disk I/O read/write

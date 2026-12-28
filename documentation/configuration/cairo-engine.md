@@ -1377,11 +1377,15 @@ workloads keep running. What happens next depends on the workload:
   [`cairo.mat.view.refresh.busy.retry.timeout`](/docs/configuration/materialized-views/#cairomatviewrefreshbusyretrytimeout),
   with up to
   [`cairo.mat.view.refresh.busy.retry.limit`](/docs/configuration/materialized-views/#cairomatviewrefreshbusyretrylimit)
-  retries before invalidation. `REFRESH ... FULL` and user-requested
-  `REFRESH ... RANGE FROM ... TO ...` invalidate without deferred retries. An
+  retries before invalidation. `REFRESH ... FULL` invalidates without deferred
+  retries. A user-requested `REFRESH ... RANGE FROM ... TO ...` fails without
+  deferred retries and keeps the view valid, reporting the error in the
+  `last_refresh_error` column of
+  [`materialized_views()`](/docs/query/functions/meta/#materialized_views).
+  Before you recover an
   [invalid view](/docs/concepts/materialized-views/#refreshing-an-invalid-view)
-  is recovered with a full refresh, which runs under the same limit, so raise
-  the limit first.
+  with `REFRESH ... RESUME` or a full refresh, raise the limit. Otherwise the
+  view's next refresh breaches it again.
 - A live view refresh invalidates the view immediately. The live view limit
   also counts the state a view retains between refreshes, so size it for the
   view's retained state plus the transient buffers of one refresh. Only a
@@ -1653,6 +1657,14 @@ Maximum length of a generated column alias. Expression-derived names can be
 long, so they are truncated at this limit. Has no effect when
 `cairo.sql.column.alias.expression.enabled` is `false`.
 
+A materialized view whose query reads a column with a longer name than this
+limit, without an alias, copies its query columns into the view by position
+instead of
+[by name](/docs/concepts/materialized-views/#how-refresh-maps-columns). Changing
+the limit can switch such a view from one way to the other, which can move
+values to other columns, leave columns `NULL`, or invalidate the view. Give such
+columns an alias in the view's query.
+
 ## JSON UNNEST
 
 ### cairo.json.unnest.max.value.size
@@ -1733,11 +1745,10 @@ uncompressed instead. A value of `0.0` disables the check.
 
 ### cairo.partition.encoder.parquet.raw.array.encoding.enabled
 
-- **Default**: `false`
+- **Default**: `true` (QuestDB Open Source), `false` (QuestDB Enterprise)
 - **Reloadable**: no
 
-When `true`, exports arrays in QuestDB-native binary format (less
-compatible). When `false`, uses Parquet-native format (more compatible).
+Controls how array columns are encoded in Parquet partitions and cold storage. When `true`, arrays are stored in QuestDB's native binary format (faster inside QuestDB and preserves full empty multi-dimensional array shapes, but external Parquet readers see binary bytes). When `false`, arrays are stored as standard Parquet `LIST` columns readable by external engines, at the cost of slower array scans and conversions and normalization of trailing dimensions after a zero in empty multi-dimensional arrays. See [Parquet array encoding](/docs/concepts/parquet/#array-encoding).
 
 ### cairo.partition.encoder.parquet.row.group.size
 

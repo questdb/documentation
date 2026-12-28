@@ -10,6 +10,8 @@ The **Query Log** displays execution status, performance metrics, and detailed i
 <Screenshot
   alt="Query Log in the Web Console"
   src="images/docs/console/query-log-expanded.webp"
+  width={1050}
+  height={273}
 />
 
 ## Expansion and Collapse
@@ -62,4 +64,8 @@ Each query log entry includes a copy button that allows you to copy the executed
 The "Clear query log" button removes all query execution history for the current tab. This action:
 - Removes all notifications and execution history
 - Clears error markers from the editor
-- Operates **per tab** - each tab maintains its own independent query log
+- Operates **per tab** (each tab maintains its own independent query log)
+
+:::tip
+Query Log tracks queries executed from your own browser tab. To inspect live queries currently running across the whole QuestDB server, monitor their memory usage, or cancel an active query, open [Query Activity](/docs/getting-started/web-console/query-activity) from the right sidebar.
+:::

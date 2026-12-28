@@ -28,20 +28,21 @@ and variables, but not query results, so an imported notebook starts clean.
 <Screenshot
   alt="The Export notebook button on the notebook toolbar"
   src="images/docs/console/notebook-export-button.webp"
-  height={90}
-  width={1258}
+  height={108}
+  width={1400}
 />
 
-To import, use the tab bar's **⋮** menu → **Import tabs**, which accepts both
-notebook exports and full tab exports and shows a summary of what was
-imported. **Export tabs** in the same menu exports every tab, notebooks
-included.
+To import, use the tab bar's **Editor options** (`⋮`) menu → **Import tabs**,
+which accepts both notebook exports and full tab exports and shows a summary of
+imported and skipped tabs. Cells that previously had results run automatically
+when you open the imported notebook. **Export tabs** in the same menu exports
+every tab, notebooks included.
 
 <Screenshot
   alt="The tab bar menu with Import tabs and Export tabs"
   src="images/docs/console/notebook-import-tabs.webp"
-  height={171}
-  width={166}
+  height={194}
+  width={180}
 />
 
 :::info
@@ -50,16 +51,22 @@ Shared notebooks with permissions are coming soon to QuestDB.
 
 ## Closing and restoring
 
-Closing a notebook tab archives it; it is never deleted outright. The
-history button (clock icon) at the right of the tab bar lists archived tabs;
-click an entry to restore it. **Clear history** at the bottom of that list
-deletes archived tabs permanently. The last remaining tab cannot be closed.
+Closing a notebook tab archives it rather than deleting it outright. You can
+browse, preview, reopen, or permanently delete closed tabs in two places:
+
+- **Tab history** (clock icon at the right of the tab bar): click an entry to
+  restore it, click the trash icon to delete a single entry permanently, or
+  click **Clear history** to delete all archived tabs.
+- **Tabs panel** (left sidebar): enable **Include closed tabs** in **Groups**
+  mode or open the **Closed** section in **List** mode. Clicking a closed tab
+  opens a preview (**Keep open** restores it); row actions let you **Reopen**
+  or permanently **Delete tab**.
 
 <Screenshot
   alt="The tab history dropdown listing archived notebooks"
   src="images/docs/console/notebook-history.webp"
-  height={223}
-  width={243}
+  height={232}
+  width={270}
 />
 
 ## Storage and limits
@@ -67,8 +74,8 @@ deletes archived tabs permanently. The last remaining tab cannot be closed.
 Notebooks are stored in the browser, per browser and per machine. Nothing is
 kept on the QuestDB server, so a notebook does not follow you to another
 computer unless you export it. Query results are snapshotted locally too, so
-cells reload their last results when you return. Snapshots are kept for the
-ten most recently used notebooks, up to 2 MB per cell.
+cells reload their last results when you return. Snapshots are kept for open notebooks and the ten most recently used inactive
+notebooks, up to 2 MB per statement.
 
 | Limit | Value |
 | --- | --- |
@@ -76,12 +83,15 @@ ten most recently used notebooks, up to 2 MB per cell.
 | Tabs (all kinds) | 100 |
 | Notebook and cell name length | 100 characters |
 | Rows fetched per statement | 10,000 |
+| Snapshot size per statement | 2 MB |
 
 ## Finding content in notebooks
 
-The console's global search indexes cell SQL, markdown text, and cell names
-across all notebooks. Selecting a search result opens the notebook and
-highlights the matching cell.
+The console's **Search in tabs** panel indexes cell SQL, markdown text, and
+cell names across all open notebooks (and closed notebooks when **Include
+closed tabs** is checked). Selecting a search result opens the notebook and
+highlights the matching cell. You can also filter tabs by name in the **Tabs**
+panel.
 
 ## Next steps
 

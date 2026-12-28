@@ -164,13 +164,14 @@ The following properties support the `_FILE` suffix:
 The following additional properties are available in
 [QuestDB Enterprise](/enterprise/):
 
-| Property                         | Environment variable                      |
-| -------------------------------- | ----------------------------------------- |
-| `acl.admin.password`             | `QDB_ACL_ADMIN_PASSWORD_FILE`             |
-| `acl.oidc.tls.keystore.password` | `QDB_ACL_OIDC_TLS_KEYSTORE_PASSWORD_FILE` |
-| `replication.object.store`       | `QDB_REPLICATION_OBJECT_STORE_FILE`       |
-| `cold.storage.object.store`      | `QDB_COLD_STORAGE_OBJECT_STORE_FILE`      |
-| `backup.object.store.*`          | `QDB_BACKUP_OBJECT_STORE_*_FILE`          |
+| Property                            | Environment variable                         |
+| ----------------------------------- | -------------------------------------------- |
+| `acl.admin.password`                | `QDB_ACL_ADMIN_PASSWORD_FILE`                |
+| `acl.oidc.tls.keystore.password`    | `QDB_ACL_OIDC_TLS_KEYSTORE_PASSWORD_FILE`    |
+| `replication.object.store`          | `QDB_REPLICATION_OBJECT_STORE_FILE`          |
+| `cold.storage.object.store`         | `QDB_COLD_STORAGE_OBJECT_STORE_FILE`         |
+| `cold.storage.linked.object.stores` | `QDB_COLD_STORAGE_LINKED_OBJECT_STORES_FILE` |
+| `backup.object.store.*`             | `QDB_BACKUP_OBJECT_STORE_*_FILE`             |
 
 For Kubernetes-specific examples, see the
 [Kubernetes deployment guide](/docs/deployment/kubernetes/#using-kubernetes-secrets).

@@ -147,12 +147,13 @@ detailed recovery procedures including corrupted segment handling.
 
 ### Detect invalid materialized views
 
-Materialized views become invalid when their base table is modified in
-incompatible ways: dropping referenced columns, dropping partitions, renaming
-the table, or running TRUNCATE/UPDATE operations. A view is also invalidated
-when its refresh keeps failing with an out-of-memory error, including a breach
-of the [refresh memory limit](/docs/configuration/cairo-engine/#memory-limits),
-after the deferred retries are exhausted.
+Materialized views become invalid when refresh can no longer run their query,
+for example after the base table drops or renames a column that the query
+reads, or when the base table itself is dropped or renamed. A view is also
+invalidated when its refresh keeps failing with an out-of-memory error,
+including a breach of the
+[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits), after
+the deferred retries are exhausted.
 
 **Detection:**
 
@@ -164,17 +165,20 @@ WHERE view_status = 'invalid';
 
 **Resolution:**
 
-Perform a full refresh to rebuild the view. If `invalidation_reason` reports a
-memory limit breach, raise the
-[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits) first,
-because the full refresh runs under the same limit:
+Fix the cause first. If the view's query no longer compiles, replace it with
+[`ALTER MATERIALIZED VIEW ... AS`](/docs/query/sql/alter-mat-view-as/). If
+`invalidation_reason` reports a memory limit breach, raise the
+[refresh memory limit](/docs/configuration/cairo-engine/#memory-limits).
+Otherwise the view's next refresh breaches it again. Then recover the view,
+keeping its rows:
 
 ```questdb-sql
-REFRESH MATERIALIZED VIEW my_view FULL;
+REFRESH MATERIALIZED VIEW my_view RESUME;
 ```
 
-This deletes existing data and rebuilds from the base table. For large tables,
-this may take significant time.
+To rebuild the view from the base table instead, run
+`REFRESH MATERIALIZED VIEW my_view FULL`. For large tables, this may take
+significant time.
 
 See [Materialized view invalidation](/docs/concepts/materialized-views/#view-invalidation)
 for more details on causes and prevention.
@@ -204,6 +208,33 @@ SWITCH COLD STORAGE STATUS;
 If the role is correct, check credentials, network reachability, and quota against the object store, and confirm `storage.policy.worker.count` is greater than zero. Do not edit the manifest by hand.
 
 See [Operating cold storage](/docs/operations/cold-storage/#troubleshooting) for the full symptom table.
+
+### Detect cold storage maintenance problems
+
+_Enterprise only._
+
+No metric reports the [late rows in cold storage](/docs/concepts/cold-storage-late-rows/) that wait for compaction, so watch these signals.
+
+**Failed compactions**, on every instance, since [`cold_storage_compactions()`](/docs/query/functions/meta/#cold_storage_compactions) reports this instance only:
+
+```questdb-sql
+SELECT table_name, partition_name, kind, origin, since, error
+FROM cold_storage_compactions()
+WHERE status = 'failed';
+```
+
+**WAL apply paused on run pressure**, as described in [Batch your writes](/docs/concepts/cold-storage-late-rows/#batch-your-writes). Alert on these log lines, and on the [WAL lag](#detect-transaction-lag-and-pending-rows) of a table that is not suspended:
+
+```text
+Delta WAL apply stopped on Run pressure [tableDirName=..., partition=..., retainedRuns=..., oldestSnapshot=...]
+Delta WAL apply stopped, pressure check failed [...]
+```
+
+**Refused promotions:** a non-null `last_refusal` in [`SWITCH STATUS`](/docs/query/sql/switch-role/) on a replica, such as [`ER011`](/docs/troubleshooting/error-codes/#er011), means it cannot take over as primary yet.
+
+**Failed backups** on a database with cold partitions often mean missing [`_retention/*` permissions](/docs/operations/cold-storage/#1-prepare-the-object-store-root).
+
+**Resolution:** fix the cause that the `error` column or the log names, then run [`ALTER TABLE COMPACT`](/docs/query/sql/alter-table-compact/) again, or wait for the background retry. For run pressure, send fewer, larger transactions. See [Detect small transactions](#detect-small-transactions).
 
 ### Detect memory pressure
 
@@ -268,6 +299,10 @@ WHERE walEnabled
 - For custom ILP clients, configure auto-flush by row count or time interval
   rather than flushing after each row
 - For HTTP/PostgreSQL ingestion, send multiple rows per request
+- On QuestDB Enterprise tables with
+  [late rows in cold storage](/docs/concepts/cold-storage-late-rows/#batch-your-writes),
+  every transaction into a cold partition adds a run of late rows, and many
+  small transactions can pause WAL apply
 
 ### Detect high write amplification
 
@@ -348,6 +383,9 @@ ORDER BY wal_pending_row_count DESC;
   [Detect memory pressure](#detect-memory-pressure).
 - Check for high write amplification which slows merges. See
   [Detect high write amplification](#detect-high-write-amplification).
+- On QuestDB Enterprise with late rows in cold storage, check for run pressure,
+  which stops WAL apply without suspending the table. See
+  [Detect cold storage maintenance problems](#detect-cold-storage-maintenance-problems).
 - Temporarily reduce ingestion rate to allow the backlog to clear.
 
 See the [`tables()` reference](/docs/query/functions/meta/#tables) for the

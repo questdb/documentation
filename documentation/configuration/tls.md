@@ -11,6 +11,8 @@ TLS encryption is [Enterprise](/enterprise/) only.
 
 TLS can be enabled globally for all QuestDB interfaces, or selectively for
 individual endpoints. Per-endpoint settings override the global configuration.
+For supported protocol versions, post-quantum key exchange, certificate formats,
+and hot reload, see [TLS encryption](/docs/security/tls/).
 
 For OIDC-specific TLS settings
 (keystore, certificate validation), see the

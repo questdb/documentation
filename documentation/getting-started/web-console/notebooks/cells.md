@@ -19,37 +19,36 @@ and focused individually.
 <Screenshot
   alt="A chart cell with numbered callouts for each header control"
   src="images/docs/console/notebook-cell-anatomy.webp"
-  height={656}
-  width={1226}
+  height={680}
+  width={1348}
 />
 
 1. **Cell name**: doubles as the chart title. See [Naming cells](#naming-cells).
-2. **Refresh now**: re-runs the chart on demand.
+2. **Refresh**: re-runs the table or chart cell on demand.
 3. **Auto-refresh interval**: this cell's refresh schedule; the dot marks an
    override of the notebook default. See
    [Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards#auto-refresh).
-4. **Table | Chart**: flip between the two views of the same result.
-5. **Split/maximize view**: shows or hides the editor within the cell.
-6. **Maximize**: expands the cell to fill the whole notebook.
-7. **More actions**: see the
-   [cell menu reference](#cell-menu-reference).
+4. **Table | Chart**: flip between table and chart views of the same result.
+5. **Hide / Show editor**: hides or reveals the SQL editor within the cell without changing the cell's size.
+6. **Copy cell**: copies the cell (SQL/markdown and settings) to the clipboard so you can paste it in the same or another notebook.
+7. **Maximize**: expands the cell to fill the whole notebook.
+8. **More actions**: see the [cell menu reference](#cell-menu-reference).
+
+When a cell has a result or chart open, a floating **Close results** (`×`) button appears at the top-right corner of the result pane to clear the result and return to the editor-only view.
 
 ## Adding cells
 
-Use **Add Cell** for a SQL cell or **Add Markdown** for a markdown cell. Both
-buttons sit at the end of the notebook, and in the list layout they also appear
-between cells when you hover over the gap.
+Use **Add Cell** for a SQL cell, **Add Markdown** for a markdown cell, or **Paste Cell** (shown when cells are on the clipboard). These buttons sit at the end of the notebook, and in the list layout they also appear between cells when you hover over the gap.
 
 ## Running SQL
 
 ### Running a statement
 
 Press **Run** in the cell header, or `Ctrl/Cmd+Enter` inside the editor, to
-run the statement under the cursor. If text is selected and the
-[Run with selection](/docs/getting-started/web-console/code-editor/) editor
-setting is on, the selection runs instead. `Ctrl/Cmd+Shift+Enter` runs every
-statement in the cell. A running query shows a **Stop** button in its status
-line, and you can keep editing while it runs.
+run the statement under the cursor (or the selected portion according to your
+[Run with selection](/docs/getting-started/web-console/code-editor/#editor-settings)
+editor setting: **Partial queries**, **Complete queries**, or **Off**).
+`Ctrl/Cmd+Shift+Enter` runs every statement in the cell. A running query shows a **Stop** button in its status line, and you can keep editing while it runs.
 
 ### Multiple statements
 
@@ -65,8 +64,8 @@ yourself.
 <Screenshot
   alt="A three-statement cell after a successful run, with one result tab per statement"
   src="images/docs/console/notebook-statement-tabs.webp"
-  height={884}
-  width={1222}
+  height={784}
+  width={1196}
 />
 
 ## Results in a cell
@@ -83,26 +82,29 @@ Each statement fetches up to the per-statement row cap (see
 larger results show "N of M rows (truncated)". Results and your grid layout
 are saved with the notebook and restored when you come back to it.
 
+Notebook tables also support **Grid settings** for conditional highlights, column formatting, in-cell visuals, and click-to-variable filtering. See [Tables](/docs/getting-started/web-console/notebooks/tables) for details.
+
 ## Table and chart views
 
 Before a cell has a result, its header shows **Run** and **Draw**. Once a
-result exists, a **Table | Chart** toggle replaces them. Clicking the already-active view clears the result and collapses the cell
-back to just the editor.
+result exists, a **Table | Chart** toggle replaces them. To clear the result
+and collapse the cell back to the editor, click the floating **Close results**
+(`×`) button at the top-right corner of the result pane.
 
 The same query, in each view:
 
 <Screenshot
   alt="A SAMPLE BY query shown as a result grid in Table view"
   src="images/docs/console/notebook-table-view.webp"
-  height={447}
-  width={1222}
+  height={586}
+  width={1196}
 />
 
 <Screenshot
   alt="The same SAMPLE BY query rendered as a line chart in Chart view"
   src="images/docs/console/notebook-chart-view.webp"
-  height={506}
-  width={1222}
+  height={512}
+  width={1196}
 />
 
 Drawing charts is covered on the
@@ -112,27 +114,28 @@ Drawing charts is covered on the
 
 Double-click a markdown cell (or use its **Edit** button) to edit the source.
 Save with **Apply**, `Ctrl/Cmd+Enter`, or by clicking elsewhere.
-Markdown cells render headings, lists, links, code, tables, quotes, and emojis. Use them for dashboard titles and commentary.
+Markdown cells render headings, lists, links, code, tables, quotes, and emojis.
+Use them for dashboard titles and commentary.
 
 <Screenshot
   alt="A rendered markdown cell with headings, a list, links, and emoji"
   src="images/docs/console/notebook-markdown-preview.webp"
-  height={233}
-  width={1222}
+  height={239}
+  width={1196}
 />
 
 ## Naming cells
 
 The label on the left of the cell header reads "Untitled" until you name the
-cell. Double-click it (or press Enter with the label focused) to rename, up to
-100 characters. Pressing Enter or clicking away saves; Escape cancels; an
+cell. Double-click it (or press `Enter` with the label focused) to rename, up to
+100 characters. Pressing `Enter` or clicking away saves; `Escape` cancels; an
 empty name clears it.
 
 <Screenshot
   alt="A cell header with the name in its editable state"
   src="images/docs/console/notebook-cell-name-edit.webp"
-  height={50}
-  width={1222}
+  height={58}
+  width={1198}
 />
 
 ## Organizing cells
@@ -196,30 +199,42 @@ without distraction. **Restore** brings the notebook back.
   style={{ display: "block", margin: "0 auto" }}
 />
 
-### Split/maximize view
+### Hide and show editor
 
-The small arrows icon beside the **Table | Chart** toggle (tooltip
-**Maximize view**) hides the SQL editor so the table or chart fills the cell.
+The **Hide editor** / **Show editor** button beside the **Table | Chart**
+toggle hides the SQL editor so the table or chart fills the cell.
 Unlike [maximizing a cell](#maximize-a-cell), the cell's footprint in the
-notebook does not change. Click it again (**Split view**) to bring the editor
+notebook does not change. Click it again (**Show editor**) to bring the editor
 back. This is the main tool for clean dashboards, where cells show only their
-charts.
+charts or tables.
 
 <LazyVideo
   autoPlay
   muted
   loop
   playsInline
-  label="Hiding the SQL editor to maximize a cell result"
+  label="Hiding the SQL editor so the cell result fills the panel"
   poster="images/docs/console/notebook-result-only-poster.webp"
   src="images/docs/console/notebook-result-only.mp4"
   width="100%"
 />
 
-:::info
-Narrow cells collapse the editor automatically and move their actions into the
-**⋮** menu. Use **View SQL** there to reveal the editor.
-:::
+## Copying, cutting, pasting, and undoing cells
+
+Notebook cells support various clipboard and undo operations:
+
+- **Copy (`Ctrl/Cmd+C`) and Cut (`Ctrl/Cmd+X`)**: Copy or cut the active cell, preserving its SQL, name, view mode, chart configuration, column formats, highlights, and auto-refresh setting. You can paste cells within the same notebook or across different notebook tabs.
+- **Paste (`Ctrl/Cmd+V`)**: Paste directly below the active cell, or click the **Paste Cell** button in the add-cell bar at the bottom of the notebook whenever the clipboard holds a notebook cell.
+- **Duplicate (`Ctrl/Cmd+D`)**: Clone the active cell immediately below it.
+- **Undo (`Ctrl/Cmd+Z`) and Redo (`Ctrl/Cmd+Shift+Z`)**: Use the keyboard shortcuts or the Undo/Redo buttons in the notebook toolbar to revert or reapply recent cell and layout edits.
+- **Closing results**: Hover over a cell's result pane to reveal a floating **Close results** (`×`) button that clears the table or chart without deleting the SQL cell.
+
+<Screenshot
+  alt="Notebook toolbar Undo and Redo buttons and the Paste Cell action in the add-cell bar"
+  src="images/docs/console/notebook-undo-paste.webp"
+  width={1322}
+  height={586}
+/>
 
 ## Cell menu reference
 
@@ -229,24 +244,30 @@ buttons at the cell's current width:
 <Screenshot
   alt="The cell menu opened on a chart cell"
   src="images/docs/console/notebook-cell-menu.webp"
-  height={252}
-  width={1326}
+  height={245}
+  width={1202}
 />
 
 | Item | Purpose |
 | --- | --- |
-| View SQL / View table / View chart | Switch what a narrow cell displays |
+| Run / Draw | Run or draw a narrow cell that has no result yet |
+| View table / View chart / Show editor | Switch what a narrow cell displays |
 | Reset zoom | Reset a zoomed chart. See [Charts](/docs/getting-started/web-console/notebooks/charts#zooming) |
+| Chart settings | Open the chart configuration drawer (Chart, Formats, Guides, and Interactions). See [Charts](/docs/getting-started/web-console/notebooks/charts#chart-settings) |
+| Grid settings | Open conditional highlights, column formats, and interactions for a table cell. See [Tables](/docs/getting-started/web-console/notebooks/tables#grid-settings) |
 | Auto-refresh | Per-cell refresh interval. See [Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards#auto-refresh) |
-| Refresh now | Re-run the cell or refresh its chart |
-| Chart settings | Open the chart configuration drawer. See [Charts](/docs/getting-started/web-console/notebooks/charts#chart-settings) |
+| Refresh now | Re-run the table cell or refresh its chart |
 | Move up / Move down | Reorder the cell (list layout) |
-| Duplicate | Copy the cell below the original |
-| Delete | Remove the cell |
+| Duplicate (`Ctrl/Cmd+D`) | Copy the cell directly below the original |
+| Copy cell (`Ctrl/Cmd+C`) | Copy the cell to the clipboard |
+| Cut cell (`Ctrl/Cmd+X`) | Cut the cell to the clipboard |
+| Paste cell below (`Ctrl/Cmd+V`) | Paste copied cells below the current cell |
+| Delete (`Cmd+Backspace` / `Del`) | Remove the cell |
 
 ## Next steps
 
-- [Notebook charts](/docs/getting-started/web-console/notebooks/charts) covers drawing and configuring charts
+- [Charts](/docs/getting-started/web-console/notebooks/charts) covers built-in chart types, custom ECharts charts with AI agents, controls, and chart settings
+- [Tables](/docs/getting-started/web-console/notebooks/tables) covers result tabs, notifications, column formatting, in-cell visuals, and rule-based table highlights
 - [Live dashboards](/docs/getting-started/web-console/notebooks/live-dashboards) arranges cells into an auto-refreshing grid
 - [Managing and sharing notebooks](/docs/getting-started/web-console/notebooks/manage-share) covers renaming, duplicating, and
   exporting notebooks
