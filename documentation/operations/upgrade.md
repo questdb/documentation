@@ -62,12 +62,39 @@ your original command with the new image tag and any required settings.
 
 ### Binaries
 
-1. Stop the running QuestDB process.
-2. Download the new binary from the
-   [GitHub releases page](https://github.com/questdb/questdb/releases) (or
-   build from source).
-3. Replace the old binary with the new one.
-4. Start QuestDB, pointing to the same root directory.
+1. Create a backup or snapshot and stop the running QuestDB process.
+2. Download the target release from the
+   [GitHub releases page](https://github.com/questdb/questdb/releases) or build
+   from source.
+3. Replace the old `questdb` or `questdb.exe` installation with the downloaded
+   release.
+4. Start the new release with the same root directory used by the old release.
+   Keep the same data directory, configuration and secret files.
+5. Check the server logs and status, then verify that the data and applications
+   are available before removing the old installation.
+
+For Linux and macOS binaries:
+
+```shell
+./questdb.sh stop
+# Replace the installation files with the target release.
+./questdb.sh start -d /path/to/questdb-root
+./questdb.sh status -d /path/to/questdb-root
+```
+
+For Windows:
+
+```text
+questdb.exe stop -d C:\path\to\questdb-root
+# Replace questdb.exe with the target release.
+questdb.exe start -d C:\path\to\questdb-root
+questdb.exe status -d C:\path\to\questdb-root
+```
+
+If the upgrade fails, stop the new release, restore the backup or snapshot,
+and start the previous release with the same root directory. Do not discard
+the data directory or configuration while troubleshooting. See
+[Downgrade QuestDB](#downgrade-questdb) before going back to an older release.
 
 ## QuestDB Open Source
 
