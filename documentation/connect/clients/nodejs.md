@@ -1361,6 +1361,7 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `CHAR`                             | `string` of one character                                                            |
 | `VARCHAR`, `STRING`, `SYMBOL`      | `string`                                                                             |
 | `UUID`                             | `{ high: bigint, low: bigint }`, the first and last 64 bits                          |
+| `LONG128`                          | `{ low: bigint, high: bigint }`, the signed halves of `to_long128(low, high)`        |
 | `LONG256`                          | `{ words: [w0, w1, w2, w3] }`, signed 64-bit `bigint` words, least significant first |
 | `IPV4`                             | `number`, the packed address as a signed 32-bit integer                              |
 | `GEOHASH`                          | `{ bits: bigint, precisionBits: number }`                                            |
@@ -1369,9 +1370,10 @@ text and cast it in SQL, as in `WHERE address = $1::ipv4`.
 | `DOUBLE[]` and other array types   | `{ dimensions: number[], values: number[] }`, values in row-major order              |
 
 `NULL` reads as `null` for every other type. `batch.columns[i].type` is a
-numeric code that matches the `QWP_COLUMN_TYPE` constants. A column type that
-QWP cannot carry, such as `INTERVAL`, fails the query: cast it to `VARCHAR` in
-SQL. Converting the less direct forms:
+numeric code that matches the `QWP_COLUMN_TYPE` constants. On a QWP version 1
+connection, returning an `INTERVAL` or `LONG128` column fails the query. Use
+`CAST(today() AS STRING)`, for example, to return the interval as text.
+Converting the less direct forms:
 
 ```typescript
 import type { QwpUuidValue } from "@questdb/nodejs-client";
@@ -1527,6 +1529,42 @@ cancellation, and the query ends at once.
   `initialCredit`, after a timeout or a cancellation. A statement that the
   server completes despite the timeout still succeeds, so a statement that
   took effect is never reported as timed out.
+
+### Service accounts
+
+In QuestDB Enterprise, `ASSUME SERVICE ACCOUNT` makes a lease or session run as
+the service account, not only the connection that ran it.
+`EXIT SERVICE ACCOUNT` makes it run as the user again:
+
+```typescript
+const lease = await db.borrowQuery();
+try {
+  await (await lease.query("ASSUME SERVICE ACCOUNT reporting_app")).completion;
+  console.log(lease.serviceAccount); // "reporting_app"
+
+  // The same without SQL; null runs the lease as the user again
+  lease.setServiceAccount(null);
+
+  // One query as a service account, which the lease then runs as
+  const query = await lease.query("SELECT * FROM trades", {
+    serviceAccount: "reporting_app",
+  });
+  for await (const batch of query) console.log(batch.rowCount);
+} finally {
+  await lease.close();
+}
+```
+
+- The lease names its account with every query, so the account holds across
+  reconnects and failover. QuestDB checks with each query that the user may
+  still assume it. When the grant is revoked, or the account is dropped or
+  disabled, that query fails with a `QwpEgressQueryError`, and the lease runs
+  as the user again.
+- Every lease starts as the user: returning it discards the account.
+- This needs a QuestDB release that speaks QWP version 3. With an older one,
+  `ASSUME SERVICE ACCOUNT` lasts for one connection, and a query that runs as a
+  service account fails with `QwpEgressServiceAccountUnsupportedError` before
+  it is sent.
 
 ### Flow control and buffering
 
@@ -1982,29 +2020,30 @@ server fault.
 
 ### Error classes
 
-| Class                               | Raised when                                                                      |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `QwpUpgradeError`                   | A WebSocket upgrade fails. `kind` gives the reason                               |
-| `QwpFailoverError`                  | Every endpoint of one connection attempt failed. `attempts` lists them           |
-| `QwpReconnectExhaustedError`        | A `sync` first connection or a query failover ran out of its limits              |
-| `QwpDurableAckUnavailableError`     | Durable acknowledgement was requested but the server does not support it         |
-| `QwpIngressNackError`               | QuestDB rejected a batch during a wait. `senderError` holds the details          |
-| `QwpReplayRejectedError`            | A rejected batch ended the sender; later calls reject with it                    |
-| `QwpBatchTooLargeError`             | One row is larger than the server's batch limit                                  |
-| `QwpWriterRowError`                 | A compiled writer rejected a row                                                 |
-| `QwpMemoryReplayAppendTimeoutError` | The memory queue stayed full past its deadline                                   |
-| `QwpReplayStoreAppendTimeoutError`  | The store-and-forward sender directory stayed full past its deadline             |
-| `QwpReplayStoreFullError`           | The sender directory is full and `backpressurePolicy` is `"error"`               |
-| `QwpReplayStoreLockedError`         | Another process owns the sender directory, or a crashed one left its lock        |
-| `QwpSenderCloseTimeoutError`        | `close()` timed out waiting for acknowledgements                                 |
-| `QwpEgressQueryError`               | The server reported a query error. `status` gives the code                       |
-| `QwpEgressQueryTimeoutError`        | A query ran past its timeout and was cancelled                                   |
-| `QwpEgressQueryAbandonedError`      | Iteration stopped before the query finished                                      |
-| `QwpEgressQueryCancelTimeoutError`  | A stopped query did not end within `cancelDrainTimeoutMs`, so the session failed |
-| `QwpEgressSessionClosedError`       | The query session or its connection is closed                                    |
-| `QwpPoolAcquireTimeoutError`        | No pooled connection became free within `acquire_timeout_ms`                     |
-| `QwpPoolResourceError`              | The pool could not open a connection. `cause` holds the connection error         |
-| `QwpClientClosedError`              | The pooled client or a lease is already closed                                   |
+| Class                                     | Raised when                                                                       |
+| ----------------------------------------- | --------------------------------------------------------------------------------- |
+| `QwpUpgradeError`                         | A WebSocket upgrade fails. `kind` gives the reason                                |
+| `QwpFailoverError`                        | Every endpoint of one connection attempt failed. `attempts` lists them            |
+| `QwpReconnectExhaustedError`              | A `sync` first connection or a query failover ran out of its limits               |
+| `QwpDurableAckUnavailableError`           | Durable acknowledgement was requested but the server does not support it          |
+| `QwpIngressNackError`                     | QuestDB rejected a batch during a wait. `senderError` holds the details           |
+| `QwpReplayRejectedError`                  | A rejected batch ended the sender; later calls reject with it                     |
+| `QwpBatchTooLargeError`                   | One row is larger than the server's batch limit                                   |
+| `QwpWriterRowError`                       | A compiled writer rejected a row                                                  |
+| `QwpMemoryReplayAppendTimeoutError`       | The memory queue stayed full past its deadline                                    |
+| `QwpReplayStoreAppendTimeoutError`        | The store-and-forward sender directory stayed full past its deadline              |
+| `QwpReplayStoreFullError`                 | The sender directory is full and `backpressurePolicy` is `"error"`                |
+| `QwpReplayStoreLockedError`               | Another process owns the sender directory, or a crashed one left its lock         |
+| `QwpSenderCloseTimeoutError`              | `close()` timed out waiting for acknowledgements                                  |
+| `QwpEgressQueryError`                     | The server reported a query error. `status` gives the code                        |
+| `QwpEgressQueryTimeoutError`              | A query ran past its timeout and was cancelled                                    |
+| `QwpEgressQueryAbandonedError`            | Iteration stopped before the query finished                                       |
+| `QwpEgressQueryCancelTimeoutError`        | A stopped query did not end within `cancelDrainTimeoutMs`, so the session failed  |
+| `QwpEgressSessionClosedError`             | The query session or its connection is closed                                     |
+| `QwpEgressServiceAccountUnsupportedError` | A query that runs as a service account reached a server that cannot run it as one |
+| `QwpPoolAcquireTimeoutError`              | No pooled connection became free within `acquire_timeout_ms`                      |
+| `QwpPoolResourceError`                    | The pool could not open a connection. `cause` holds the connection error          |
+| `QwpClientClosedError`                    | The pooled client or a lease is already closed                                    |
 
 The [API reference](https://questdb.github.io/nodejs-questdb-client/modules/_questdb_nodejs-client.html)
 lists every exported class.
