@@ -76,7 +76,13 @@ With `prometheus.enable=true` alone, metrics traffic is encrypted and
 authenticated but the generated ServiceMonitor uses `insecureSkipVerify: true`.
 With both `certmanager.enable=true` and `prometheus.enable=true`, the chart
 issues and mounts a metrics serving certificate and renders a ServiceMonitor
-that verifies the Service DNS name.
+that verifies the Service DNS name. Chart-managed cert-manager `Certificate`
+resources (`metrics-certs` and, when `webhook.certMode=external`,
+`questdb-operator-serving-cert`) default to RSA-3072 private keys with
+`rotationPolicy: Always`. Override `certmanager.privateKey.algorithm` (`RSA`,
+`ECDSA`, or `Ed25519`), `certmanager.privateKey.size`, and
+`certmanager.privateKey.rotationPolicy` (`Always` or `Never`) when your
+certificate policy requires different key parameters.
 
 Do not enable `prometheus.enable` until the ServiceMonitor CRD exists. The chart
 does not create Prometheus, a scraper ServiceAccount, dashboards, or alerts, and
