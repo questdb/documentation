@@ -3,8 +3,8 @@ title: Kubernetes Operator API reference
 description: Custom resources provided by the QuestDB Enterprise Kubernetes Operator.
 ---
 
-<!-- Generated from questdb/questdb-enterprise-operator v0.4.2 (ef7c53fa09959e64d5c492bad2fa908b025555f9).
-     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.2 -->
+<!-- Generated from questdb/questdb-enterprise-operator v0.4.3 (a3569de30642abbfff794064859b327349d65009).
+     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.3 -->
 # API Reference
 
 Packages:

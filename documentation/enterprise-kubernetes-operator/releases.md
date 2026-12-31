@@ -3,8 +3,8 @@ title: Kubernetes Operator releases
 description: Release history for the QuestDB Enterprise Kubernetes Operator.
 ---
 
-<!-- Generated from questdb/questdb-enterprise-operator v0.4.2 (ef7c53fa09959e64d5c492bad2fa908b025555f9).
-     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.2 -->
+<!-- Generated from questdb/questdb-enterprise-operator v0.4.3 (a3569de30642abbfff794064859b327349d65009).
+     Do not edit directly. Run: make docs-sync DOCS_REPO=/path/to/documentation RELEASE_TAG=v0.4.3 -->
 # Changelog
 
 Notable changes to the QuestDB Enterprise Operator are documented here.
@@ -12,20 +12,20 @@ Notable changes to the QuestDB Enterprise Operator are documented here.
 <!-- generated latest operator artifacts: start -->
 ## Latest operator artifacts
 
-Latest stable release: **0.4.2**
+Latest stable release: **0.4.3**
 
 ### Operator images
 
 **AWS ECR**
 
 ```text
-695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.2
+695242380269.dkr.ecr.eu-west-1.amazonaws.com/questdb-enterprise-operator:0.4.3
 ```
 
 **Non-AWS mirror**
 
 ```text
-registry.distribution.questdb.io/questdb-enterprise-operator:0.4.2
+registry.distribution.questdb.io/questdb-enterprise-operator:0.4.3
 ```
 
 Both references require the registry access supplied by QuestDB.
@@ -37,10 +37,35 @@ Both references require the registry access supplied by QuestDB.
 ```sh
 helm install questdb-operator oci://ghcr.io/questdb/charts/questdb-operator \
   --namespace questdb-operator-system --create-namespace \
-  --version 0.4.2
+  --version 0.4.3
 ```
 
 <!-- generated latest operator artifacts: end -->
+## [0.4.3] - 2026-12-31
+
+A patch release: configurable cert-manager certificate private keys defaulting
+to RSA-3072, plus Go and dependency security updates. No API or CRD changes and
+no upgrade steps.
+
+### Added
+
+- Chart-managed cert-manager `Certificate` resources (`metrics-certs` and
+  `questdb-operator-serving-cert`) now explicitly configure `spec.privateKey`
+  and default to `algorithm: RSA`, `size: 3072`, and `rotationPolicy: Always`
+  (replacing cert-manager's RSA-2048 default) (#527).
+- Added Helm chart values `certmanager.privateKey.algorithm`,
+  `certmanager.privateKey.size`, and `certmanager.privateKey.rotationPolicy`
+  with template validation supporting `RSA` (`2048`–`8192`), `ECDSA` (`256`,
+  `384`, `521`), and `Ed25519` (`size` omitted), and rotation policies `Always`
+  and `Never`. Upgrades using `helm upgrade --reuse-values` from earlier
+  releases inherit the RSA-3072 defaults automatically.
+
+### Security
+
+- Built with Go 1.26.12 and `golang.org/x/net` v0.64.0, addressing Go standard
+  library and `x/net` advisories (GO-2026-7037, GO-2026-7039, GO-2026-7049,
+  GO-2026-7051, GO-2026-7052).
+
 ## [0.4.2]
 
 ### Added
