@@ -43,33 +43,15 @@ ILP transport details, see the
 
 :::
 
-:::caution Beta
-
-The pooled `QuestDB` facade (`qdb.Connect`, `BorrowSender`, `BorrowQuery`) and the
-QWP query API on this page are **beta**: they are not yet part of a tagged
-`v4` release of `go-questdb-client`, so a plain
-`go get github.com/questdb/go-questdb-client/v4` will not resolve the types shown
-below. Until the first release that includes them, pin the API to `main`:
-
-```bash
-go get github.com/questdb/go-questdb-client/v4@main
-```
-
-This writes a pseudo-version of the branch tip into your `go.mod`. The newest
-tag, `v4.2.0`, predates the facade. Expect the API to change before it ships;
-track the
-[client releases](https://github.com/questdb/go-questdb-client/releases) for the
-first tagged version, then move off the branch pin.
-
-:::
-
 ## Quick start
 
-The client requires Go 1.23 or later. Until the beta API ships in a tagged
-release, pull it from `main` (see the note above):
+The client requires Go 1.23 or later. The pooled `QuestDB` handle and QWP
+query API are available in
+[v4.3.0](https://github.com/questdb/go-questdb-client/releases/tag/v4.3.0)
+and later.
 
 ```bash
-go get github.com/questdb/go-questdb-client/v4@main
+go get github.com/questdb/go-questdb-client/v4
 ```
 
 Construct one `QuestDB` handle per deployment, share it across goroutines, and
