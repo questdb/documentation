@@ -118,6 +118,9 @@ Improve your interactions with QuestDB using these tools and interfaces:
   <IntegrationCard name="SQLAlchemy" href="/docs/integrations/other/sqlalchemy/" logo="/images/logos/sqlalchemy.webp">
     Utilize Python's ORM capabilities for database interactions.
   </IntegrationCard>
+  <IntegrationCard name="Drizzle ORM" href="/docs/integrations/other/drizzle/">
+    Query QuestDB from TypeScript with a type-safe ORM over the PostgreSQL wire protocol.
+  </IntegrationCard>
   <IntegrationCard name="MindsDB" href="/docs/integrations/other/mindsdb/" logo="/images/logos/mindsdb.svg">
     Build machine learning models for predictive analytics on [time-series data](/blog/what-is-time-series-data/).
   </IntegrationCard>
