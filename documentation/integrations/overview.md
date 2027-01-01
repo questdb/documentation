@@ -136,6 +136,9 @@ Improve your interactions with QuestDB using these tools and interfaces:
   <IntegrationCard name="adbcBridge" href="/docs/integrations/other/adbcbridge/" logo="/images/logos/adbcbridge.webp">
     Read QuestDB into Apache Arrow through ADBC, natively over QWP on QuestDB 10 or through the PostgreSQL ODBC driver on older servers.
   </IntegrationCard>
+  <IntegrationCard name="Automatio" href="/docs/integrations/other/automatio/">
+    Ask questions about your data in plain language and build live web pages with an AI agent, over the REST API.
+  </IntegrationCard>
 </IntegrationGrid>
 
 Is there an integration you'd like to see that's not listed? Let us know by

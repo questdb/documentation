@@ -1070,6 +1070,7 @@ module.exports = {
             "integrations/other/airbyte",
             "integrations/other/databento",
             "integrations/other/adbcbridge",
+            "integrations/other/automatio",
           ],
         },
       ],
